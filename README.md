@@ -4,8 +4,6 @@ Resume and stop Claude Code sessions on the VPS from a phone.
 
 **Live at https://session.example.test** (behind the shared `osmosis_sso` login).
 
-<img src="docs/screenshot-mobile.png" width="320" alt="The session list on a phone">
-
 ## What it is
 
 A single-file Python HTTP server on the VPS host. It lists every Claude session
@@ -29,7 +27,7 @@ call. So the whole scraping layer is gone:
 
 | gone | replaced by |
 |---|---|
-| tmux session per pane | `docker exec -d` + a pty from `launcher.py` |
+| tmux session per pane | `docker exec -d` + a pty from `LAUNCHER_SRC` |
 | `wait_until_loaded` / `capture` pane polling | the process registry |
 | typing `/rc`, `poll_for_link` | `--remote-control` |
 | `fork_resume` on a failed reattach | nothing — there is no reattach |
@@ -59,14 +57,20 @@ since its last measurable turn reports `compacted` rather than its stale
 pre-compaction size.
 
 **Launching.** `claude --resume … --remote-control` refuses to run without a
-terminal, so `launcher.py` runs inside the container under `pty.fork()`.
+terminal, so the embedded `LAUNCHER_SRC` runs inside the container under
+`pty.fork()`, shipped in base64'd.
 `script -qec` would also supply a pty but copies its own stdin into it, and a
 detached launch has no stdin. `CLAUDE_BIN` is resolved per launch from an
 **interactive** shell — `bash -lc` answers with the wrong (older) install,
 because `~/.bashrc` returns before the `PATH` export for non-interactive shells.
 
-**Guards.** A resume is refused when the container has under 450MB of anon
-headroom or the host under 500MB available — on a busy server, launching anyway just produces a confusing timeout.
+**Guards.** With the workspace container memory-capped and a resumed session
+costing ~400MB, a resume is refused unless `memory.max - memory.current` leaves
+600MB — the figure the kernel actually enforces. Most of what fills that cap is
+reclaimable page cache, so a short reading first triggers `memory.reclaim` and a
+re-read rather than a flat refusal. Counting only anon here was a real bug: it
+reported 2GB free at 181MB from the limit and the kernel OOM-killed three
+sessions seconds after they bridged.
 
 ## Endpoints
 
@@ -77,6 +81,7 @@ headroom or the host under 500MB available — on a busy server, launching anywa
 | `POST /api/resume` | `{session_id, title}` |
 | `POST /api/stop` | `{session_id}` — SIGTERM, never KILL |
 | `GET /healthz`, `/api/version` | build version, no auth |
+| `GET /favicon.svg` | the icon, no auth |
 
 Auth is the shared `osmosis_sso` cookie; unauthenticated browsers are redirected
 to `auth.example.test` with `?next` back here. A direct loopback probe with no
@@ -85,15 +90,20 @@ redirect.
 
 ## Deploy
 
-```bash
-./deploy.sh          # rsync to the VPS, restart, verify
-```
+Push to `master`. GitHub Actions publishes `server.py` (plus its `.sha256`) as a
+release and vps-health's deployer installs it and restarts the unit — the same
+path every other service on this VPS uses. The pty launcher is embedded in
+`server.py` so there is exactly one artifact to install.
+
+`./deploy.sh` pushes the working copy directly, for when CI is not an option. It
+stamps the badge `dev-<sha>*` so a hand-pushed build is never mistaken for a
+released one.
 
 Layout on the VPS:
 
 | path | what |
 |---|---|
-| `/opt/session-controller/` | `server.py`, `launcher.py`, `server.log` |
+| `/opt/session-controller/` | `server.py`, `server.log` |
 | `/etc/systemd/system/session-controller.service` | the unit (port 8221) |
 | `/etc/caddy/Caddyfile` | the `session.example.test` vhost |
 
@@ -104,4 +114,3 @@ before DNS for it exists.
 
 * **Send a message to a running session** and **Restart all** are gone with the
   scraping layer. If they return it will be through a supported interface.
-* No auto-deploy yet — this is not in vps-health's `deploy-config.json`.

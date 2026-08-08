@@ -70,7 +70,11 @@ SSO_SIGNING_KEY = os.environ.get('SSO_SIGNING_KEY', '')
 # confusing timeout rather than an error. Refuse early instead. Same numbers the
 # old server settled on after watching real launches fail.
 MIN_AVAILABLE_MB = 500
-MIN_CONTAINER_HEADROOM_MB = 450
+# A resumed session settles around 380-400MB RSS and spikes above that while it
+# replays the transcript. With the container memory-capped, this is the number that
+# decides whether a resume lives or gets OOM-killed — keep it above what a whole
+# session costs, not just above the steady state.
+MIN_CONTAINER_HEADROOM_MB = 600
 
 # How long a resume gets to show up in the registry before we call it failed.
 # A cold resume of a large transcript is slow; 90s is comfortably past the
@@ -109,7 +113,71 @@ def docker_exec(*args, timeout=20):
         return subprocess.CompletedProcess(args, 1, stdout='', stderr=str(e))
 
 
-LAUNCHER = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'launcher.py')
+# The pty launcher, embedded rather than kept in its own file.
+#
+# It runs INSIDE the workspace container (shipped in base64'd, see launch()),
+# never here, so it was never importable anyway — and keeping it inline makes
+# server.py the single deployable artifact, which is what lets the deployer
+# install this service the same way it installs remote-control-server: fetch one
+# file, drop it on target, restart the unit. A second file would need a tarball
+# and a different deploy kind to stay in sync with the first.
+#
+# Why a pty at all: `claude --resume … --remote-control` refuses to run without
+# a terminal — with no tty it falls through to non-interactive mode and dies
+# with "No deferred tool marker found in the resumed session". `script -qec`
+# supplies a pty too, but also copies its own stdin into it, and a detached
+# launch has no stdin, leaving survival across EOF up to the util-linux version.
+# pty.fork() gives the child a controlling terminal without caring about stdin.
+#
+# argv passes straight through to claude. That matters beyond convenience: the
+# running process's argv (`claude --resume <id> …`) is a liveness signal the
+# server can read without trusting anything the session wrote down.
+LAUNCHER_SRC = r'''
+import os
+import pty
+import sys
+
+try:
+    os.setsid()          # own session; nothing upstream can signal-sweep it away
+except OSError:
+    pass                 # already a session leader — fine
+
+pid, fd = pty.fork()
+if pid == 0:
+    os.chdir('/home/coder')     # launching from elsewhere trips "workspace not trusted"
+    env = dict(os.environ)
+    # Non-negotiable: an auto-update swaps the shared claude binary out from
+    # under every in-flight session on this VPS and kills them.
+    env['DISABLE_AUTOUPDATER'] = '1'
+    env.setdefault('TERM', 'xterm-256color')
+    # CLAUDE_BIN is not optional in practice — this VPS has two installs and
+    # resuming a transcript with the older one is not a thing to leave to PATH
+    # order. argv[0] stays the bare name so the process still looks like every
+    # other claude in `ps`.
+    binary = env.get('CLAUDE_BIN') or 'claude'
+    argv = ['claude'] + sys.argv[1:]
+    try:
+        if os.path.isabs(binary):
+            os.execve(binary, argv, env)
+        else:
+            os.execvpe(binary, argv, env)
+    except Exception:
+        pass
+    os._exit(127)
+
+# Drain the pty. Not for the output — nobody reads it — but because a full
+# buffer would block the child mid-render. Ends when claude does.
+while True:
+    try:
+        if not os.read(fd, 65536):
+            break
+    except OSError:
+        break
+try:
+    os.waitpid(pid, 0)
+except OSError:
+    pass
+'''
 
 
 def claude_binary():
@@ -141,11 +209,10 @@ def launch(session_id, title):
 
     `docker exec -d` returns immediately and leaves the process parented to the
     container runtime, so it outlives this request and this server. The pty that
-    claude insists on comes from launcher.py, shipped in as base64 so no part of
-    it has to survive a trip through two layers of shell quoting.
+    claude insists on comes from LAUNCHER_SRC, shipped in as base64 so no part
+    of it has to survive a trip through two layers of shell quoting.
     """
-    with open(LAUNCHER, 'rb') as f:
-        payload = base64.b64encode(f.read()).decode()
+    payload = base64.b64encode(LAUNCHER_SRC.encode()).decode()
     args = [
         'docker', 'exec', '-d', '-u', 'coder',
         '-e', 'HOME=/home/coder',
@@ -204,10 +271,17 @@ def container_scope():
 def container_headroom_mb():
     """Room for another claude inside the container, in MB; None if unlimited.
 
-    Only anon counts. A claude's JavaScriptCore heap never swaps, so the
-    container cannot relieve pressure by paging it out — under pressure it
-    evicts page cache instead, which the processes fault straight back in. Page
-    cache is not headroom: it is what gets sacrificed first.
+    memory.current minus memory.max, and nothing cleverer. memory.current is the
+    only figure the kernel enforces, and it counts page cache.
+
+    An earlier version of this counted anon+slab only, on the theory that page
+    cache is not really "used". That reasoning cost three OOM-killed sessions on
+    one day: with anon well under the cap it reported ~2GB of
+    headroom while the cgroup sat close to its limit. Every resume sailed
+    through the gate, bridged, and was killed by the kernel seconds later. Cache
+    is reclaimable, but reclaim is not guaranteed to win a race against a JVM-
+    sized allocation spike — so treat the enforced number as the truth and call
+    reclaim_container() when it is short, rather than assuming it away.
     """
     scope = container_scope()
     if not scope:
@@ -217,13 +291,9 @@ def container_headroom_mb():
             limit = f.read().strip()
         if limit == 'max':
             return None
-        stat = {}
-        with open(f'{scope}/memory.stat') as f:
-            for line in f:
-                key, _, val = line.partition(' ')
-                stat[key] = int(val)
-        used = stat.get('anon', 0) + stat.get('slab', 0)
-        return (int(limit) - used) // (1024 * 1024)
+        with open(f'{scope}/memory.current') as f:
+            current = int(f.read().strip())
+        return (int(limit) - current) // (1024 * 1024)
     except Exception as e:
         # A read failure is NOT "no limit", but returning None still falls
         # through to the host check rather than rejecting every launch on a
@@ -233,9 +303,37 @@ def container_headroom_mb():
         return None
 
 
+def reclaim_container(mb):
+    """Ask the kernel to hand back `mb` of the container's page cache.
+
+    The cgroup fills its cache up to the limit as a matter of course, so a
+    reading below the threshold usually means "mostly cache", not "genuinely
+    full". memory.reclaim converts that guess into a fact before we launch:
+    afterwards the headroom number either really is there or really isn't.
+
+    Best-effort by design — a short write returns EAGAIN, which just means the
+    kernel freed less than asked. The caller re-reads either way.
+    """
+    scope = container_scope()
+    if not scope:
+        return
+    try:
+        with open(f'{scope}/memory.reclaim', 'w') as f:
+            f.write(f'{int(mb) * 1024 * 1024}')
+    except OSError as e:
+        log(f'reclaim_container: {mb}MB requested, kernel said {e!r}')
+
+
 def memory_gate():
     """None if there is room to launch, else the reason there isn't."""
     headroom = container_headroom_mb()
+    if headroom is not None and headroom < MIN_CONTAINER_HEADROOM_MB:
+        want = MIN_CONTAINER_HEADROOM_MB - headroom
+        reclaim_container(want + 128)          # a margin, so we clear the bar
+        after = container_headroom_mb()
+        log(f'memory_gate: {headroom}MB headroom, reclaimed for {want}MB more '
+            f'-> {after}MB')
+        headroom = after if after is not None else headroom
     if headroom is not None and headroom < MIN_CONTAINER_HEADROOM_MB:
         return (f'Only {headroom}MB free inside the workspace container '
                 f'(need {MIN_CONTAINER_HEADROOM_MB}MB). Stop a session first.')
@@ -664,62 +762,117 @@ def cookie_valid(value):
 
 # -------------------------------------------------------------------- page --
 
+# A rounded-square glyph with a "resume" triangle cut out of it. Inline SVG so
+# the icon is one route with no binary asset to keep in sync, and it follows the
+# system theme the same way the page does: currentColor is set per media query.
+FAVICON = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+<rect width="64" height="64" rx="15" fill="#6d5efc"/>
+<path d="M25 20.5 45 32 25 43.5Z" fill="#fff"/>
+</svg>"""
+
 PAGE = r"""<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0e0f13" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <title>Sessions</title>
 <style>
+/* One palette per scheme. `color-scheme` matters as much as the variables: it
+   is what makes the scrollbars, form controls and the flash before first paint
+   follow the system theme too, rather than staying light under a dark page. */
 :root{
-  --bg:#0d1117; --panel:#161b22; --panel-2:#1c2129; --line:#30363d;
-  --ink:#e6edf3; --dim:#8b949e; --accent:#2ee6d6; --live:#3fb950;
-  --warn:#d29922; --bad:#f85149;
+  color-scheme:light dark;
+  --accent:#6d5efc; --accent-ink:#fff;
+  --bg:#f5f6f8; --panel:#fff; --panel-2:#f1f2f6; --line:#e4e6eb;
+  --ink:#14161a; --dim:#6b7280; --live:#16a34a; --busy:#6d5efc;
+  --warn:#b45309; --bad:#dc2626; --bad-soft:#fdf0f0;
+  --shadow:0 1px 2px rgba(16,18,24,.05),0 4px 14px rgba(16,18,24,.05);
+  --ring:rgba(109,94,252,.16);
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --accent:#8b7cff; --accent-ink:#12121a;
+    --bg:#0e0f13; --panel:#16181e; --panel-2:#1d2028; --line:#272b34;
+    --ink:#e8eaf0; --dim:#98a0ad; --live:#3fb950; --busy:#8b7cff;
+    --warn:#d9a441; --bad:#f87171; --bad-soft:#2a1b1c;
+    --shadow:0 1px 2px rgba(0,0,0,.45),0 6px 20px rgba(0,0,0,.3);
+    --ring:rgba(139,124,255,.22);
+  }
 }
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);
-  font:15px/1.5 ui-sans-serif,-apple-system,Segoe UI,Roboto,sans-serif;
+  font:15px/1.5 ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  -webkit-font-smoothing:antialiased;
   padding:0 0 env(safe-area-inset-bottom)}
+
+/* Solid, never translucent: a sticky bar with backdrop-filter stutters badly
+   while scrolling on phones. */
 header{position:sticky;top:0;z-index:5;background:var(--panel);
   border-bottom:1px solid var(--line);padding:14px 16px}
-/* Inner wrapper on the same 760px column as <main>, so the title lines up with
-   the rows instead of hugging the far edge on a wide screen. */
-header .wrap{max-width:760px;margin:0 auto;display:flex;align-items:baseline;gap:10px}
-h1{margin:0;font-size:16px;font-weight:650;letter-spacing:.01em}
-header .sub{color:var(--dim);font-size:12px;
-  font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
-main{max-width:760px;margin:0 auto;padding:12px 12px 64px}
-.row{background:var(--panel);border:1px solid var(--line);border-radius:10px;
-  padding:12px 14px;margin-bottom:8px;display:flex;align-items:center;gap:12px}
-.row.on{border-color:#1f6f43;background:var(--panel-2)}
+header .wrap{max-width:720px;margin:0 auto;display:flex;align-items:center;gap:10px}
+.mark{width:22px;height:22px;border-radius:7px;background:var(--accent);flex:none;
+  display:grid;place-items:center}
+.mark svg{width:11px;height:11px;fill:var(--accent-ink)}
+h1{margin:0;font-size:16px;font-weight:640;letter-spacing:-.01em;flex:1}
+header .sub{color:var(--dim);font-size:12px;white-space:nowrap;
+  font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-variant-numeric:tabular-nums}
+
+main{max-width:720px;margin:0 auto;padding:14px 12px 72px}
+
+.row{background:var(--panel);border:1px solid var(--line);border-radius:14px;
+  box-shadow:var(--shadow);padding:13px 14px;margin-bottom:10px;
+  display:flex;align-items:center;gap:12px;
+  transition:border-color .15s,transform .15s}
+.row.on{border-color:var(--ring);box-shadow:var(--shadow),0 0 0 3px var(--ring)}
+
+.dot{width:9px;height:9px;border-radius:50%;background:var(--line);flex:none;
+  border:1px solid rgba(128,128,128,.25)}
+.dot.on{background:var(--live);border-color:transparent}
+.dot.busy{background:var(--busy);border-color:transparent;animation:pulse 1.6s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+
 .meta{flex:1;min-width:0}
-.title{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.facts{color:var(--dim);font-size:12px;margin-top:2px;
-  font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.title{font-weight:600;letter-spacing:-.005em;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.facts{color:var(--dim);font-size:12px;margin-top:3px;
+  font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-variant-numeric:tabular-nums;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .facts .big{color:var(--warn)}
 .facts .compacted{color:var(--accent)}
-.dot{width:8px;height:8px;border-radius:50%;background:#3a4048;flex:none}
-.dot.on{background:var(--live);box-shadow:0 0 0 3px rgba(63,185,80,.18)}
-.dot.busy{background:var(--accent);box-shadow:0 0 0 3px rgba(46,230,214,.18)}
-button{font:inherit;font-size:13px;font-weight:600;border-radius:8px;
-  border:1px solid var(--line);background:#21262d;color:var(--ink);
-  padding:8px 14px;cursor:pointer;flex:none;min-width:84px}
-button:hover:not(:disabled){border-color:#4b5563}
-button:disabled{opacity:.45;cursor:default}
-button.stop{color:#ffb4ad;border-color:#5c2b28}
-button.go{color:#0d1117;background:var(--accent);border-color:var(--accent)}
-#msg{position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:20;
-  max-width:92vw;background:var(--panel-2);border:1px solid var(--line);
-  border-radius:10px;padding:10px 14px;font-size:13px;
-  box-shadow:0 6px 24px rgba(0,0,0,.5);display:none}
-#msg.bad{border-color:var(--bad);color:#ffb4ad}
-#empty{color:var(--dim);text-align:center;padding:40px 0;font-size:14px}
-#ver{position:fixed;left:0;bottom:0;padding:2px 6px;border-top-right-radius:4px;
-  background:var(--panel);border-top:1px solid var(--line);
-  border-right:1px solid var(--line);color:var(--dim);
-  font:600 10px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;
+.facts .err{color:var(--bad)}
+
+button{font:inherit;font-size:13px;font-weight:600;border-radius:10px;
+  border:1px solid var(--line);background:var(--panel-2);color:var(--ink);
+  padding:9px 15px;cursor:pointer;flex:none;min-width:88px;
+  transition:filter .15s,border-color .15s,opacity .15s}
+button:active:not(:disabled){transform:translateY(1px)}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button:disabled{opacity:.5;cursor:default}
+button.go{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+button.go:hover:not(:disabled){filter:brightness(1.08)}
+button.stop{color:var(--bad);border-color:var(--line);background:var(--bad-soft)}
+
+#empty{color:var(--dim);text-align:center;padding:48px 0;font-size:14px}
+
+#msg{position:fixed;left:50%;transform:translateX(-50%);z-index:20;
+  bottom:calc(18px + env(safe-area-inset-bottom));
+  max-width:92vw;background:var(--panel);border:1px solid var(--line);
+  color:var(--ink);border-radius:12px;padding:11px 15px;font-size:13px;
+  box-shadow:var(--shadow);display:none}
+#msg.bad{border-color:var(--bad);color:var(--bad);background:var(--bad-soft)}
+
+#ver{position:fixed;left:0;bottom:0;z-index:10;padding:3px 8px;
+  border-top-right-radius:8px;background:var(--panel);
+  border-top:1px solid var(--line);border-right:1px solid var(--line);
+  color:var(--dim);font:600 10px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;
   pointer-events:none;user-select:none}
-#ver.stale{color:var(--bad)}
+#ver.stale{color:var(--bad);border-color:var(--bad)}
 </style>
-<header><div class="wrap"><h1>Sessions</h1><span class="sub" id="sub"></span></div></header>
+<header><div class="wrap">
+  <span class="mark"><svg viewBox="0 0 24 24"><path d="M5 3l15 9-15 9z"/></svg></span>
+  <h1>Sessions</h1><span class="sub" id="sub"></span>
+</div></header>
 <main><div id="list"></div><div id="empty" hidden>No sessions yet.</div></main>
 <div id="msg"></div><div id="ver">__OSMOSIS_VERSION__</div>
 <script>
@@ -765,7 +918,7 @@ function render(sessions) {
     row.className = 'row' + (s.live ? ' on' : '');
     const facts = [ctxLabel(s.ctx), ago(s.mtime), s.live && s.status ? s.status : '']
       .filter(Boolean).join(' · ') +
-      (s.error ? ' · <span style="color:var(--bad)">' + esc(s.error) + '</span>' : '');
+      (s.error ? ' · <span class="err">' + esc(s.error) + '</span>' : '');
     row.innerHTML =
       '<span class="dot' + (s.live ? (s.status === 'busy' ? ' busy' : ' on') : '') + '"></span>' +
       '<div class="meta"><div class="title"></div><div class="facts">' + facts + '</div></div>';
@@ -816,9 +969,12 @@ async function refresh() {
     if (r.status === 401) { location.reload(); return; }
     const j = await r.json();
     render(j.sessions || []);
+    // Container headroom, not host free memory: the container's cap is what
+    // actually refuses (and used to silently OOM-kill) a resume.
+    const room = j.headroom_mb != null ? j.headroom_mb : j.available_mb;
     document.getElementById('sub').textContent =
-      (j.sessions || []).filter(s => s.live).length + ' live · ' +
-      (j.available_mb != null ? j.available_mb + 'MB free' : '');
+      (j.sessions || []).filter(s => s.live).length + ' live' +
+      (room != null ? ' · ' + room + 'MB room' : '');
     const v = document.getElementById('ver');
     v.classList.toggle('stale', !!j.version && j.version !== BAKED);
   } catch (e) { /* a poll that fails is not worth interrupting anyone over */ }
@@ -912,6 +1068,11 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         if path in ('/healthz', '/api/version'):
             return self._send(200, VERSION, 'text/plain')
+        # The icon is exempt: a browser fetches it before anything else, and
+        # answering that with a login redirect just leaves the tab blank-faced.
+        # There is nothing in it worth an auth check.
+        if path == '/favicon.svg':
+            return self._send(200, FAVICON, 'image/svg+xml')
         if self._needs_auth():
             return
         if path == '/':
@@ -927,6 +1088,7 @@ class Handler(BaseHTTPRequestHandler):
                 'version': VERSION,
                 'sessions': sessions,
                 'available_mb': available_mem_mb(),
+                'headroom_mb': container_headroom_mb(),
             })
         return self._send(404, 'not found', 'text/plain')
 

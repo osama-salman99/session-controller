@@ -1,0 +1,42 @@
+name: Release
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # No build step: the deployable artifact is the script itself. The
+      # deployer (vps-health) pulls server.py, drops it at
+      # /opt/session-controller/server.py, and restarts the unit. The pty
+      # launcher is embedded in server.py precisely so this stays one file.
+      - name: Resolve tag
+        id: art
+        run: echo "tag=v${GITHUB_RUN_NUMBER}-$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Sanity-check the script parses
+        run: python3 -c "import ast,sys; ast.parse(open('server.py').read())"
+
+      - name: Bake version into the badge
+        run: sed -i "s/__OSMOSIS_VERSION__/v${GITHUB_RUN_NUMBER}/g" server.py
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Publish the artifact's SHA-256 so a deployer can check what it installs.
+          # A deployer matching server\.py$ still selects server.py, not the .sha256.
+          sha256sum server.py | awk '{print $1}' > server.py.sha256
+          gh release create "${{ steps.art.outputs.tag }}" \
+            server.py \
+            server.py.sha256 \
+            --title "${{ steps.art.outputs.tag }}" \
+            --generate-notes
