@@ -224,9 +224,11 @@ def launch(session_id, title):
         # permission prompts. Without it a prompt blocks the session behind a TUI
         # dialog nobody is looking at. Only start sessions here you would trust so.
         '--dangerously-skip-permissions',
-        '--resume', session_id,
-        '--remote-control', title,
     ]
+    # No session id means "start a fresh one": same command without --resume.
+    if session_id:
+        args += ['--resume', session_id]
+    args += ['--remote-control', title]
     try:
         r = subprocess.run(args, capture_output=True, text=True, timeout=30)
     except (subprocess.TimeoutExpired, OSError) as e:
@@ -559,6 +561,28 @@ def context_tokens(mtimes):
     return {os.path.basename(p)[:-6]: tok for p, (_, tok) in _CTX_CACHE.items()}
 
 
+_LIST_CACHE = {'at': 0.0, 'value': None}
+_LIST_LOCK = threading.Lock()
+LIST_TTL = 2.0          # comfortably under the page's 5s poll
+
+
+def list_sessions_cached():
+    """list_sessions() with a short TTL, computed once per burst.
+
+    Every call costs several `docker exec`s, and there is more than one caller
+    per tick: an open page polls every 5s, a phone and a laptop both count, and
+    each in-flight launch polls too. Serialising them behind one lock also stops
+    a slow scan from being started three times over while the first is still
+    running, which is what fills the accept queue.
+    """
+    with _LIST_LOCK:
+        now = time.time()
+        if _LIST_CACHE['value'] is None or now - _LIST_CACHE['at'] > LIST_TTL:
+            _LIST_CACHE['value'] = list_sessions()
+            _LIST_CACHE['at'] = time.time()
+        return _LIST_CACHE['value']
+
+
 def list_sessions(limit=30):
     """Every session that has been /rename'd, newest first, plus anything
     running that never was.
@@ -731,6 +755,74 @@ def resume(session_id, title):
     return True, 'Starting… it will appear in the Claude app when it is ready.'
 
 
+TITLE_RE = re.compile(r'^[\w .+#/&()-]{1,60}$')
+
+
+def _watch_new(title):
+    """Wait for a freshly started session to name itself, then drop the marker.
+
+    A new session has no id to watch for — it invents one — so this matches on
+    the title instead. That is exactly why new_session() refuses a name already
+    in use: two sessions sharing a title would make this ambiguous, and the page
+    would show a pair of rows nobody can tell apart.
+    """
+    key = f'new:{title}'
+    deadline = time.time() + LAUNCH_TIMEOUT
+    while time.time() < deadline:
+        time.sleep(3)
+        if any(e.get('name') == title for e in live_sessions().values()):
+            with _LAUNCH_LOCK:
+                _LAUNCHES.pop(key, None)
+            log(f'started new session {title!r}')
+            return
+    with _LAUNCH_LOCK:
+        rec = _LAUNCHES.get(key)
+        if rec:
+            rec['error'] = f'Did not come up within {LAUNCH_TIMEOUT}s.'
+    log(f'new session {title!r} did not register within {LAUNCH_TIMEOUT}s')
+
+
+def new_session(title):
+    """Start a brand-new session under `title`. Returns (ok, message).
+
+    Same launch path as resume(), minus --resume. The title is not decoration:
+    it is how the new session is found again, both by _watch_new below and by
+    the page, so a blank or duplicate one would produce a session that exists
+    but cannot be picked out of the list.
+    """
+    title = (title or '').strip()
+    if not TITLE_RE.match(title):
+        return False, 'Give it a name (letters, digits, spaces, 1-60 chars).'
+    key = f'new:{title}'
+    if any(e.get('name') == title for e in live_sessions().values()):
+        return False, f'A session called “{title}” is already running.'
+    if any(s['title'] == title for s in list_sessions_cached()):
+        return False, f'“{title}” is already taken. Pick another name.'
+    with _LAUNCH_LOCK:
+        rec = _LAUNCHES.get(key)
+        if rec and rec['error'] is None:
+            return False, 'Already starting.'
+    blocked = memory_gate()
+    if blocked:
+        return False, blocked
+
+    with _LAUNCH_LOCK:
+        _LAUNCHES[key] = {'started': time.time(), 'error': None}
+    log(f'starting new session {title!r}')
+    err = launch('', title)
+    if err:
+        with _LAUNCH_LOCK:
+            _LAUNCHES[key]['error'] = err
+        log(f'new session {title!r} failed to start: {err}')
+        return False, err
+    threading.Thread(target=_watch_new, args=(title,), daemon=True).start()
+    # The list is keyed off transcripts and the registry, neither of which knows
+    # about this session yet; drop the cache so the next poll goes and looks.
+    with _LIST_LOCK:
+        _LIST_CACHE['value'] = None
+    return True, f'Starting “{title}”… it will appear in the Claude app shortly.'
+
+
 # -------------------------------------------------------------------- auth --
 
 COOKIE_NAME = 'osmosis_sso'    # shared across every *.example.test admin surface
@@ -762,13 +854,16 @@ def cookie_valid(value):
 
 # -------------------------------------------------------------------- page --
 
-# A rounded-square glyph with a "resume" triangle cut out of it. Inline SVG so
-# the icon is one route with no binary asset to keep in sync, and it follows the
-# system theme the same way the page does: currentColor is set per media query.
-FAVICON = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-<rect width="64" height="64" rx="15" fill="#6d5efc"/>
-<path d="M25 20.5 45 32 25 43.5Z" fill="#fff"/>
-</svg>"""
+# A power symbol: this service starts and stops things, and that is the one
+# glyph everybody already reads as exactly that. Inline SVG so the icon is one
+# route with no binary asset to keep in sync.
+POWER_GLYPH = ('<g fill="none" stroke="{ink}" stroke-width="6" '
+               'stroke-linecap="round"><path d="M21.5 24.5a15.5 15.5 0 1 0 21 0"/>'
+               '<path d="M32 15v17"/></g>')
+
+FAVICON = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
+           '<rect width="64" height="64" rx="15" fill="#6d5efc"/>'
+           + POWER_GLYPH.format(ink='#fff') + '</svg>')
 
 PAGE = r"""<!doctype html>
 <meta charset="utf-8">
@@ -813,7 +908,7 @@ header{position:sticky;top:0;z-index:5;background:var(--panel);
 header .wrap{max-width:720px;margin:0 auto;display:flex;align-items:center;gap:10px}
 .mark{width:22px;height:22px;border-radius:7px;background:var(--accent);flex:none;
   display:grid;place-items:center}
-.mark svg{width:11px;height:11px;fill:var(--accent-ink)}
+.mark svg{width:13px;height:13px}
 h1{margin:0;font-size:16px;font-weight:640;letter-spacing:-.01em;flex:1}
 header .sub{color:var(--dim);font-size:12px;white-space:nowrap;
   font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-variant-numeric:tabular-nums}
@@ -853,7 +948,30 @@ button.go{background:var(--accent);border-color:var(--accent);color:var(--accent
 button.go:hover:not(:disabled){filter:brightness(1.08)}
 button.stop{color:var(--bad);border-color:var(--line);background:var(--bad-soft)}
 
+button.ghost{min-width:0;padding:7px 12px;font-size:13px;
+  background:var(--panel-2);border-color:var(--line);color:var(--ink)}
+button.ghost:hover{border-color:var(--accent);color:var(--accent)}
+
 #empty{color:var(--dim);text-align:center;padding:48px 0;font-size:14px}
+
+/* Native <dialog>: it brings the modal focus trap, Esc-to-close and the
+   top-layer stacking with it, none of which is worth reimplementing here. */
+dialog{border:1px solid var(--line);border-radius:16px;background:var(--panel);
+  color:var(--ink);padding:0;max-width:min(92vw,380px);width:100%;
+  box-shadow:0 12px 48px rgba(0,0,0,.28)}
+dialog::backdrop{background:rgba(8,9,12,.5)}
+@media (prefers-color-scheme:dark){dialog::backdrop{background:rgba(0,0,0,.62)}}
+dialog .body{padding:20px 20px 0}
+dialog h2{margin:0 0 6px;font-size:16px;font-weight:640;letter-spacing:-.01em}
+dialog p{margin:0;color:var(--dim);font-size:13.5px}
+dialog p strong{color:var(--ink);font-weight:600}
+dialog input{width:100%;margin-top:14px;font:inherit;font-size:15px;
+  padding:10px 12px;border-radius:10px;border:1px solid var(--line);
+  background:var(--bg);color:var(--ink)}
+dialog input:focus{outline:2px solid var(--accent);outline-offset:1px;
+  border-color:transparent}
+dialog .actions{display:flex;gap:8px;justify-content:flex-end;padding:18px 20px 20px}
+dialog .actions button{min-width:0}
 
 #msg{position:fixed;left:50%;transform:translateX(-50%);z-index:20;
   bottom:calc(18px + env(safe-area-inset-bottom));
@@ -870,10 +988,40 @@ button.stop{color:var(--bad);border-color:var(--line);background:var(--bad-soft)
 #ver.stale{color:var(--bad);border-color:var(--bad)}
 </style>
 <header><div class="wrap">
-  <span class="mark"><svg viewBox="0 0 24 24"><path d="M5 3l15 9-15 9z"/></svg></span>
+  <span class="mark"><svg viewBox="0 0 64 64" aria-hidden="true">
+    <g fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round"
+       style="color:var(--accent-ink)">
+      <path d="M21.5 24.5a15.5 15.5 0 1 0 21 0"/><path d="M32 15v17"/>
+    </g></svg></span>
   <h1>Sessions</h1><span class="sub" id="sub"></span>
+  <button id="new" class="ghost" title="Start a new session">+ New</button>
 </div></header>
 <main><div id="list"></div><div id="empty" hidden>No sessions yet.</div></main>
+<dialog id="newdlg">
+  <form method="dialog">
+    <div class="body">
+      <h2>New session</h2>
+      <p>Starts a fresh Claude session on the VPS, bridged to the app.</p>
+      <input id="newname" maxlength="60" placeholder="Name, e.g. Cart"
+             autocomplete="off" autocapitalize="words" spellcheck="false">
+    </div>
+    <div class="actions">
+      <button value="cancel">Cancel</button>
+      <button value="ok" class="go" id="newok">Start</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="confirmdlg">
+  <form method="dialog">
+    <div class="body"><h2 id="cfTitle"></h2><p id="cfBody"></p></div>
+    <div class="actions">
+      <button value="cancel">Cancel</button>
+      <button value="ok" class="go" id="cfOk">OK</button>
+    </div>
+  </form>
+</dialog>
+
 <div id="msg"></div><div id="ver">__OSMOSIS_VERSION__</div>
 <script>
 const BAKED = '__OSMOSIS_VERSION__';
@@ -944,8 +1092,64 @@ function render(sessions) {
   }
 }
 
+// Resolves true only if the user picked the confirming button. <dialog>
+// reports 'cancel' for Esc and backdrop dismissal too, so both land on false
+// without needing to be handled separately.
+function confirmDialog(title, bodyHtml, okLabel, danger) {
+  const dlg = document.getElementById('confirmdlg');
+  document.getElementById('cfTitle').textContent = title;
+  document.getElementById('cfBody').innerHTML = bodyHtml;
+  const ok = document.getElementById('cfOk');
+  ok.textContent = okLabel;
+  ok.className = danger ? 'stop' : 'go';
+  dlg.showModal();
+  return new Promise(res => {
+    dlg.addEventListener('close', () => res(dlg.returnValue === 'ok'), {once: true});
+  });
+}
+
+async function askNew() {
+  const dlg = document.getElementById('newdlg');
+  const input = document.getElementById('newname');
+  input.value = '';
+  dlg.showModal();
+  input.focus();
+  const ok = await new Promise(res => {
+    dlg.addEventListener('close', () => res(dlg.returnValue === 'ok'), {once: true});
+  });
+  if (!ok) return;
+  const name = input.value.trim();
+  if (!name) { toast('A new session needs a name.', true); return; }
+  busy = true;
+  try {
+    const r = await fetch('/api/new', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({title: name}),
+    });
+    const j = await r.json();
+    toast(j.message || (j.ok ? 'Done.' : 'Failed.'), !j.ok);
+  } catch (e) {
+    toast('Request failed: ' + e, true);
+  } finally {
+    busy = false;
+    refresh();
+  }
+}
+document.getElementById('new').onclick = askNew;
+
 async function act(what, s) {
   if (busy) return;
+  // Stopping is the one action that destroys something: the session goes away
+  // and whatever it was in the middle of goes with it.
+  if (what === 'stop') {
+    const okd = await confirmDialog(
+      'Stop this session?',
+      'Stops <strong>' + esc(s.title) + '</strong>. Its history is kept, so you '
+        + 'can resume it later — but anything it is doing right now stops.',
+      'Stop', true);
+    if (!okd) return;
+  }
   busy = true;
   try {
     const r = await fetch('/api/' + what, {
@@ -1079,7 +1283,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, PAGE, 'text/html; charset=utf-8')
         if path == '/api/sessions':
             try:
-                sessions = list_sessions()
+                sessions = list_sessions_cached()
             except Exception as e:
                 log(f'/api/sessions failed: {e!r}')
                 return self._json(500, {'ok': False, 'error': str(e)})
@@ -1098,7 +1302,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         body = self._body()
         session_id = (body.get('session_id') or '').strip()
-        if path == '/api/resume':
+        if path == '/api/new':
+            ok, message = new_session(body.get('title') or '')
+        elif path == '/api/resume':
             ok, message = resume(session_id, (body.get('title') or '').strip())
         elif path == '/api/stop':
             ok, message = stop(session_id)
@@ -1107,9 +1313,22 @@ class Handler(BaseHTTPRequestHandler):
         return self._json(200 if ok else 409, {'ok': ok, 'message': message})
 
 
+class Server(ThreadingHTTPServer):
+    # Python defaults this to 5, which is not enough here and silently loses
+    # requests when it is exceeded: the kernel drops the SYN, curl reports no
+    # response at all, and the handler never runs — so there is nothing in the
+    # log to suggest the request ever existed. Seen as a resume
+    # that produced an empty reply and no 'resuming' line, alongside a rising count of
+    # TcpExtListenDrops. A request that takes a second or two of `docker exec`
+    # is normal here, and the page polls, so a handful of connections in flight
+    # is the ordinary case rather than an overload.
+    request_queue_size = 128
+    daemon_threads = True
+
+
 def main():
     log(f'session-controller {VERSION} listening on :{PORT}')
-    ThreadingHTTPServer(('127.0.0.1', PORT), Handler).serve_forever()
+    Server(('127.0.0.1', PORT), Handler).serve_forever()
 
 
 if __name__ == '__main__':

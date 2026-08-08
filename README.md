@@ -8,7 +8,9 @@ Resume and stop Claude Code sessions on the VPS from a phone.
 
 A single-file Python HTTP server on the VPS host. It lists every Claude session
 that has been `/rename`d, shows which are running and how much context each is
-carrying, and gives each row one button: **Resume** or **Stop**.
+carrying, and gives each row one button: **Resume** or **Stop**. **+ New**
+starts a fresh session under a name you pick. Stopping and starting both ask
+first.
 
 Resuming a session brings it up already bridged to the Claude app — it shows up
 under its own title in Recents on the phone, ready to talk to.
@@ -78,6 +80,7 @@ sessions seconds after they bridged.
 |---|---|
 | `GET /` | the page |
 | `GET /api/sessions` | rows: title, id, live, status, ctx, mtime |
+| `POST /api/new` | `{title}` — start a fresh session |
 | `POST /api/resume` | `{session_id, title}` |
 | `POST /api/stop` | `{session_id}` — SIGTERM, never KILL |
 | `GET /healthz`, `/api/version` | build version, no auth |
