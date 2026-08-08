@@ -1,0 +1,954 @@
+#!/usr/bin/env python3
+"""session-controller — resume and stop Claude Code sessions from a phone.
+
+Served at https://session.example.test. Runs on the VPS host (not in the
+workspace container) and reaches claude through `docker exec`, because the host
+is where systemd can supervise it and the container is where the credentials,
+the repos and the transcripts live.
+
+WHY THIS EXISTS
+---------------
+Its predecessor (remote-control-server, /session) drove the Claude TUI by
+running it inside tmux and screen-scraping the pane: wait for a prompt to
+appear, type `/rc`, watch for a link to be rendered, parse it out. That worked,
+but every one of those steps is a race against a TUI that redraws when it feels
+like it, and when one lost the race a session came back renamed, unbridged, or
+not at all.
+
+`claude --resume <id> --remote-control [name]` does the whole thing in one
+call — the session comes up already bridged to the Claude app under its own
+title. So the scraping layer is gone entirely: no tmux, no pane capture, no
+typing into a composer, no fork-on-failure. What is left is a list, a Resume
+button and a Stop button.
+
+WHAT IT DOES NOT DO
+-------------------
+The old server could also send a message into a running session and restart the
+whole fleet. Both were built on typing into the TUI, so both went with it. If
+they come back it will be through a supported interface, not a pane scrape.
+
+AUTHENTICATION
+--------------
+Never shows a login form and never checks a password: it validates the shared
+`osmosis_sso` cookie (HMAC, key from the systemd drop-in) and bounces anyone
+else to the central login at auth.example.test with ?next back here. A direct
+loopback probe with no forwarded headers — the deployer's health check — gets a
+plain 200 without any of that.
+"""
+
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import quote, urlparse
+import base64
+import hashlib
+import hmac
+import json
+import os
+import re
+import subprocess
+import threading
+import time
+
+# Replaced at release time (CI seds __OSMOSIS_VERSION__ -> v<run>). Served
+# uncached at /api/version and baked into the page, so a stale phone tab is
+# visible as a mismatch instead of being debugged as a code bug.
+VERSION = '__OSMOSIS_VERSION__'
+
+PORT = int(os.environ.get('PORT', '8221'))
+CONTAINER = os.environ.get('CONTAINER', '')
+PROJECT_DIR = '/home/coder/.claude/projects/-home-coder'
+# claude writes one JSON file per running process here, <pid>.json, and removes
+# it on exit. It carries the session id, the /rename title, the live idle/busy
+# status and the current bridgeSessionId. Contrary to an earlier reading of it,
+# `--remote-control` resumes DO register here — verified on a resumed
+# session, which wrote a full entry including its bridgeSessionId.
+SESSIONS_DIR = '/home/coder/.claude/sessions'
+LOG_FILE = os.environ.get('LOG_FILE', '/opt/session-controller/server.log')
+AUTH_URL = os.environ.get('AUTH_URL', 'https://auth.example.test/login')
+SSO_SIGNING_KEY = os.environ.get('SSO_SIGNING_KEY', '')
+
+# Launching another claude on a server that is already tight produces a slow,
+# confusing timeout rather than an error. Refuse early instead. Same numbers the
+# old server settled on after watching real launches fail.
+MIN_AVAILABLE_MB = 500
+MIN_CONTAINER_HEADROOM_MB = 450
+
+# How long a resume gets to show up in the registry before we call it failed.
+# A cold resume of a large transcript is slow; 90s is comfortably past the
+# worst observed and still short enough to be a useful signal.
+LAUNCH_TIMEOUT = 90
+
+_LOG_LOCK = threading.Lock()
+
+
+def log(msg):
+    line = f'{time.strftime("%Y-%m-%d %H:%M:%S")} {msg}\n'
+    with _LOG_LOCK:
+        try:
+            with open(LOG_FILE, 'a') as f:
+                f.write(line)
+        except OSError:
+            pass
+
+
+# ---------------------------------------------------------------- container --
+
+def docker_exec(*args, timeout=20):
+    """A timeout here is an expected event, not an error: every call competes
+    with whatever claude is booting on a small server. Report it as a failed
+    result and let callers — all of which poll — try again."""
+    try:
+        return subprocess.run(
+            ['docker', 'exec', '-u', 'coder', CONTAINER, *args],
+            capture_output=True, text=True, timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        log(f'docker exec timed out after {timeout}s: {" ".join(args)[:80]}')
+        return subprocess.CompletedProcess(args, 1, stdout='', stderr='timeout')
+    except OSError as e:
+        log(f'docker exec failed: {e!r}')
+        return subprocess.CompletedProcess(args, 1, stdout='', stderr=str(e))
+
+
+LAUNCHER = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'launcher.py')
+
+
+def claude_binary():
+    """Absolute path to the claude a real session would run.
+
+    This VPS has two installs and they are not the same version: /usr/bin/claude
+    is what a bare `docker exec` PATH resolves, ~/.npm-global/bin/claude (first
+    on the interactive PATH) is what every human-started session actually uses.
+    Resuming a transcript with the older binary is not something to leave to
+    PATH order, so ask the shell — and ask it INTERACTIVELY. `bash -lc` is the
+    obvious choice and the wrong one: ~/.bashrc returns immediately for a
+    non-interactive shell, several lines before the export that puts
+    ~/.npm-global/bin on PATH, so a login shell answers /usr/bin/claude while
+    every real session runs the other one. `-i` is what makes that export run.
+
+    Resolved per launch rather than cached: an npm update moves it, and a launch
+    is rare enough that one extra exec costs nothing.
+    """
+    r = docker_exec('bash', '-ic', 'command -v claude', timeout=15)
+    path = r.stdout.strip().splitlines()[-1] if r.returncode == 0 and r.stdout.strip() else ''
+    if not path.startswith('/'):
+        log('claude_binary: could not resolve claude; falling back to PATH order')
+        return 'claude'
+    return path
+
+
+def launch(session_id, title):
+    """Start `claude --resume <session_id> --remote-control <title>`, detached.
+
+    `docker exec -d` returns immediately and leaves the process parented to the
+    container runtime, so it outlives this request and this server. The pty that
+    claude insists on comes from launcher.py, shipped in as base64 so no part of
+    it has to survive a trip through two layers of shell quoting.
+    """
+    with open(LAUNCHER, 'rb') as f:
+        payload = base64.b64encode(f.read()).decode()
+    args = [
+        'docker', 'exec', '-d', '-u', 'coder',
+        '-e', 'HOME=/home/coder',
+        '-e', 'DISABLE_AUTOUPDATER=1',
+        '-e', f'CLAUDE_BIN={claude_binary()}',
+        CONTAINER,
+        'python3', '-c', f'import base64;exec(base64.b64decode("{payload}"))',
+        # --dangerously-skip-permissions: every session started here runs without
+        # permission prompts. Without it a prompt blocks the session behind a TUI
+        # dialog nobody is looking at. Only start sessions here you would trust so.
+        '--dangerously-skip-permissions',
+        '--resume', session_id,
+        '--remote-control', title,
+    ]
+    try:
+        r = subprocess.run(args, capture_output=True, text=True, timeout=30)
+    except (subprocess.TimeoutExpired, OSError) as e:
+        return f'launch failed: {e!r}'
+    if r.returncode != 0:
+        return (r.stderr or r.stdout or 'docker exec failed').strip()[:300]
+    return None
+
+
+# ------------------------------------------------------------------ memory --
+
+def available_mem_mb():
+    """Host MemAvailable, in MB."""
+    try:
+        with open('/proc/meminfo') as f:
+            for line in f:
+                if line.startswith('MemAvailable:'):
+                    return int(line.split()[1]) // 1024
+    except OSError:
+        pass
+    return None
+
+
+def container_scope():
+    """cgroup path of the workspace container, or None.
+
+    Resolved fresh every time: the container is recreated whenever the Coder
+    workspace restarts and its id — and so this path — changes with it. A
+    hard-coded path goes stale silently and the guard below then falls open.
+    """
+    try:
+        r = subprocess.run(['docker', 'inspect', '-f', '{{.Id}}', CONTAINER],
+                           capture_output=True, text=True, timeout=10)
+        if r.returncode != 0:
+            return None
+        path = f'/sys/fs/cgroup/system.slice/docker-{r.stdout.strip()}.scope'
+        return path if os.path.isdir(path) else None
+    except Exception:
+        return None
+
+
+def container_headroom_mb():
+    """Room for another claude inside the container, in MB; None if unlimited.
+
+    Only anon counts. A claude's JavaScriptCore heap never swaps, so the
+    container cannot relieve pressure by paging it out — under pressure it
+    evicts page cache instead, which the processes fault straight back in. Page
+    cache is not headroom: it is what gets sacrificed first.
+    """
+    scope = container_scope()
+    if not scope:
+        return None
+    try:
+        with open(f'{scope}/memory.max') as f:
+            limit = f.read().strip()
+        if limit == 'max':
+            return None
+        stat = {}
+        with open(f'{scope}/memory.stat') as f:
+            for line in f:
+                key, _, val = line.partition(' ')
+                stat[key] = int(val)
+        used = stat.get('anon', 0) + stat.get('slab', 0)
+        return (int(limit) - used) // (1024 * 1024)
+    except Exception as e:
+        # A read failure is NOT "no limit", but returning None still falls
+        # through to the host check rather than rejecting every launch on a
+        # transient cgroup hiccup. Log it — a persistent failure would otherwise
+        # disable this guard in silence.
+        log(f'container_headroom_mb: cgroup read failed ({e!r}); using the host check')
+        return None
+
+
+def memory_gate():
+    """None if there is room to launch, else the reason there isn't."""
+    headroom = container_headroom_mb()
+    if headroom is not None and headroom < MIN_CONTAINER_HEADROOM_MB:
+        return (f'Only {headroom}MB free inside the workspace container '
+                f'(need {MIN_CONTAINER_HEADROOM_MB}MB). Stop a session first.')
+    avail = available_mem_mb()
+    if avail is not None and avail < MIN_AVAILABLE_MB:
+        return (f'Only {avail}MB available on the VPS '
+                f'(need {MIN_AVAILABLE_MB}MB). Stop a session first.')
+    return None
+
+
+# ----------------------------------------------------------------- liveness --
+
+SESSION_ID_RE = re.compile(r'^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$', re.I)
+_RESUME_ARGV_RE = re.compile(r'--resume\s+([0-9a-f-]{36})', re.I)
+
+
+def live_sessions():
+    """session_id -> {pid, name, status, bridged} for everything running now.
+
+    Two sources, unioned, because neither alone is complete:
+
+    * the registry (~/.claude/sessions/<pid>.json), which is rich — title, live
+      idle/busy status, bridge link — but is written by the session itself, so a
+      session that is wedged before it gets that far is invisible in it;
+    * process argv, which is authoritative about existence and carries the
+      session id whenever the process was started with --resume, but says
+      nothing about a session started any other way.
+
+    A registry entry is only believed if its pid is actually running: the file
+    is removed on clean exit, so a leftover means the process was killed, and
+    that stale entry is exactly what puts a green dot on a dead row.
+    """
+    script = (
+        'echo ===REG; '
+        f'for f in {SESSIONS_DIR}/*.json; do [ -f "$f" ] || continue; '
+        'echo "--$f"; cat "$f" 2>/dev/null; echo; done; '
+        'echo ===PROC; '
+        'for d in /proc/[0-9]*; do [ -r "$d/cmdline" ] || continue; '
+        'printf "%s " "${d#/proc/}"; tr "\\0" " " < "$d/cmdline" 2>/dev/null; '
+        'echo; done'
+    )
+    r = docker_exec('sh', '-c', script, timeout=25)
+    if r.returncode != 0:
+        return {}
+
+    section = None
+    reg_raw = []      # (pid, parsed json)
+    procs = {}        # pid -> argv string
+    cur_file, buf = None, []
+
+    def flush():
+        if cur_file is None:
+            return
+        try:
+            obj = json.loads(''.join(buf))
+        except ValueError:
+            return
+        base = os.path.basename(cur_file)
+        try:
+            reg_raw.append((int(base[:-5]), obj))
+        except ValueError:
+            pass
+
+    for line in r.stdout.splitlines():
+        if line == '===REG':
+            section = 'reg'
+            continue
+        if line == '===PROC':
+            flush()
+            cur_file, buf = None, []
+            section = 'proc'
+            continue
+        if section == 'reg':
+            if line.startswith('--'):
+                flush()
+                cur_file, buf = line[2:], []
+            elif cur_file is not None:
+                buf.append(line)
+        elif section == 'proc':
+            pid_str, _, argv = line.partition(' ')
+            # Only real claude processes. Matching "claude" anywhere in argv
+            # instead would match the shell running this very scan — the argv
+            # self-match trap, which has cost time here more than once.
+            if os.path.basename(argv.split(' ', 1)[0]) != 'claude':
+                continue
+            try:
+                procs[int(pid_str)] = argv
+            except ValueError:
+                pass
+
+    out = {}
+    for pid, obj in reg_raw:
+        session_id = obj.get('sessionId')
+        if not session_id or pid not in procs:
+            continue          # stale file from a killed process
+        out[session_id] = {
+            'pid': pid,
+            'name': obj.get('name') or '',
+            'status': obj.get('status') or '',
+            'bridged': bool(obj.get('bridgeSessionId')),
+        }
+    for pid, argv in procs.items():
+        m = _RESUME_ARGV_RE.search(argv)
+        if not m:
+            continue
+        session_id = m.group(1)
+        if session_id in out:
+            continue          # registry already described it, and better
+        out[session_id] = {'pid': pid, 'name': '', 'status': '', 'bridged': False}
+    return out
+
+
+def stop(session_id):
+    """SIGTERM the process running `session_id`. Returns (ok, message).
+
+    TERM, never KILL: claude flushes its transcript and removes its registry
+    file on the way out, and a KILL leaves both behind — a truncated history and
+    a stale entry that then shows as a live session that cannot be stopped.
+    """
+    entry = live_sessions().get(session_id)
+    if not entry:
+        return False, 'That session is not running.'
+    r = docker_exec('kill', '-TERM', str(entry['pid']), timeout=15)
+    if r.returncode != 0:
+        return False, (r.stderr or 'kill failed').strip()[:200]
+    log(f'stopped {session_id} (pid {entry["pid"]})')
+    return True, 'Stopping…'
+
+
+# ------------------------------------------------------------- transcripts --
+
+def jsonl_mtimes():
+    """transcript path -> mtime, for every session on disk."""
+    r = docker_exec(
+        'sh', '-c',
+        f"find {PROJECT_DIR} -maxdepth 1 -name '*.jsonl' -printf '%T@ %p\\n'",
+    )
+    mtimes = {}
+    for line in r.stdout.splitlines():
+        if not line.strip():
+            continue
+        mtime_str, _, path = line.partition(' ')
+        try:
+            mtimes[path] = float(mtime_str)
+        except ValueError:
+            pass
+    return mtimes
+
+
+_CTX_CACHE = {}          # transcript path -> (mtime, tokens)
+CTX_TAIL_BYTES = 1_000_000
+CTX_BATCH = 40           # files per shell invocation; see the argv cap below
+CTX_KEYS = ('input_tokens', 'cache_read_input_tokens',
+            'cache_creation_input_tokens', 'output_tokens')
+# The structural flag on a compaction record, NOT the summary's opening prose.
+# Matching the prose misreads any session that merely *discusses* compaction.
+COMPACT_RECORD = '"isCompactSummary":true'
+CTX_COMPACTED = -1       # compacted since its last measurable turn
+CTX_WARN = 200_000       # the point past which compacting pays for itself
+
+
+def context_tokens(mtimes):
+    """session_id -> tokens of context it is carrying.
+
+    Read off the LAST assistant turn's usage: prompt tokens (fresh + cached)
+    plus its own output is what the next turn has to carry, which is the number
+    that decides whether compacting is worth it.
+
+    Only the tail of each transcript is read, and only for files whose mtime
+    moved since last time — these run to tens of MB and the page polls. In the
+    steady state that is one file, not forty.
+    """
+    stale = [p for p, mt in mtimes.items() if _CTX_CACHE.get(p, (None,))[0] != mt]
+    if stale:
+        keys = '|'.join(CTX_KEYS)
+        # A compaction writes its summary but NO new usage record, so the last
+        # usage line still reports the pre-compaction size. Reporting that shows
+        # a freshly-compacted session as untouched — exactly when someone is
+        # looking at it. If the summary is newer than the last usage, say
+        # COMPACTED and let the next real turn supply a number.
+        awk = ('/"type":"assistant"/ && /"usage"/ { u=$0; un=NR } '
+               f'/{COMPACT_RECORD}/ {{ sn=NR }} '
+               'END { if (sn > un) { print "COMPACTED"; exit } '
+               f'while (match(u, /"({keys})":[0-9]+/)) '
+               '{ print substr(u, RSTART, RLENGTH); u = substr(u, RSTART+RLENGTH) } }')
+        # Batched: one command per file, and Linux caps a single argv entry at
+        # 128KB — a few hundred transcripts is enough to blow it, and the call
+        # then dies with "Argument list too long" rather than degrading.
+        out = []
+        for i in range(0, len(stale), CTX_BATCH):
+            script = '; '.join(
+                f'echo "@@{p}"; tail -c {CTX_TAIL_BYTES} "{p}" 2>/dev/null | awk \'{awk}\''
+                for p in stale[i:i + CTX_BATCH]
+            )
+            out.append(docker_exec('sh', '-c', script, timeout=60).stdout)
+        found = {}       # path -> {token key: count}, or None once compacted
+        cur = None
+        for line in ''.join(out).splitlines():
+            if line.startswith('@@'):
+                cur = line[2:]
+                found.setdefault(cur, {})
+            elif cur is None or found.get(cur) is None:
+                continue
+            elif line == 'COMPACTED':
+                found[cur] = None
+            elif ':' in line:
+                key, _, val = line.rpartition(':')
+                key = key.strip('"')
+                # An assistant line carries its usage object TWICE. Summing
+                # every match double-counts the whole context, so first wins.
+                if key in found[cur]:
+                    continue
+                try:
+                    found[cur][key] = int(val)
+                except ValueError:
+                    pass
+        for p in stale:
+            got = found.get(p, {})
+            _CTX_CACHE[p] = (mtimes[p],
+                             CTX_COMPACTED if got is None else sum(got.values()))
+    for p in [p for p in _CTX_CACHE if p not in mtimes]:   # transcript went away
+        del _CTX_CACHE[p]
+    return {os.path.basename(p)[:-6]: tok for p, (_, tok) in _CTX_CACHE.items()}
+
+
+def list_sessions(limit=30):
+    """Every session that has been /rename'd, newest first, plus anything
+    running that never was.
+
+    The titles come from the `custom-title` record each renamed session writes
+    into its own transcript — which is also the only name->id index there is,
+    now that nothing drives the TUI's own session picker. One `grep -H` pulls
+    just those lines out of every transcript in a single round trip; the file
+    bodies (tens of MB each) never leave the container.
+    """
+    r = docker_exec(
+        'sh', '-c',
+        f"grep -H '\"type\":\"custom-title\"' {PROJECT_DIR}/*.jsonl 2>/dev/null",
+        timeout=60,
+    )
+    mtimes = jsonl_mtimes()
+    live = live_sessions()
+
+    # Dedupe by session id, keyed to the newest file carrying it: the last
+    # custom-title line wins within a file (a session can be renamed more than
+    # once), and the newest file wins across duplicates — a stray copy of a
+    # transcript shares the same sessionId and would show as a phantom row.
+    titles = {}      # session_id -> (title, path)
+    best_mtime = {}  # session_id -> mtime of the file the title came from
+    for row in r.stdout.splitlines():
+        path, sep, line = row.partition(':')
+        if not sep or '"type":"custom-title"' not in line:
+            continue
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        title, session_id = obj.get('customTitle'), obj.get('sessionId')
+        if not title or not session_id:
+            continue
+        mt = mtimes.get(path, 0)
+        if session_id not in best_mtime or mt >= best_mtime[session_id]:
+            best_mtime[session_id] = mt
+            titles[session_id] = (title, path)
+
+    out = []
+    for session_id, (title, path) in titles.items():
+        entry = live.get(session_id)
+        out.append({
+            'title': title,
+            'session_id': session_id,
+            'mtime': mtimes.get(path, 0),
+            'live': entry is not None,
+            'status': (entry or {}).get('status', ''),
+            'bridged': (entry or {}).get('bridged', False),
+        })
+
+    # Anything running that was never renamed — throwaway spawns and the
+    # headless helpers the hooks start. They are the bulk of what fills the
+    # container, so they have to be visible to be stoppable.
+    named = {s['session_id'] for s in out}
+    for session_id, entry in live.items():
+        if session_id in named:
+            continue
+        out.append({
+            'title': entry.get('name') or session_id[:8],
+            'session_id': session_id,
+            'mtime': mtimes.get(f'{PROJECT_DIR}/{session_id}.jsonl', 0),
+            'live': True,
+            'status': entry.get('status', ''),
+            'bridged': entry.get('bridged', False),
+        })
+
+    # Dedupe by title, so recurring sessions that fresh-launch under the same
+    # name don't stack up dead rows. Every LIVE session is always kept — you
+    # must be able to see and stop a running one; among the DEAD only the newest
+    # per title survives, and a dead one is dropped entirely when a live session
+    # already carries that title.
+    live_titles = {s['title'] for s in out if s['live']}
+    newest_dead = {}
+    for s in out:
+        if s['live'] or s['title'] in live_titles:
+            continue
+        cur = newest_dead.get(s['title'])
+        if cur is None or s['mtime'] > cur['mtime']:
+            newest_dead[s['title']] = s
+    out = [s for s in out if s['live']] + list(newest_dead.values())
+    out.sort(key=lambda s: (not s['live'], -s['mtime']))
+    out = out[:limit]
+
+    # Context LAST, and only for the rows that survived: there are hundreds of
+    # transcripts here but only ~30 rows, and each read tails a multi-MB file.
+    ctx = context_tokens({
+        f'{PROJECT_DIR}/{s["session_id"]}.jsonl':
+            mtimes.get(f'{PROJECT_DIR}/{s["session_id"]}.jsonl', 0)
+        for s in out
+    })
+    for s in out:
+        s['ctx'] = ctx.get(s['session_id'], 0)
+        s['starting'] = starting(s['session_id'])
+        s['error'] = launch_error(s['session_id'])
+    return out
+
+
+# ------------------------------------------------------------------ resume --
+
+_LAUNCHES = {}           # session_id -> {'started': ts, 'error': str|None}
+_LAUNCH_LOCK = threading.Lock()
+
+
+def starting(session_id):
+    """Whether a resume for this session is still in flight."""
+    with _LAUNCH_LOCK:
+        rec = _LAUNCHES.get(session_id)
+        return bool(rec and rec['error'] is None)
+
+
+def launch_error(session_id):
+    """Why the last resume of this session failed, if it did.
+
+    Kept after the fact rather than only toasted at the moment of failure: a
+    resume takes up to LAUNCH_TIMEOUT to be declared dead, by which time the
+    phone that started it has usually been put down.
+    """
+    with _LAUNCH_LOCK:
+        rec = _LAUNCHES.get(session_id)
+        return rec['error'] if rec else None
+
+
+def _watch_launch(session_id):
+    """Clear the pending marker once the session registers, or record why not.
+
+    The launch itself is fire-and-forget — `docker exec -d` says nothing about
+    whether claude got as far as opening the transcript. This is what turns that
+    into an answer the page can show.
+    """
+    deadline = time.time() + LAUNCH_TIMEOUT
+    while time.time() < deadline:
+        time.sleep(3)
+        if session_id in live_sessions():
+            with _LAUNCH_LOCK:
+                _LAUNCHES.pop(session_id, None)
+            log(f'resumed {session_id}')
+            return
+    with _LAUNCH_LOCK:
+        rec = _LAUNCHES.get(session_id)
+        if rec:
+            rec['error'] = (f'Did not come up within {LAUNCH_TIMEOUT}s. '
+                            'It may still be loading a large transcript — reload in a minute.')
+    log(f'resume of {session_id} did not register within {LAUNCH_TIMEOUT}s')
+
+
+def resume(session_id, title):
+    """Bring a session up, bridged to the Claude app. Returns (ok, message)."""
+    if not SESSION_ID_RE.match(session_id or ''):
+        return False, 'Not a session id.'
+    if session_id in live_sessions():
+        return False, 'That session is already running.'
+    if starting(session_id):
+        return False, 'Already starting.'
+    blocked = memory_gate()
+    if blocked:
+        return False, blocked
+
+    with _LAUNCH_LOCK:
+        _LAUNCHES[session_id] = {'started': time.time(), 'error': None}
+    log(f'resuming {session_id} ({title!r})')
+    err = launch(session_id, title or session_id[:8])
+    if err:
+        with _LAUNCH_LOCK:
+            _LAUNCHES[session_id]['error'] = err
+        log(f'resume of {session_id} failed to start: {err}')
+        return False, err
+    threading.Thread(target=_watch_launch, args=(session_id,), daemon=True).start()
+    return True, 'Starting… it will appear in the Claude app when it is ready.'
+
+
+# -------------------------------------------------------------------- auth --
+
+COOKIE_NAME = 'osmosis_sso'    # shared across every *.example.test admin surface
+
+if not SSO_SIGNING_KEY:
+    log('WARNING: SSO_SIGNING_KEY unset — cannot validate the login cookie')
+
+
+def _sign(payload):
+    return hmac.new(SSO_SIGNING_KEY.encode(), payload.encode(),
+                    hashlib.sha256).hexdigest()
+
+
+def cookie_valid(value):
+    if not value or not SSO_SIGNING_KEY:
+        return False
+    try:
+        raw = base64.urlsafe_b64decode(value.encode()).decode()
+        user, exp, sig = raw.rsplit(':', 2)
+    except Exception:
+        return False
+    if not hmac.compare_digest(sig, _sign(f'{user}:{exp}')):
+        return False
+    try:
+        return int(exp) > int(time.time())
+    except ValueError:
+        return False
+
+
+# -------------------------------------------------------------------- page --
+
+PAGE = r"""<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Sessions</title>
+<style>
+:root{
+  --bg:#0d1117; --panel:#161b22; --panel-2:#1c2129; --line:#30363d;
+  --ink:#e6edf3; --dim:#8b949e; --accent:#2ee6d6; --live:#3fb950;
+  --warn:#d29922; --bad:#f85149;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font:15px/1.5 ui-sans-serif,-apple-system,Segoe UI,Roboto,sans-serif;
+  padding:0 0 env(safe-area-inset-bottom)}
+header{position:sticky;top:0;z-index:5;background:var(--panel);
+  border-bottom:1px solid var(--line);padding:14px 16px}
+/* Inner wrapper on the same 760px column as <main>, so the title lines up with
+   the rows instead of hugging the far edge on a wide screen. */
+header .wrap{max-width:760px;margin:0 auto;display:flex;align-items:baseline;gap:10px}
+h1{margin:0;font-size:16px;font-weight:650;letter-spacing:.01em}
+header .sub{color:var(--dim);font-size:12px;
+  font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+main{max-width:760px;margin:0 auto;padding:12px 12px 64px}
+.row{background:var(--panel);border:1px solid var(--line);border-radius:10px;
+  padding:12px 14px;margin-bottom:8px;display:flex;align-items:center;gap:12px}
+.row.on{border-color:#1f6f43;background:var(--panel-2)}
+.meta{flex:1;min-width:0}
+.title{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.facts{color:var(--dim);font-size:12px;margin-top:2px;
+  font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.facts .big{color:var(--warn)}
+.facts .compacted{color:var(--accent)}
+.dot{width:8px;height:8px;border-radius:50%;background:#3a4048;flex:none}
+.dot.on{background:var(--live);box-shadow:0 0 0 3px rgba(63,185,80,.18)}
+.dot.busy{background:var(--accent);box-shadow:0 0 0 3px rgba(46,230,214,.18)}
+button{font:inherit;font-size:13px;font-weight:600;border-radius:8px;
+  border:1px solid var(--line);background:#21262d;color:var(--ink);
+  padding:8px 14px;cursor:pointer;flex:none;min-width:84px}
+button:hover:not(:disabled){border-color:#4b5563}
+button:disabled{opacity:.45;cursor:default}
+button.stop{color:#ffb4ad;border-color:#5c2b28}
+button.go{color:#0d1117;background:var(--accent);border-color:var(--accent)}
+#msg{position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:20;
+  max-width:92vw;background:var(--panel-2);border:1px solid var(--line);
+  border-radius:10px;padding:10px 14px;font-size:13px;
+  box-shadow:0 6px 24px rgba(0,0,0,.5);display:none}
+#msg.bad{border-color:var(--bad);color:#ffb4ad}
+#empty{color:var(--dim);text-align:center;padding:40px 0;font-size:14px}
+#ver{position:fixed;left:0;bottom:0;padding:2px 6px;border-top-right-radius:4px;
+  background:var(--panel);border-top:1px solid var(--line);
+  border-right:1px solid var(--line);color:var(--dim);
+  font:600 10px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;
+  pointer-events:none;user-select:none}
+#ver.stale{color:var(--bad)}
+</style>
+<header><div class="wrap"><h1>Sessions</h1><span class="sub" id="sub"></span></div></header>
+<main><div id="list"></div><div id="empty" hidden>No sessions yet.</div></main>
+<div id="msg"></div><div id="ver">__OSMOSIS_VERSION__</div>
+<script>
+const BAKED = '__OSMOSIS_VERSION__';
+const list = document.getElementById('list');
+const msgEl = document.getElementById('msg');
+let busy = false, timer = null;
+
+function toast(text, bad) {
+  msgEl.textContent = text;
+  msgEl.classList.toggle('bad', !!bad);
+  msgEl.style.display = 'block';
+  clearTimeout(msgEl._t);
+  msgEl._t = setTimeout(() => { msgEl.style.display = 'none'; }, 6000);
+}
+
+function ago(ts) {
+  if (!ts) return '';
+  const m = Math.max(0, (Date.now() / 1000 - ts) / 60);
+  if (m < 60) return Math.round(m) + 'm ago';
+  if (m < 60 * 48) return Math.round(m / 60) + 'h ago';
+  return Math.round(m / 1440) + 'd ago';
+}
+
+function esc(t) {
+  const d = document.createElement('div');
+  d.textContent = t;
+  return d.innerHTML;
+}
+
+function ctxLabel(n) {
+  if (n === -1) return '<span class="compacted">compacted</span>';
+  if (!n) return '';
+  const k = Math.round(n / 1000) + 'k';
+  return n >= 200000 ? '<span class="big">' + k + '</span>' : k;
+}
+
+function render(sessions) {
+  document.getElementById('empty').hidden = sessions.length > 0;
+  list.innerHTML = '';
+  for (const s of sessions) {
+    const row = document.createElement('div');
+    row.className = 'row' + (s.live ? ' on' : '');
+    const facts = [ctxLabel(s.ctx), ago(s.mtime), s.live && s.status ? s.status : '']
+      .filter(Boolean).join(' · ') +
+      (s.error ? ' · <span style="color:var(--bad)">' + esc(s.error) + '</span>' : '');
+    row.innerHTML =
+      '<span class="dot' + (s.live ? (s.status === 'busy' ? ' busy' : ' on') : '') + '"></span>' +
+      '<div class="meta"><div class="title"></div><div class="facts">' + facts + '</div></div>';
+    // textContent, not innerHTML: a session title is arbitrary user text and
+    // has no business being parsed as markup.
+    row.querySelector('.title').textContent = s.title;
+
+    const btn = document.createElement('button');
+    if (s.starting) {
+      btn.textContent = 'Starting…';
+      btn.disabled = true;
+    } else if (s.live) {
+      btn.textContent = 'Stop';
+      btn.className = 'stop';
+      btn.onclick = () => act('stop', s);
+    } else {
+      btn.textContent = 'Resume';
+      btn.className = 'go';
+      btn.onclick = () => act('resume', s);
+    }
+    row.appendChild(btn);
+    list.appendChild(row);
+  }
+}
+
+async function act(what, s) {
+  if (busy) return;
+  busy = true;
+  try {
+    const r = await fetch('/api/' + what, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({session_id: s.session_id, title: s.title}),
+    });
+    const j = await r.json();
+    toast(j.message || (j.ok ? 'Done.' : 'Failed.'), !j.ok);
+  } catch (e) {
+    toast('Request failed: ' + e, true);
+  } finally {
+    busy = false;
+    refresh();
+  }
+}
+
+async function refresh() {
+  try {
+    const r = await fetch('/api/sessions', {cache: 'no-store'});
+    if (r.status === 401) { location.reload(); return; }
+    const j = await r.json();
+    render(j.sessions || []);
+    document.getElementById('sub').textContent =
+      (j.sessions || []).filter(s => s.live).length + ' live · ' +
+      (j.available_mb != null ? j.available_mb + 'MB free' : '');
+    const v = document.getElementById('ver');
+    v.classList.toggle('stale', !!j.version && j.version !== BAKED);
+  } catch (e) { /* a poll that fails is not worth interrupting anyone over */ }
+}
+
+// Poll while the tab is visible. A backgrounded phone tab polling every few
+// seconds is how a control page quietly becomes a battery complaint.
+function schedule() {
+  clearInterval(timer);
+  if (!document.hidden) { refresh(); timer = setInterval(refresh, 5000); }
+}
+document.addEventListener('visibilitychange', schedule);
+schedule();
+</script>
+"""
+
+
+# ----------------------------------------------------------------- handler --
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = 'session-controller'
+    protocol_version = 'HTTP/1.1'
+
+    def log_message(self, fmt, *args):     # keep the journal for real events
+        pass
+
+    # -- helpers ------------------------------------------------------------
+    def _authed(self):
+        for part in self.headers.get('Cookie', '').split(';'):
+            k, _, v = part.strip().partition('=')
+            if k == COOKIE_NAME:
+                return cookie_valid(v)
+        return False
+
+    def _proxied(self):
+        """Whether this arrived through Caddy rather than straight at the port.
+
+        The deployer probes the loopback port directly with no forwarded
+        headers; that probe must not be answered with a login redirect, or a
+        healthy service reads as down. Anything from a browser comes via the
+        proxy and is authenticated normally.
+        """
+        return bool(self.headers.get('X-Forwarded-For')
+                    or self.headers.get('X-Forwarded-Proto'))
+
+    def _send(self, code, body, ctype='application/json', extra=None):
+        raw = body.encode() if isinstance(body, str) else body
+        self.send_response(code)
+        self.send_header('Content-Type', ctype)
+        self.send_header('Content-Length', str(len(raw)))
+        self.send_header('Cache-Control', 'no-store')
+        for k, v in (extra or {}):
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def _json(self, code, obj):
+        self._send(code, json.dumps(obj))
+
+    def _needs_auth(self):
+        """True (and the response is already sent) if this request may not proceed."""
+        if not self._proxied() or self._authed():
+            return False
+        proto = self.headers.get('X-Forwarded-Proto', 'https')
+        host = self.headers.get('X-Forwarded-Host') or self.headers.get(
+            'Host', 'session.example.test')
+        here = f'{proto}://{host}{self.path}'
+        if self.path.startswith('/api/'):
+            self._json(401, {'ok': False, 'error': 'not signed in'})
+        else:
+            self.send_response(302)
+            self.send_header('Location', AUTH_URL + '?next=' + quote(here, safe=''))
+            self.send_header('Content-Length', '0')
+            self.end_headers()
+        return True
+
+    def _body(self):
+        try:
+            n = int(self.headers.get('Content-Length', '0'))
+        except ValueError:
+            return {}
+        if n <= 0 or n > 64_000:
+            return {}
+        try:
+            return json.loads(self.rfile.read(n).decode())
+        except (ValueError, OSError):
+            return {}
+
+    # -- routes -------------------------------------------------------------
+    def do_GET(self):
+        path = urlparse(self.path).path
+        if path in ('/healthz', '/api/version'):
+            return self._send(200, VERSION, 'text/plain')
+        if self._needs_auth():
+            return
+        if path == '/':
+            return self._send(200, PAGE, 'text/html; charset=utf-8')
+        if path == '/api/sessions':
+            try:
+                sessions = list_sessions()
+            except Exception as e:
+                log(f'/api/sessions failed: {e!r}')
+                return self._json(500, {'ok': False, 'error': str(e)})
+            return self._json(200, {
+                'ok': True,
+                'version': VERSION,
+                'sessions': sessions,
+                'available_mb': available_mem_mb(),
+            })
+        return self._send(404, 'not found', 'text/plain')
+
+    def do_POST(self):
+        path = urlparse(self.path).path
+        if self._needs_auth():
+            return
+        body = self._body()
+        session_id = (body.get('session_id') or '').strip()
+        if path == '/api/resume':
+            ok, message = resume(session_id, (body.get('title') or '').strip())
+        elif path == '/api/stop':
+            ok, message = stop(session_id)
+        else:
+            return self._send(404, 'not found', 'text/plain')
+        return self._json(200 if ok else 409, {'ok': ok, 'message': message})
+
+
+def main():
+    log(f'session-controller {VERSION} listening on :{PORT}')
+    ThreadingHTTPServer(('127.0.0.1', PORT), Handler).serve_forever()
+
+
+if __name__ == '__main__':
+    main()
