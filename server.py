@@ -225,9 +225,17 @@ def launch(session_id, title):
         # dialog nobody is looking at. Only start sessions here you would trust so.
         '--dangerously-skip-permissions',
     ]
-    # No session id means "start a fresh one": same command without --resume.
     if session_id:
         args += ['--resume', session_id]
+    else:
+        # A fresh session needs --name as well, and the two flags are not
+        # interchangeable: --remote-control names the BRIDGE, while --name sets
+        # the session's own display name — the one that reaches the registry and
+        # the transcript, and so the only one this server can find it by later.
+        # Starting a new session with just --remote-control produced a live,
+        # bridged session called `workspace-1` that no amount of waiting would
+        # match against the name the user typed.
+        args += ['--name', title]
     args += ['--remote-control', title]
     try:
         r = subprocess.run(args, capture_output=True, text=True, timeout=30)
@@ -854,16 +862,23 @@ def cookie_valid(value):
 
 # -------------------------------------------------------------------- page --
 
-# A power symbol: this service starts and stops things, and that is the one
-# glyph everybody already reads as exactly that. Inline SVG so the icon is one
-# route with no binary asset to keep in sync.
-POWER_GLYPH = ('<g fill="none" stroke="{ink}" stroke-width="6" '
-               'stroke-linecap="round"><path d="M21.5 24.5a15.5 15.5 0 1 0 21 0"/>'
-               '<path d="M32 15v17"/></g>')
+# Sliders. The service is a control surface — a small panel of things you set
+# and reset — and faders are the glyph that reads as "controls" at 16px, where
+# anything with fine detail turns to mush. Inline SVG so the icon is one route
+# with no binary asset to keep in sync.
+#
+# Two tracks with their handles at different positions: an icon of identical
+# rows reads as a list or a hamburger menu, and the offset is what stops it.
+CONTROLS_GLYPH = (
+    '<g fill="none" stroke="{ink}" stroke-width="5" stroke-linecap="round">'
+    '<path d="M14 25h36"/><path d="M14 41h36"/></g>'
+    '<circle cx="26" cy="25" r="6.5" fill="{ink}"/>'
+    '<circle cx="41" cy="41" r="6.5" fill="{ink}"/>'
+)
 
 FAVICON = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
            '<rect width="64" height="64" rx="15" fill="#6d5efc"/>'
-           + POWER_GLYPH.format(ink='#fff') + '</svg>')
+           + CONTROLS_GLYPH.format(ink='#fff') + '</svg>')
 
 PAGE = r"""<!doctype html>
 <meta charset="utf-8">
@@ -980,19 +995,31 @@ dialog .actions button{min-width:0}
   box-shadow:var(--shadow);display:none}
 #msg.bad{border-color:var(--bad);color:var(--bad);background:var(--bad-soft)}
 
-#ver{position:fixed;left:0;bottom:0;z-index:10;padding:3px 8px;
-  border-top-right-radius:8px;background:var(--panel);
-  border-top:1px solid var(--line);border-right:1px solid var(--line);
-  color:var(--dim);font:600 10px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;
-  pointer-events:none;user-select:none}
-#ver.stale{color:var(--bad);border-color:var(--bad)}
+/* The fleet's build-version chip, copied rule-for-rule from example.test so
+   this service's corner looks like every other one. Deliberately NOT themed
+   off this page's vars: the whole point is that it is the same object on all
+   13 services, so it carries its own light/dark colours. */
+#osmosis-ver{position:fixed;left:0;bottom:0;z-index:2147483000;padding:2px 5px;
+  border-top-right-radius:4px;background:#fff;
+  border-top:1px solid rgba(0,0,0,.12);border-right:1px solid rgba(0,0,0,.12);
+  box-shadow:0 -1px 3px rgba(0,0,0,.06);
+  font:600 10px/1.2 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  letter-spacing:.02em;color:#1a7f37;user-select:none;pointer-events:none}
+#osmosis-ver.stale{color:#d1242f}
+@media (prefers-color-scheme:dark){
+  #osmosis-ver{background:#0F172A;border-top-color:rgba(255,255,255,.14);
+    border-right-color:rgba(255,255,255,.14);color:#3FB950}
+  #osmosis-ver.stale{color:#F87171}
+}
 </style>
 <header><div class="wrap">
-  <span class="mark"><svg viewBox="0 0 64 64" aria-hidden="true">
-    <g fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round"
+  <span class="mark"><svg viewBox="0 0 64 64" aria-hidden="true"
        style="color:var(--accent-ink)">
-      <path d="M21.5 24.5a15.5 15.5 0 1 0 21 0"/><path d="M32 15v17"/>
-    </g></svg></span>
+    <g fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round">
+      <path d="M14 25h36"/><path d="M14 41h36"/></g>
+    <circle cx="26" cy="25" r="7" fill="currentColor"/>
+    <circle cx="41" cy="41" r="7" fill="currentColor"/>
+  </svg></span>
   <h1>Sessions</h1><span class="sub" id="sub"></span>
   <button id="new" class="ghost" title="Start a new session">+ New</button>
 </div></header>
@@ -1022,9 +1049,31 @@ dialog .actions button{min-width:0}
   </form>
 </dialog>
 
-<div id="msg"></div><div id="ver">__OSMOSIS_VERSION__</div>
+<div id="msg"></div><div id="osmosis-ver">__OSMOSIS_VERSION__</div>
 <script>
 const BAKED = '__OSMOSIS_VERSION__';
+const verEl = document.getElementById('osmosis-ver');
+verEl.title = 'Version ' + BAKED;
+
+// Same wording the rest of the fleet uses. Driven by the session poll, which
+// already carries the running version, plus a slow /version.json check so the
+// chip still goes red on a tab that is backgrounded or logged out.
+function markStale(live) {
+  if (!live) return;
+  const stale = live !== BAKED;
+  verEl.classList.toggle('stale', stale);
+  verEl.title = stale
+    ? 'Running ' + live + '; this tab has cached ' + BAKED + '. Reload to update.'
+    : 'Version ' + BAKED + ' (latest)';
+}
+function checkVersion() {
+  fetch('/version.json?t=' + Date.now(), {cache: 'no-store'})
+    .then(r => r.ok ? r.json() : null)
+    .then(d => { if (d && d.version) markStale(d.version); })
+    .catch(() => {});
+}
+checkVersion();
+setInterval(checkVersion, 60000);
 const list = document.getElementById('list');
 const msgEl = document.getElementById('msg');
 let busy = false, timer = null;
@@ -1179,8 +1228,7 @@ async function refresh() {
     document.getElementById('sub').textContent =
       (j.sessions || []).filter(s => s.live).length + ' live' +
       (room != null ? ' · ' + room + 'MB room' : '');
-    const v = document.getElementById('ver');
-    v.classList.toggle('stale', !!j.version && j.version !== BAKED);
+    markStale(j.version);
   } catch (e) { /* a poll that fails is not worth interrupting anyone over */ }
 }
 
@@ -1272,6 +1320,12 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         if path in ('/healthz', '/api/version'):
             return self._send(200, VERSION, 'text/plain')
+        # /version.json is the fleet-wide contract the shared version chip
+        # fetches on every service. Unauthenticated for the same reason the
+        # icon is: it is one string, and the chip has to work before login.
+        if path == '/version.json':
+            return self._send(200, json.dumps({'version': VERSION}),
+                              'application/json')
         # The icon is exempt: a browser fetches it before anything else, and
         # answering that with a login redirect just leaves the tab blank-faced.
         # There is nothing in it worth an auth check.
