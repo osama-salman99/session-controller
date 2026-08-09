@@ -66,7 +66,11 @@ SESSIONS_DIR = '/home/coder/.claude/sessions'
 # container, because that is the only filesystem both sides can see.
 LAUNCH_LOG_DIR = '/home/coder/.claude/session-controller'
 LOG_FILE = os.environ.get('LOG_FILE', '/opt/session-controller/server.log')
-AUTH_URL = os.environ.get('AUTH_URL', 'https://auth.example.test/login')
+# The login form is served from auth's ROOT, not /login: that path exists but
+# only accepts the POST the form submits, so sending a browser there returns a
+# bare 405 error page instead of a login. Every other service on the fleet
+# redirects to the root, and so must this one.
+AUTH_URL = os.environ.get('AUTH_URL', 'https://auth.example.test/')
 SSO_SIGNING_KEY = os.environ.get('SSO_SIGNING_KEY', '')
 
 # Launching another claude on a server that is already tight produces a slow,
