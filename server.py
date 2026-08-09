@@ -833,10 +833,16 @@ def alerts():
 
 
 def dismiss(key):
-    """Drop a launch record, which is what makes the × on an alert stick."""
+    """Drop a launch record, which is what makes the × on an alert stick.
+
+    Logged because this is the only thing that removes an alert: when one is
+    missing, the log has to be able to say whether it was pressed away or was
+    never recorded, and guessing between those two wastes a whole round trip.
+    """
     with _LAUNCH_LOCK:
         existed = _LAUNCHES.pop(key, None) is not None
         _LAUNCH_TITLES.pop(key, None)
+    log(f'dismissed {key} ({"was showing" if existed else "already gone"})')
     return existed, 'Dismissed.' if existed else 'Already gone.'
 
 
@@ -999,7 +1005,8 @@ def _watch_launch(session_id):
                 rec = _LAUNCHES.get(session_id)
                 if rec:
                     rec['error'] = why
-            log(f'resume of {session_id} ended: {why}')
+            log(f'resume of {session_id} ended: {why}'
+                + ('' if rec else ' (no record to show it on)'))
             return
     # Still running, or at least never wrote an exit record — so there is no
     # pty tail to read. The debug log is written as it goes, though, and a
