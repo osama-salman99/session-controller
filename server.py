@@ -640,7 +640,17 @@ def context_tokens(mtimes):
         # a freshly-compacted session as untouched — exactly when someone is
         # looking at it. If the summary is newer than the last usage, say
         # COMPACTED and let the next real turn supply a number.
-        awk = ('/"type":"assistant"/ && /"usage"/ { u=$0; un=NR } '
+        # ...and an all-zero usage block is not a measurement either. claude
+        # writes a placeholder assistant record for an interrupted turn or an
+        # API error — model "<synthetic>", every counter 0. It matches
+        # /"usage"/ like a real turn, so taking the last match reported a
+        # session as carrying 0 tokens. Worse, it sticks: nothing later
+        # overwrites it, so the row reads 0 forever. Measured, one
+        # session showed 0 against a real 800,000. Require a non-zero digit
+        # somewhere in the block, so only a turn that actually cost tokens
+        # counts as the latest measurement.
+        awk = (f'/"type":"assistant"/ && /"usage"/ && /"({keys})":[1-9]/ '
+               '{ u=$0; un=NR } '
                f'/{COMPACT_RECORD}/ {{ sn=NR }} '
                'END { if (sn > un) { print "COMPACTED"; exit } '
                f'while (match(u, /"({keys})":[0-9]+/)) '
