@@ -2036,10 +2036,12 @@ async function act(what, s) {
     });
     const j = await r.json();
     if (!j.ok && what === 'resume') promoted = null;
-    // A resume that worked says so on the card itself — it is already at the
-    // top reading "Starting…". A toast repeating it is a second thing to read
-    // for news the eye has landed on anyway, so only failures speak up.
-    if (!j.ok || what !== 'resume') toast(j.message || (j.ok ? 'Done.' : 'Failed.'), !j.ok);
+    // Neither of these needs announcing: the card the press landed on says it
+    // itself, reading "Starting…" at the top of the list or going grey with a
+    // Resume button. A toast on top of that is a second thing to read for news
+    // the eye is already on. Only failures speak up, because nothing else on
+    // screen would say so.
+    if (!j.ok) toast(j.message || 'Failed.', true);
   } catch (e) {
     if (what === 'resume') promoted = null;
     toast('Request failed: ' + e, true);
