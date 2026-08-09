@@ -284,20 +284,35 @@ def container_scope():
         return None
 
 
-def container_headroom_mb():
-    """Room for another claude inside the container, in MB; None if unlimited.
+def _memory_stat(scope):
+    st = {}
+    try:
+        with open(f'{scope}/memory.stat') as f:
+            for line in f:
+                k, _, v = line.partition(' ')
+                try:
+                    st[k] = int(v)
+                except ValueError:
+                    pass
+    except OSError:
+        pass
+    return st
 
-    memory.current minus memory.max, and nothing cleverer. memory.current is the
-    only figure the kernel enforces, and it counts page cache.
 
-    An earlier version of this counted anon+slab only, on the theory that page
-    cache is not really "used". That reasoning cost three OOM-killed sessions on
-    one day: with anon well under the cap it reported ~2GB of
-    headroom while the cgroup sat close to its limit. Every resume sailed
-    through the gate, bridged, and was killed by the kernel seconds later. Cache
-    is reclaimable, but reclaim is not guaranteed to win a race against a JVM-
-    sized allocation spike — so treat the enforced number as the truth and call
-    reclaim_container() when it is short, rather than assuming it away.
+def container_headroom_mb(droppable=False):
+    """Room for another claude inside the container, in MB. None if uncapped.
+
+    The gate uses the strict figure (max - current) because that is the only
+    one the kernel enforces, and the arithmetic that counted anon+slab instead
+    is exactly what reported 2GB free while sessions were being OOM-killed.
+
+    `droppable=True` adds back the page cache the kernel can drop without
+    anyone noticing — inactive file pages and reclaimable slab. That is for
+    display only: the strict number swings by tens of MB between two page
+    loads as cache comes and goes, which reads as a broken gauge rather than
+    as "this gets reclaimed the moment something asks for it". Active file
+    cache is deliberately NOT counted; treating warm cache as free is the same
+    optimism that caused the kills.
     """
     scope = container_scope()
     if not scope:
@@ -309,7 +324,11 @@ def container_headroom_mb():
             return None
         with open(f'{scope}/memory.current') as f:
             current = int(f.read().strip())
-        return (int(limit) - current) // (1024 * 1024)
+        free = int(limit) - current
+        if droppable:
+            st = _memory_stat(scope)
+            free += st.get('inactive_file', 0) + st.get('slab_reclaimable', 0)
+        return free // (1024 * 1024)
     except Exception as e:
         # A read failure is NOT "no limit", but returning None still falls
         # through to the host check rather than rejecting every launch on a
@@ -1265,6 +1284,9 @@ async function refresh() {
     // Container headroom, not host free memory: the container's cap is what
     // actually refuses (and used to silently OOM-kill) a resume.
     const room = j.headroom_mb != null ? j.headroom_mb : j.available_mb;
+    document.getElementById('sub').title =
+      'Space a new session can take inside the workspace container, counting ' +
+      'page cache the kernel will drop on demand.';
     document.getElementById('sub').textContent =
       (j.sessions || []).filter(s => s.live).length + ' live' +
       (room != null ? ' · ' + room + 'MB room' : '');
@@ -1386,7 +1408,7 @@ class Handler(BaseHTTPRequestHandler):
                 'version': VERSION,
                 'sessions': sessions,
                 'available_mb': available_mem_mb(),
-                'headroom_mb': container_headroom_mb(),
+                'headroom_mb': container_headroom_mb(droppable=True),
             })
         return self._send(404, 'not found', 'text/plain')
 
