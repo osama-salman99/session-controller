@@ -1367,7 +1367,7 @@ CONTROLS_GLYPH = (
 )
 
 FAVICON = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
-           '<rect width="64" height="64" rx="15" fill="#6d5efc"/>'
+           '<rect width="64" height="64" rx="15" fill="#1f5fdb"/>'
            + CONTROLS_GLYPH.format(ink='#fff') + '</svg>')
 
 PAGE = r"""<!doctype html>
@@ -1407,25 +1407,31 @@ PAGE = r"""<!doctype html>
    plain enough that everything still looks black-on-white. */
 :root{
   color-scheme:light dark;
-  --accent:#6d5efc; --accent-ink:#fff;
+  --accent:#1f5fdb; --accent-ink:#fff;
   --bg:#f4f5f9; --panel:#fff; --panel-2:#eff0f6; --line:#e3e4ed;
   --line-strong:#c8cad8; --ink:#15161d; --dim:#64697a; --dot-off:#c9ccd6;
-  --run:#0b7f5d; --run-edge:#9fd3bf; --run-ring:rgba(11,127,93,.13);
+  --run:#0b7f5d; --run-edge:#5fb695; --run-ring:rgba(11,127,93,.20);
+  --run-wash:#f4faf7;
   --fill:#9d6109; --fail:#c9332c; --fail-soft:#fdf1f0; --fail-ink:#fff;
+  --fail-edge:#e9b0ab; --fail-wash:#fdf7f6;
+  --accent-edge:#a8c2f4; --accent-wash:#f2f6fe;
   --track:rgba(21,22,29,.09);
   --shadow:0 1px 2px rgba(20,20,43,.05),0 4px 14px rgba(20,20,43,.05);
-  --ring:rgba(109,94,252,.16);
+  --ring:rgba(31,95,219,.20);
 }
 @media (prefers-color-scheme:dark){
   :root{
-    --accent:#8b7cff; --accent-ink:#12121a;
+    --accent:#6ba4ff; --accent-ink:#0b1220;
     --bg:#0d0e14; --panel:#16171f; --panel-2:#1d1f2a; --line:#282b38;
     --line-strong:#3f4356; --ink:#e8e9f2; --dim:#969cae; --dot-off:#3a3f4d;
-    --run:#3fcf98; --run-edge:#2b5f4c; --run-ring:rgba(63,207,152,.15);
+    --run:#3fcf98; --run-edge:#3d8a70; --run-ring:rgba(63,207,152,.22);
+    --run-wash:#141d1a;
     --fill:#e2a13c; --fail:#ff7a70; --fail-soft:#2a1b1c; --fail-ink:#1f0c0a;
+    --fail-edge:#7a4744; --fail-wash:#1e1618;
+    --accent-edge:#2f5591; --accent-wash:#131a26;
     --track:rgba(232,233,242,.12);
     --shadow:0 1px 2px rgba(0,0,0,.45),0 6px 20px rgba(0,0,0,.3);
-    --ring:rgba(139,124,255,.22);
+    --ring:rgba(107,164,255,.26);
   }
 }
 *{box-sizing:border-box}
@@ -1442,47 +1448,96 @@ header .wrap{max-width:720px;margin:0 auto;display:flex;align-items:center;gap:1
 .mark{width:22px;height:22px;border-radius:7px;background:var(--accent);flex:none;
   display:grid;place-items:center}
 .mark svg{width:13px;height:13px}
-h1{margin:0;font-size:16px;font-weight:640;letter-spacing:-.01em;flex:1}
+/* min-width:0 on both so they can actually give way. Without it a flex item
+   will not shrink below its content, and on a 360px phone the header ran off
+   the right edge and took the whole page's horizontal scroll with it. The
+   summary is the first to go: the title says where you are, and the numbers
+   are repeated on the cards below. */
+h1{margin:0;font-size:16px;font-weight:640;letter-spacing:-.01em;flex:1;
+  min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 header .sub{color:var(--dim);font-size:12px;white-space:nowrap;
+  min-width:0;overflow:hidden;text-overflow:ellipsis;
   font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-variant-numeric:tabular-nums}
 
 main{max-width:720px;margin:0 auto;padding:14px 12px 72px}
 
+/* One card layout at every width — two-up on the phone, filling out into more
+   columns as the screen allows. The card is a grid of named areas over the
+   same DOM the list used, so there is still only one markup path. The rows are
+   auto/auto/auto/1fr/auto: cards stretch to the tallest in their grid row and
+   the slack collects above the button, so every button in a row lines up. */
+#list{display:grid;gap:10px;grid-template-columns:repeat(2,minmax(0,1fr))}
+
 .row{background:var(--panel);border:1px solid var(--line);border-radius:14px;
-  box-shadow:var(--shadow);padding:13px 14px;margin-bottom:10px;
-  display:flex;align-items:center;gap:12px;
+  box-shadow:var(--shadow);padding:12px 13px;
+  display:grid;grid-template-columns:auto 1fr;
+  grid-template-rows:auto auto auto auto 1fr auto;
+  grid-template-areas:
+    "dot   title"
+    "tag   tag"
+    "num   num"
+    "gauge gauge"
+    "facts facts"
+    "btn   btn";
   transition:border-color .15s,transform .15s}
-/* The edge names its cause: green for running, indigo for the row you just
-   pressed Resume on. */
-.row.on{border-color:var(--run-edge);box-shadow:var(--shadow),0 0 0 3px var(--run-ring)}
-.row.starting{border-color:var(--ring);box-shadow:var(--shadow),0 0 0 3px var(--ring)}
+
+/* The card names its state on three surfaces at once — the edge, the ring
+   around it and a wash over the whole panel — so which sessions are live is
+   readable across a grid without reading a word of any of them. */
+.row.on{border-color:var(--run-edge);background:var(--run-wash);
+  box-shadow:var(--shadow),0 0 0 3px var(--run-ring)}
+.row.starting{border-color:var(--accent-edge);background:var(--accent-wash);
+  box-shadow:var(--shadow),0 0 0 3px var(--ring)}
+/* A launch that died is a failure, which is the one thing red is for. */
+.row.bad{border-color:var(--fail-edge);background:var(--fail-wash)}
 
 /* Not running is a state too, so it gets a colour of its own rather than the
    hairline grey it shares with every border on the page. */
-.dot{width:9px;height:9px;border-radius:50%;background:var(--dot-off);flex:none;
-  border:1px solid transparent}
-.dot.on{background:var(--run);border-color:transparent}
+.dot{grid-area:dot;width:10px;height:10px;border-radius:50%;
+  background:var(--dot-off);align-self:start;margin:5px 9px 0 0}
+.dot.on{background:var(--run);box-shadow:0 0 0 3px var(--run-ring)}
 /* Busy is the same green as idle, pulsing. It is one thing in two states, so
    it gets one colour and the movement says which state. */
-.dot.busy{background:var(--run);border-color:transparent;animation:pulse 1.6s ease-in-out infinite}
-.dot.starting{background:var(--accent);border-color:transparent;animation:pulse 1.6s ease-in-out infinite}
+.dot.busy{background:var(--run);box-shadow:0 0 0 3px var(--run-ring);
+  animation:pulse 1.6s ease-in-out infinite}
+.dot.starting{background:var(--accent);box-shadow:0 0 0 3px var(--ring);
+  animation:pulse 1.6s ease-in-out infinite}
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
 @media (prefers-reduced-motion:reduce){.dot{animation:none!important}}
 
-.meta{flex:1;min-width:0}
-.title{font-weight:600;letter-spacing:-.005em;
-  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.facts{color:var(--dim);font-size:12px;margin-top:3px;
+/* display:contents dissolves the wrapper so its children land in the card's
+   grid directly. */
+.meta{display:contents}
+.title{grid-area:title;font-weight:600;letter-spacing:-.005em;
+  font-size:13.5px;line-height:1.3;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
+  overflow:hidden}
+.facts{grid-area:facts;align-self:start;color:var(--dim);font-size:11px;
+  margin-top:8px;line-height:1.45;
   font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-variant-numeric:tabular-nums;
-  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.facts .fill{color:var(--fill)}
-.facts .over{color:var(--fail);font-weight:600}
-.facts .compacted{color:var(--run)}
+  overflow-wrap:anywhere}
 .facts .err{color:var(--fail)}
 
-/* Hidden on the phone, where the list stays a list. Placed into the card by
-   the desktop grid below. */
-.ctxbig,.gauge{display:none}
+/* The card's hero: the one number anyone opens this page to read. */
+.ctxbig{grid-area:num;margin-top:10px;
+  font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
+  font-variant-numeric:tabular-nums;
+  font-size:26px;font-weight:600;letter-spacing:-.035em;line-height:1}
+/* Red only past the wall, so it stays rare enough to mean something. Amber
+   lives on the gauge alone — one signal per fact. */
+.ctxbig.over{color:var(--fail)}
+.ctxbig.none{color:var(--dim);font-size:18px}
+.ctxbig.compacted{color:var(--run);font-size:15px;letter-spacing:-.01em}
+.ctxbig .unit{font-size:10px;font-weight:500;color:var(--dim);
+  letter-spacing:0;margin-left:4px}
+
+.gauge{grid-area:gauge;margin-top:8px;height:4px;border-radius:999px;
+  background:var(--track);overflow:hidden}
+.gauge i{display:block;height:100%;border-radius:999px;
+  background:var(--run);transition:width .45s ease}
+.gauge i.fill{background:var(--fill)}
+.gauge i.over{background:var(--fail)}
+@media (prefers-reduced-motion:reduce){.gauge i{transition:none}}
 
 button{font:inherit;font-size:13px;font-weight:600;border-radius:10px;
   border:1px solid var(--line);background:var(--panel-2);color:var(--ink);
@@ -1491,14 +1546,19 @@ button{font:inherit;font-size:13px;font-weight:600;border-radius:10px;
 button:active:not(:disabled){transform:translateY(1px)}
 button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 button:disabled{opacity:.5;cursor:default}
+.row>button{grid-area:btn;margin-top:11px;width:100%;min-width:0;
+  padding:8px 10px;font-size:12.5px}
 button.go{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 button.go:hover:not(:disabled){filter:brightness(1.08)}
-/* Stopping a session keeps its history — it is reversible, and it is the most
-   common thing anyone does here, so it is not painted as a danger. The red
-   only appears on the way to pressing it. */
-button.stop{color:var(--ink);border-color:var(--line);background:var(--panel-2)}
-button.stop:hover:not(:disabled){color:var(--fail);border-color:var(--fail);
-  background:var(--fail-soft)}
+/* Stop reads red at rest — it is the button that takes a running thing away,
+   and it should look like it before the pointer arrives. It is outlined rather
+   than filled because stopping keeps the session's history and can be undone
+   by resuming; the filled red is saved for the press in the dialog that
+   actually does it. Hovering fills it, which is the same red arriving one step
+   early. */
+button.stop{color:var(--fail);border-color:var(--fail-edge);background:var(--fail-soft)}
+button.stop:hover:not(:disabled){background:var(--fail);border-color:var(--fail);
+  color:var(--fail-ink)}
 /* The confirming button in the stop dialog, which is a different thing from
    the Stop in a row: by the time it is on screen the warning has been read and
    this is the press that does it. That one is red at rest. */
@@ -1534,40 +1594,47 @@ dialog input:focus{outline:2px solid var(--accent);outline-offset:1px;
 dialog .actions{display:flex;gap:8px;justify-content:flex-end;padding:18px 20px 20px}
 dialog .actions button{min-width:0}
 
-.tag{display:inline-block;margin-top:3px;padding:1px 6px;border-radius:999px;
+.tag{grid-area:tag;justify-self:start;display:inline-block;
+  margin-top:5px;padding:1px 6px;border-radius:999px;
   background:var(--panel-2);color:var(--dim);border:1px solid var(--line);
   font:600 10px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;
   letter-spacing:.03em;text-transform:uppercase}
 
-/* ---- Desktop: the same rows, dealt out as cards ------------------------
-   Everything below is inside the media query, so the phone keeps the list it
-   already had — same DOM, same rules, untouched. On a wide screen a 720px
-   column of one-line rows wastes the whole screen, so the rows spread into a
-   grid and each one opens up into a card.
-   `.meta{display:contents}` is what makes that possible without a second
-   markup path: the title and facts stop being wrapped in a flex child and
-   become grid items of the card itself, free to be placed anywhere in it.
+/* ---- The card, at wider sizes -----------------------------------------
+   Only sizes and column counts change from here down; the card's structure is
+   the same one the phone gets. The hero is the context number because "how
+   full is this session" is the question this page exists to answer — it is
+   what decides which session to stop and which to resume — so it is the
+   biggest thing on the card, over a gauge scaled to the 200k window. Fifteen
+   cards then read as a row of fuel gauges you can scan in one pass, instead of
+   fifteen paragraphs of identical grey monospace. */
+@media (min-width:560px){
+  main{max-width:1100px}
+  #list{gap:12px;grid-template-columns:repeat(auto-fill,minmax(228px,1fr))}
+  .row{padding:14px 15px}
+  .row .title{font-size:14.5px}
+  .row .ctxbig{margin-top:13px;font-size:31px}
+  .row .ctxbig.none{font-size:20px}
+  .row .ctxbig.compacted{font-size:17px}
+  .row .ctxbig .unit{font-size:11px}
+  .row .facts{font-size:11.5px;margin-top:10px}
+}
 
-   The card's hero is the context number. "How full is this session" is the
-   question this page exists to answer — it is what decides which session to
-   stop and which to resume — so it is the biggest thing on the card, sitting
-   over a gauge scaled to the 200k window. Fifteen cards then read as a row of
-   fuel gauges you can scan in one pass, instead of fifteen paragraphs of
-   identical grey monospace. */
 @media (min-width:860px){
   header{padding:16px 24px}
   header .wrap{max-width:1720px}
   main{max-width:1720px;padding:22px 24px 96px}
 
-  #list{display:grid;gap:14px;
-    grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
+  #list{gap:14px;grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
 
-  /* Cards stretch to the tallest in their row and the slack collects in the
-     facts row, so every button in a row lines up. A session with no context
-     reading otherwise made its card short and left the row with a ragged
-     bottom edge. */
-  .row{margin:0;padding:16px 18px;gap:0;
-    display:grid;grid-template-columns:auto 1fr auto;
+  .row{padding:16px 18px}
+  .row:hover{border-color:var(--line-strong)}
+  .row.on:hover{border-color:var(--run)}
+  .row.bad:hover{border-color:var(--fail)}
+
+  /* Wide enough for the tag to sit beside the title again instead of taking a
+     line of its own. */
+  .row{grid-template-columns:auto 1fr auto;
     grid-template-rows:auto auto auto 1fr auto;
     grid-template-areas:
       "dot   title tag"
@@ -1575,36 +1642,18 @@ dialog .actions button{min-width:0}
       "gauge gauge gauge"
       "facts facts facts"
       "btn   btn   btn"}
-  .row:hover{border-color:var(--line-strong)}
-  .row.on:hover{border-color:var(--run)}
+  .row>.dot{margin:6px 9px 0 0}
+  .row .title{font-size:15.5px}
+  .row .tag{justify-self:end;margin-top:2px}
 
-  .row>.dot{grid-area:dot;margin-right:9px}
-  .row .meta{display:contents}
-  .row .title{grid-area:title;font-size:15.5px}
-  .row .tag{grid-area:tag;margin-top:0;align-self:center}
+  .row .ctxbig{margin-top:16px;font-size:36px}
+  .row .ctxbig.none{font-size:22px}
+  .row .ctxbig.compacted{font-size:19px}
+  .row .ctxbig .unit{font-size:12px;margin-left:5px}
 
-  .row .ctxbig{grid-area:num;display:block;margin-top:16px;
-    font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
-    font-variant-numeric:tabular-nums;
-    font-size:36px;font-weight:600;letter-spacing:-.035em;line-height:1}
-  /* Red only past the wall, so it stays rare enough to mean something. Amber
-     lives on the gauge alone — one signal per fact. */
-  .row .ctxbig.over{color:var(--fail)}
-  .row .ctxbig.none{color:var(--dim);font-size:22px}
-  .row .ctxbig.compacted{color:var(--run);font-size:19px;letter-spacing:-.01em}
-  .row .ctxbig .unit{font-size:12px;font-weight:500;color:var(--dim);
-    letter-spacing:0;margin-left:5px}
-
-  .row .gauge{grid-area:gauge;display:block;margin-top:11px;
-    height:5px;border-radius:999px;background:var(--track);overflow:hidden}
-  .row .gauge i{display:block;height:100%;border-radius:999px;
-    background:var(--run);transition:width .45s ease}
-  .row .gauge i.fill{background:var(--fill)}
-  .row .gauge i.over{background:var(--fail)}
-  @media (prefers-reduced-motion:reduce){.row .gauge i{transition:none}}
-
-  .row .facts{grid-area:facts;margin-top:11px;align-self:start}
-  .row>button{grid-area:btn;margin-top:15px;width:100%}
+  .row .gauge{margin-top:11px;height:5px}
+  .row .facts{font-size:12px;margin-top:11px}
+  .row>button{margin-top:15px}
 }
 
 /* Everything that floats over the list lives in ONE bottom-anchored stack.
@@ -1776,17 +1825,9 @@ function ctxTone(n) {
   return 'ok';
 }
 
-function ctxLabel(n) {
-  if (n === -1) return '<span class="compacted">compacted</span>';
-  if (!n) return '';
-  const k = Math.round(n / 1000) + 'k';
-  const tone = ctxTone(n);
-  return tone === 'ok' ? k : '<span class="' + tone + '">' + k + '</span>';
-}
-
-// The card's hero, desktop only: how much of the window this session has
-// already spent. -1 is a session that has been compacted and 0 is one that has
-// not said yet, and neither is a quantity, so neither gets a gauge reading.
+// The card's hero: how much of the window this session has already spent. -1 is
+// a session that has been compacted and 0 is one that has not said yet, and
+// neither is a quantity, so neither gets a gauge reading.
 function ctxHero(n) {
   if (n === -1) return '<div class="ctxbig compacted">compacted</div>';
   if (!n) return '<div class="ctxbig none">\u2014</div>';
@@ -1798,12 +1839,6 @@ function ctxGauge(n) {
   return '<div class="gauge"><i class="' + (n > 0 ? ctxTone(n) : 'ok') +
          '" style="width:' + pct.toFixed(1) + '%"></i></div>';
 }
-
-// Cards on a wide screen, the list on a phone. Asked at render time rather
-// than left to CSS alone because the card states the context in its hero
-// number, so the facts line must drop it instead of printing it twice.
-const wide = window.matchMedia('(min-width:860px)');
-wide.addEventListener('change', () => render(lastSessions));
 
 // Rebuilt from the server's list on every poll, but only when it has actually
 // changed: re-creating the nodes each time would fight the user for the × and
@@ -1870,14 +1905,15 @@ function render(sessions) {
   sessions = withPromoted(sessions);
   document.getElementById('empty').hidden = sessions.length > 0;
   list.innerHTML = '';
-  const cards = wide.matches;
   for (const s of sessions) {
     const row = document.createElement('div');
-    row.className = 'row' + (s.live ? ' on' : s.starting ? ' starting' : '');
+    row.className = 'row' + (s.live ? ' on' : s.starting ? ' starting' : '') +
+                    (s.error && !s.live && !s.starting ? ' bad' : '');
     // RSS only for live rows, and only in MB: when the container is full the
     // question is always "which of these do I stop", and that is the number
-    // that answers it.
-    const facts = [cards ? '' : ctxLabel(s.ctx), ago(s.mtime),
+    // that answers it. The context reading is not repeated here — it is the
+    // card's hero number.
+    const facts = [ago(s.mtime),
                    s.live && s.status ? s.status : '',
                    s.live && s.rss_mb ? s.rss_mb + 'MB' : '']
       .filter(Boolean).join(' · ') +
@@ -1887,7 +1923,7 @@ function render(sessions) {
     row.innerHTML =
       '<span class="dot' + dot + '"></span>' +
       '<div class="meta"><div class="title"></div>' +
-      (cards ? ctxHero(s.ctx) + ctxGauge(s.ctx) : '') +
+      ctxHero(s.ctx) + ctxGauge(s.ctx) +
       '<div class="facts">' + facts + '</div></div>';
     if (s.helper) {
       const tag = document.createElement('span');
@@ -2000,7 +2036,10 @@ async function act(what, s) {
     });
     const j = await r.json();
     if (!j.ok && what === 'resume') promoted = null;
-    toast(j.message || (j.ok ? 'Done.' : 'Failed.'), !j.ok);
+    // A resume that worked says so on the card itself — it is already at the
+    // top reading "Starting…". A toast repeating it is a second thing to read
+    // for news the eye has landed on anyway, so only failures speak up.
+    if (!j.ok || what !== 'resume') toast(j.message || (j.ok ? 'Done.' : 'Failed.'), !j.ok);
   } catch (e) {
     if (what === 'resume') promoted = null;
     toast('Request failed: ' + e, true);
