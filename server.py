@@ -45,6 +45,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import threading
 import time
 
@@ -736,8 +737,14 @@ def list_sessions(limit=30):
     out = []
     for session_id, (title, path) in titles.items():
         entry = live.get(session_id)
+        # A rename from inside a session updates the registry but does not write
+        # a new customTitle to the transcript, so the transcript title goes stale
+        # the moment anyone renames. For something that is running, the registry
+        # is the live answer and wins; for a dead one the transcript is all there
+        # is. Showing the old name made a session look like a leftover of one the
+        # user thought they had closed.
         out.append({
-            'title': title,
+            'title': (entry or {}).get('name') or title,
             'session_id': session_id,
             'mtime': mtimes.get(path, 0),
             'live': entry is not None,
@@ -1835,6 +1842,19 @@ class Server(ThreadingHTTPServer):
     # is the ordinary case rather than an overload.
     request_queue_size = 128
     daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        """Swallow the noise of a client that went away mid-request.
+
+        A phone that locks its screen, or a page navigated away from during a
+        poll, resets the connection — which the default handler reports as a
+        twenty-line traceback in the journal. There is nothing to act on, and it
+        buried the lines that do matter under thousands of these. Anything that
+        is not a hung-up peer still gets its traceback.
+        """
+        if isinstance(sys.exc_info()[1], (ConnectionResetError, BrokenPipeError)):
+            return
+        super().handle_error(request, client_address)
 
 
 def main():
