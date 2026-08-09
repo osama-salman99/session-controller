@@ -802,23 +802,47 @@ def list_sessions(limit=30):
     # must be able to see and stop a running one; among the DEAD only the newest
     # per title survives, and a dead one is dropped entirely when a live session
     # already carries that title.
+    # Starting is decided BEFORE the dedupe and the sort, because it changes
+    # both: a session being resumed has to survive to the top of the list, and
+    # it is still a dead row at this point (its process has not registered yet),
+    # so anything that drops dead rows could drop the very row the user is
+    # waiting on. Cheap enough to do for every candidate — it is a dict lookup.
+    for s in out:
+        s['starting'] = starting(s['session_id'])
+
+    # Dedupe by title, so recurring sessions that fresh-launch under the same
+    # name don't stack up dead rows. Every LIVE session is always kept — you
+    # must be able to see and stop a running one; among the DEAD only the newest
+    # per title survives, and a dead one is dropped entirely when a live session
+    # already carries that title. A row that is starting is exempt: when two
+    # dead sessions share a title and you resume the older one, deduping by
+    # title would delete the one you just pressed.
     live_titles = {s['title'] for s in out if s['live']}
     newest_dead = {}
     for s in out:
-        if s['live'] or s['title'] in live_titles:
+        if s['live'] or s['starting'] or s['title'] in live_titles:
             continue
         cur = newest_dead.get(s['title'])
         if cur is None or s['mtime'] > cur['mtime']:
             newest_dead[s['title']] = s
-    out = [s for s in out if s['live']] + list(newest_dead.values())
-    # Live rows are ordered by when they started, NOT by transcript mtime: a
-    # running session rewrites its transcript every few seconds, so an mtime
-    # sort reshuffled the list under the pointer between polls and a click
-    # could land on whichever row slid into place. Start time never moves, so
-    # rows stay put and a new session only ever appends to the live group.
-    # Dead rows keep the recency order — their mtime is finished changing.
-    out.sort(key=lambda s: (not s['live'],
-                            s['started'] if s['live'] else -s['mtime'],
+    out = ([s for s in out if s['live'] or s['starting']]
+           + list(newest_dead.values()))
+    # Order: whatever is starting, then live, then dead.
+    #
+    # A session you just pressed Resume on goes straight to the top and stays
+    # there — while it is starting because it sorts first, and once it is up
+    # because live rows are newest-started first, and it is the newest. Waiting
+    # for it is the reason the page is open, so it should not be somewhere down
+    # the list behind sessions that have been running for hours.
+    #
+    # Within each group the key never changes value: start time is fixed for
+    # the life of a process and a dead row's mtime has stopped moving. That
+    # matters more than it sounds — ordering live rows by transcript mtime
+    # (the obvious choice) reshuffled the list under the pointer every few
+    # seconds, because a running session rewrites its transcript constantly,
+    # and a click could land on whichever row had just slid into place.
+    out.sort(key=lambda s: (not s['starting'], not s['live'],
+                            -(s['started'] if s['live'] else s['mtime']),
                             s['session_id']))
     out = out[:limit]
 
@@ -831,7 +855,6 @@ def list_sessions(limit=30):
     })
     for s in out:
         s['ctx'] = ctx.get(s['session_id'], 0)
-        s['starting'] = starting(s['session_id'])
         s['error'] = launch_error(s['session_id'])
     return out
 
@@ -1594,6 +1617,9 @@ setInterval(checkVersion, 60000);
 const list = document.getElementById('list');
 const msgEl = document.getElementById('msg');
 let busy = false, timer = null;
+// The last list the server sent, so a click can repaint from it immediately
+// instead of waiting for the next poll to come back.
+let lastSessions = [];
 
 function toast(text, bad) {
   msgEl.textContent = text;
@@ -1663,7 +1689,30 @@ function renderAlerts(items) {
   }
 }
 
+// The row the user last pressed Resume on. The server puts a starting session
+// at the top of the list, but it only knows one is starting once the POST has
+// landed — and a poll can repaint in between, which would drop the row back
+// where it was for a moment. Holding the id here lets the page promote it on
+// the click itself, so the row moves under the finger rather than a beat later.
+// Cleared as soon as the server's own answer says the same thing.
+let promoted = null;
+
+// Move the promoted row to the front and show it as starting. Applied to
+// whatever the page is about to draw, including a poll that overtook the POST.
+function withPromoted(sessions) {
+  if (!promoted) return sessions;
+  const i = sessions.findIndex(s => s.session_id === promoted);
+  if (i < 0) return sessions;
+  const s = sessions[i];
+  if (s.live || s.starting) { promoted = null; return sessions; }
+  const out = sessions.slice();
+  out.splice(i, 1);
+  out.unshift(Object.assign({}, s, {starting: true}));
+  return out;
+}
+
 function render(sessions) {
+  sessions = withPromoted(sessions);
   document.getElementById('empty').hidden = sessions.length > 0;
   list.innerHTML = '';
   for (const s of sessions) {
@@ -1767,6 +1816,20 @@ async function act(what, s) {
       'Stop', true);
     if (!okd) return;
   }
+  // Promote before the request, not after it: the whole point is that the row
+  // moves the instant it is pressed. If the server refuses, the next paint
+  // puts it back where it was, which is the right answer for a resume that
+  // never happened.
+  if (what === 'resume') {
+    promoted = s.session_id;
+    // A pin that outlives its request would strand the row at the top saying
+    // "Starting…" forever. Nothing normally reaches this — the server reports
+    // the session as starting long before then — it is here for the request
+    // that dies in a way the catch below never sees.
+    clearTimeout(window._promoteT);
+    window._promoteT = setTimeout(() => { promoted = null; refresh(); }, 120000);
+    render(lastSessions);
+  }
   busy = true;
   try {
     const r = await fetch('/api/' + what, {
@@ -1775,8 +1838,10 @@ async function act(what, s) {
       body: JSON.stringify({session_id: s.session_id, title: s.title}),
     });
     const j = await r.json();
+    if (!j.ok && what === 'resume') promoted = null;
     toast(j.message || (j.ok ? 'Done.' : 'Failed.'), !j.ok);
   } catch (e) {
+    if (what === 'resume') promoted = null;
     toast('Request failed: ' + e, true);
   } finally {
     busy = false;
@@ -1789,7 +1854,8 @@ async function refresh() {
     const r = await fetch('/api/sessions', {cache: 'no-store'});
     if (r.status === 401) { location.reload(); return; }
     const j = await r.json();
-    render(j.sessions || []);
+    lastSessions = j.sessions || [];
+    render(lastSessions);
     // Container headroom, not host free memory: the container's cap is what
     // actually refuses (and used to silently OOM-kill) a resume.
     const room = j.headroom_mb != null ? j.headroom_mb : j.available_mb;
