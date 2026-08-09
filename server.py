@@ -812,6 +812,42 @@ _LAUNCHES = {}           # launch key -> {'started': ts, 'error': str|None}
 _LAUNCH_TITLES = {}      # launch key -> the name to show in an alert
 _LAUNCH_LOCK = threading.Lock()
 
+# Alerts outlive this process on purpose. They are dismissed by hand, which
+# means they are meant to survive until someone has read them — and this server
+# redeploys on every push, so keeping them in memory alone quietly threw away
+# the explanation for a failure that happened a minute earlier. Twice.
+ALERTS_FILE = os.environ.get('ALERTS_FILE', '/opt/session-controller/alerts.json')
+
+
+def _save_alerts():
+    """Persist the alerting records. Call with _LAUNCH_LOCK held."""
+    keep = {k: {'error': r['error'], 'title': _LAUNCH_TITLES.get(k, '')}
+            for k, r in _LAUNCHES.items() if r.get('error')}
+    try:
+        tmp = ALERTS_FILE + '.tmp'
+        with open(tmp, 'w') as f:
+            json.dump(keep, f)
+        os.replace(tmp, ALERTS_FILE)
+    except OSError as e:
+        log(f'could not save alerts: {e!r}')
+
+
+def _load_alerts():
+    """Restore alerts left showing by the previous process."""
+    try:
+        with open(ALERTS_FILE) as f:
+            saved = json.load(f)
+    except (OSError, ValueError):
+        return
+    with _LAUNCH_LOCK:
+        for key, rec in saved.items():
+            if key in _LAUNCHES or not rec.get('error'):
+                continue
+            _LAUNCHES[key] = {'started': 0, 'error': rec['error']}
+            _LAUNCH_TITLES[key] = rec.get('title') or key[:8]
+    if saved:
+        log(f'restored {len(saved)} alert(s) from the previous process')
+
 
 def starting(session_id):
     """Whether a resume for this session is still in flight."""
@@ -846,6 +882,7 @@ def dismiss(key):
     with _LAUNCH_LOCK:
         existed = _LAUNCHES.pop(key, None) is not None
         _LAUNCH_TITLES.pop(key, None)
+        _save_alerts()
     log(f'dismissed {key} ({"was showing" if existed else "already gone"})')
     return existed, 'Dismissed.' if existed else 'Already gone.'
 
@@ -979,6 +1016,7 @@ def _watch_settle(key, log_key, still_up):
             if rec and rec.get('error') is None:
                 return
             _LAUNCHES[key] = {'started': time.time(), 'error': why}
+            _save_alerts()
         log(f'{key} did not stay up: {why}')
         return
 
@@ -1009,6 +1047,7 @@ def _watch_launch(session_id):
                 rec = _LAUNCHES.get(session_id)
                 if rec:
                     rec['error'] = why
+                    _save_alerts()
             log(f'resume of {session_id} ended: {why}'
                 + ('' if rec else ' (no record to show it on)'))
             return
@@ -1020,7 +1059,23 @@ def _watch_launch(session_id):
         rec = _LAUNCHES.get(session_id)
         if rec:
             rec['error'] = why
+            _save_alerts()
     log(f'resume of {session_id} did not register within {LAUNCH_TIMEOUT}s: {why}')
+
+
+def _record_refusal(key, title, message):
+    """Pin the reason a launch never started.
+
+    A refusal comes back as the response to the click, so it used to be shown
+    as a toast and nothing else — six seconds for a message that is describing
+    a blocked action, on a page that may not even be in front of anyone by then.
+    It is a known reason a session failed to start, so it belongs with the rest.
+    """
+    with _LAUNCH_LOCK:
+        _LAUNCHES[key] = {'started': time.time(), 'error': message}
+        _LAUNCH_TITLES[key] = title
+        _save_alerts()
+    log(f'refused {key}: {message}')
 
 
 def resume(session_id, title):
@@ -1033,6 +1088,7 @@ def resume(session_id, title):
         return False, 'Already starting.'
     blocked = memory_gate()
     if blocked:
+        _record_refusal(session_id, title or session_id[:8], blocked)
         return False, blocked
 
     with _LAUNCH_LOCK:
@@ -1079,6 +1135,7 @@ def _watch_new(title):
                 rec = _LAUNCHES.get(key)
                 if rec:
                     rec['error'] = why
+                    _save_alerts()
             log(f'new session {title!r} ended: {why}')
             return
     why = (_debug_reason(launch_key('', title))
@@ -1087,6 +1144,7 @@ def _watch_new(title):
         rec = _LAUNCHES.get(key)
         if rec:
             rec['error'] = why
+            _save_alerts()
     log(f'new session {title!r} did not register within {LAUNCH_TIMEOUT}s: {why}')
 
 
@@ -1112,6 +1170,7 @@ def new_session(title):
             return False, 'Already starting.'
     blocked = memory_gate()
     if blocked:
+        _record_refusal(key, title, blocked)
         return False, blocked
 
     with _LAUNCH_LOCK:
@@ -1302,19 +1361,23 @@ dialog .actions button{min-width:0}
   bottom:calc(24px + env(safe-area-inset-bottom));
   display:flex;flex-direction:column;gap:8px;align-items:center;
   padding:0 12px;pointer-events:none}
-.alert{pointer-events:auto;width:max-content;max-width:min(100%,460px);
-  display:flex;gap:7px;align-items:baseline;
-  background:var(--panel);border:1px solid var(--line);border-radius:8px;
-  /* The red edge is an inset shadow rather than a left border: a 3px border
-     against an 8px radius renders as a detached sliver at the corners, while
-     an inset follows the rounded shape exactly. */
-  box-shadow:inset 3px 0 0 var(--bad),var(--shadow);
-  padding:7px 9px 7px 12px;font-size:12.5px;line-height:1.35}
-.alert .who{font-weight:650;color:var(--ink);white-space:nowrap}
-.alert .what{color:var(--dim);min-width:0}
-.alert button{flex:none;align-self:center;margin-left:2px;background:none;
-  border:0;color:var(--dim);font:400 15px/1 system-ui;cursor:pointer;
-  padding:0 3px;border-radius:5px}
+/* Sized like a card, not shrink-wrapped around the text: a max-content chip
+   came out a different width for every message and looked like a mistake next
+   to the rows. One width, text on the left, × on the right. */
+.alert{pointer-events:auto;width:100%;max-width:560px;
+  display:flex;gap:12px;align-items:center;
+  background:var(--panel);border:1px solid var(--line);border-radius:10px;
+  /* The red edge is an inset shadow rather than a left border: a border that
+     thick against a rounded corner renders as a detached sliver, while an
+     inset follows the shape exactly. */
+  box-shadow:inset 4px 0 0 var(--bad),var(--shadow);
+  padding:11px 12px 11px 16px;font-size:13px;line-height:1.45}
+.alert .body{flex:1;min-width:0}
+.alert .who{font-weight:650;color:var(--ink)}
+.alert .what{color:var(--dim)}
+.alert button{flex:none;width:26px;height:26px;display:grid;place-items:center;
+  background:none;border:0;color:var(--dim);font:400 17px/1 system-ui;
+  cursor:pointer;border-radius:6px}
 .alert button:hover{color:var(--ink);background:var(--panel-2)}
 
 /* The transient toast moved to the top when pinned alerts took over the
@@ -1454,6 +1517,7 @@ function renderAlerts(items) {
     const el = document.createElement('div');
     el.className = 'alert';
     const body = document.createElement('div');
+    body.className = 'body';
     body.innerHTML = '<span class="who"></span> <span class="what"></span>';
     body.querySelector('.who').textContent = a.title;
     body.querySelector('.what').textContent = '\u2014 ' + a.message;
@@ -1772,6 +1836,7 @@ class Server(ThreadingHTTPServer):
 
 def main():
     log(f'session-controller {VERSION} listening on :{PORT}')
+    _load_alerts()
     Server(('127.0.0.1', PORT), Handler).serve_forever()
 
 
