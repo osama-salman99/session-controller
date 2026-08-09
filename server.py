@@ -520,6 +520,10 @@ def live_sessions():
             'name': obj.get('name') or '',
             'status': obj.get('status') or '',
             'bridged': bool(obj.get('bridgeSessionId')),
+            # When the process started, which is the only thing about a live
+            # session that does NOT change while it runs — so it is what the
+            # list is ordered by. See the sort in sessions().
+            'started': obj.get('startedAt') or 0,
             'rss_mb': procs[pid][1],
             # `sdk-cli` is not a session anyone is sitting in: it is a headless
             # `claude -p` a hook started (the precompact distiller, mostly).
@@ -536,7 +540,8 @@ def live_sessions():
         if session_id in out:
             continue          # registry already described it, and better
         out[session_id] = {'pid': pid, 'name': '', 'status': '',
-                           'bridged': False, 'rss_mb': rss_mb, 'helper': False}
+                           'bridged': False, 'started': 0,
+                           'rss_mb': rss_mb, 'helper': False}
     return out
 
 
@@ -725,6 +730,7 @@ def list_sessions(limit=30):
             'live': entry is not None,
             'status': (entry or {}).get('status', ''),
             'bridged': (entry or {}).get('bridged', False),
+            'started': (entry or {}).get('started', 0),
             'rss_mb': (entry or {}).get('rss_mb', 0),
             'helper': (entry or {}).get('helper', False),
         })
@@ -743,6 +749,7 @@ def list_sessions(limit=30):
             'live': True,
             'status': entry.get('status', ''),
             'bridged': entry.get('bridged', False),
+            'started': entry.get('started', 0),
             'rss_mb': entry.get('rss_mb', 0),
             'helper': entry.get('helper', False),
         })
@@ -761,7 +768,15 @@ def list_sessions(limit=30):
         if cur is None or s['mtime'] > cur['mtime']:
             newest_dead[s['title']] = s
     out = [s for s in out if s['live']] + list(newest_dead.values())
-    out.sort(key=lambda s: (not s['live'], -s['mtime']))
+    # Live rows are ordered by when they started, NOT by transcript mtime: a
+    # running session rewrites its transcript every few seconds, so an mtime
+    # sort reshuffled the list under the pointer between polls and a click
+    # could land on whichever row slid into place. Start time never moves, so
+    # rows stay put and a new session only ever appends to the live group.
+    # Dead rows keep the recency order — their mtime is finished changing.
+    out.sort(key=lambda s: (not s['live'],
+                            s['started'] if s['live'] else -s['mtime'],
+                            s['session_id']))
     out = out[:limit]
 
     # Context LAST, and only for the rows that survived: there are hundreds of
@@ -848,13 +863,13 @@ def _launch_log(key):
 
 
 def _why_it_stopped(key):
-    """A sentence naming the reason, from what claude printed on its way out.
+    """A short clause naming the reason, from what claude printed on its way out.
 
     Everything here is a guess dressed as a guess: the CLI has no machine
     readable exit reason, so this matches the handful of messages that have
-    actually been seen and otherwise quotes the last line verbatim rather than
-    inventing an explanation. A wrong confident diagnosis costs more than "it
-    exited on its own", which at least sends someone to the right place.
+    actually been seen and otherwise quotes the last line rather than inventing
+    an explanation. Kept to one clause on purpose — this lands in a corner of
+    the page, and a paragraph there is a paragraph nobody reads.
     """
     got = _launch_log(key)
     if not got:
@@ -865,28 +880,24 @@ def _why_it_stopped(key):
     if status and status != 0:
         signal = status & 0x7f
         if signal == 9:
-            return ('Killed by the kernel — the workspace container ran out of '
-                    'memory. Stop a session and try again.')
+            return 'out of memory — stop a session and retry'
         if signal:
-            return f'Killed by signal {signal}.'
+            return f'killed by signal {signal}'
 
     if 'no deferred tool marker' in low:
-        return ('claude refused to resume without a terminal. This is a bug in '
-                'the launcher, not in the session — report it.')
+        return 'needs a terminal to resume (launcher bug)'
     if 'no conversation found' in low:
-        return 'claude could not find this conversation to resume.'
+        return 'no such conversation to resume'
     if 'usage limit' in low or 'rate limit' in low:
-        return 'Hit a usage limit; the session quit rather than wait.'
+        return 'usage limit reached'
 
     lines = [l.strip() for l in text.split('\n') if l.strip()]
     if any('resume this session with' in l.lower() for l in lines):
-        return ('Started and bridged, then quit on its own a moment later. '
-                'Nothing failed — claude exited normally, so something in the '
-                'session ended it. Resuming again usually sticks.')
-    last = next((l for l in reversed(lines) if len(l) > 12), '')
-    if last:
-        return f'Exited on its own. Last thing it printed: “{last[:160]}”'
-    return 'Exited on its own, with nothing printed to explain why.'
+        return 'came up, then exited on its own'
+    last = next((l for l in reversed(lines) if len(l) > 3), '')
+    if not last:
+        return None
+    return last[:90] + ('…' if len(last) > 90 else '')
 
 
 def _watch_settle(key, log_key, still_up):
@@ -903,8 +914,7 @@ def _watch_settle(key, log_key, still_up):
         time.sleep(3)
         if still_up():
             continue
-        why = _why_it_stopped(log_key) or (
-            'Came up, then exited moments later without printing a reason.')
+        why = _why_it_stopped(log_key) or 'came up, then exited on its own'
         with _LAUNCH_LOCK:
             # A newer attempt already in flight owns the record; leave it alone
             # rather than replacing a live "starting" with a stale complaint.
@@ -947,8 +957,7 @@ def _watch_launch(session_id):
     with _LAUNCH_LOCK:
         rec = _LAUNCHES.get(session_id)
         if rec:
-            rec['error'] = (f'Did not come up within {LAUNCH_TIMEOUT}s. '
-                            'It may still be loading a large transcript — reload in a minute.')
+            rec['error'] = f'no sign of it after {LAUNCH_TIMEOUT}s'
     log(f'resume of {session_id} did not register within {LAUNCH_TIMEOUT}s')
 
 
@@ -1013,7 +1022,7 @@ def _watch_new(title):
     with _LAUNCH_LOCK:
         rec = _LAUNCHES.get(key)
         if rec:
-            rec['error'] = f'Did not come up within {LAUNCH_TIMEOUT}s.'
+            rec['error'] = f'no sign of it after {LAUNCH_TIMEOUT}s'
     log(f'new session {title!r} did not register within {LAUNCH_TIMEOUT}s')
 
 
@@ -1229,14 +1238,18 @@ dialog .actions button{min-width:0}
   bottom:calc(14px + env(safe-area-inset-bottom));
   display:flex;flex-direction:column;gap:8px;align-items:center;
   padding:0 12px;pointer-events:none}
-.alert{pointer-events:auto;width:100%;max-width:540px;display:flex;gap:10px;
-  background:var(--bad-soft);border:1px solid var(--bad);border-radius:12px;
-  padding:11px 12px;box-shadow:var(--shadow);align-items:flex-start}
-.alert .who{font-weight:650;color:var(--bad);display:block;margin-bottom:2px}
-.alert .what{color:var(--ink);font-size:13px;line-height:1.45}
-.alert button{flex:none;background:none;border:0;color:var(--bad);
-  font:600 17px/1 system-ui;cursor:pointer;padding:2px 4px;border-radius:6px}
-.alert button:hover{background:rgba(220,38,38,.12)}
+.alert{pointer-events:auto;width:max-content;max-width:min(100%,460px);
+  display:flex;gap:7px;align-items:baseline;
+  background:var(--panel);border:1px solid var(--line);
+  border-left:3px solid var(--bad);border-radius:8px;
+  padding:7px 8px 7px 10px;box-shadow:var(--shadow);
+  font-size:12.5px;line-height:1.35}
+.alert .who{font-weight:650;color:var(--ink);white-space:nowrap}
+.alert .what{color:var(--dim);min-width:0}
+.alert button{flex:none;align-self:center;margin-left:2px;background:none;
+  border:0;color:var(--dim);font:400 15px/1 system-ui;cursor:pointer;
+  padding:0 3px;border-radius:5px}
+.alert button:hover{color:var(--ink);background:var(--panel-2)}
 
 /* The transient toast moved to the top when pinned alerts took over the
    bottom: two stacks anchored to the same edge overlap the moment both are
@@ -1375,9 +1388,9 @@ function renderAlerts(items) {
     const el = document.createElement('div');
     el.className = 'alert';
     const body = document.createElement('div');
-    body.innerHTML = '<span class="who"></span><span class="what"></span>';
+    body.innerHTML = '<span class="who"></span> <span class="what"></span>';
     body.querySelector('.who').textContent = a.title;
-    body.querySelector('.what').textContent = a.message;
+    body.querySelector('.what').textContent = '\u2014 ' + a.message;
     const x = document.createElement('button');
     x.textContent = '\u00d7';
     x.title = 'Dismiss';
