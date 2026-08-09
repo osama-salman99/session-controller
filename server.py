@@ -256,8 +256,16 @@ def launch(session_id, title):
     payload = base64.b64encode(LAUNCHER_SRC.encode()).decode()
     # The record has to be removed first, or the watcher reads the PREVIOUS
     # attempt's exit and reports a failure that already happened.
-    log_path = f'{LAUNCH_LOG_DIR}/{launch_key(session_id, title)}.log'
-    docker_exec('rm', '-f', log_path, timeout=15)
+    key = launch_key(session_id, title)
+    log_path = f'{LAUNCH_LOG_DIR}/{key}.log'
+    # claude's own debug log, pinned to a path this server chooses rather than
+    # the default ~/.claude/debug/<id>.txt. It is the only place the real reason
+    # for a launch failure is written — the pty shows a session that came up and
+    # then a normal exit banner, while this file says "Epoch mismatch (409)".
+    # --debug-file writes to the file only; it does not put debug output on the
+    # screen, so a session launched this way looks no different to sit in.
+    dbg_path = f'{LAUNCH_LOG_DIR}/{key}.debug'
+    docker_exec('rm', '-f', log_path, dbg_path, timeout=15)
     args = [
         'docker', 'exec', '-d', '-u', 'coder',
         '-e', 'HOME=/home/coder',
@@ -266,6 +274,7 @@ def launch(session_id, title):
         '-e', f'CLAUDE_BIN={claude_binary()}',
         CONTAINER,
         'python3', '-c', f'import base64;exec(base64.b64decode("{payload}"))',
+        '--debug-file', dbg_path,
         # --dangerously-skip-permissions: every session started here runs without
         # permission prompts. Without it a prompt blocks the session behind a TUI
         # dialog nobody is looking at. Only start sessions here you would trust so.
@@ -862,6 +871,37 @@ def _launch_log(key):
     return status, text
 
 
+# What claude's debug log says, and the one-clause version of it. Ordered:
+# the first match wins, so put the specific causes above the general ones.
+_DEBUG_REASONS = [
+    ('epoch mismatch (409',
+     'bridge is open elsewhere — close it there, then retry'),
+    ('epoch_conflict',
+     'bridge is open elsewhere — close it there, then retry'),
+    ('oauth token has expired', 'login expired — re-authenticate'),
+    ('invalid api key', 'credentials rejected'),
+]
+
+
+def _debug_reason(key):
+    """The reason from claude's own debug log, which is where it actually is.
+
+    A contested bridge is the case that makes this necessary: on screen the
+    session comes up, prints that remote control is active, and exits through
+    the ordinary banner, so the pty tail describes a clean shutdown and nothing
+    else. Only the debug log names the 409.
+    """
+    r = docker_exec('tail', '-n', '400', f'{LAUNCH_LOG_DIR}/{key}.debug',
+                    timeout=15)
+    if r.returncode != 0 or not r.stdout:
+        return None
+    low = r.stdout.lower()
+    for needle, clause in _DEBUG_REASONS:
+        if needle in low:
+            return clause
+    return None
+
+
 def _why_it_stopped(key):
     """A short clause naming the reason, from what claude printed on its way out.
 
@@ -876,6 +916,13 @@ def _why_it_stopped(key):
         return None
     status, text = got
     low = text.lower()
+
+    # The debug log outranks the screen: a session killed by the bridge still
+    # prints a tidy exit banner, so trusting the pty would call that "exited on
+    # its own" and send someone looking in the wrong place entirely.
+    known = _debug_reason(key)
+    if known:
+        return known
 
     if status and status != 0:
         signal = status & 0x7f
@@ -954,11 +1001,15 @@ def _watch_launch(session_id):
                     rec['error'] = why
             log(f'resume of {session_id} ended: {why}')
             return
+    # Still running, or at least never wrote an exit record — so there is no
+    # pty tail to read. The debug log is written as it goes, though, and a
+    # session wedged on a contested bridge says so there long before it gives up.
+    why = _debug_reason(session_id) or f'no sign of it after {LAUNCH_TIMEOUT}s'
     with _LAUNCH_LOCK:
         rec = _LAUNCHES.get(session_id)
         if rec:
-            rec['error'] = f'no sign of it after {LAUNCH_TIMEOUT}s'
-    log(f'resume of {session_id} did not register within {LAUNCH_TIMEOUT}s')
+            rec['error'] = why
+    log(f'resume of {session_id} did not register within {LAUNCH_TIMEOUT}s: {why}')
 
 
 def resume(session_id, title):
@@ -1019,11 +1070,13 @@ def _watch_new(title):
                     rec['error'] = why
             log(f'new session {title!r} ended: {why}')
             return
+    why = (_debug_reason(launch_key('', title))
+           or f'no sign of it after {LAUNCH_TIMEOUT}s')
     with _LAUNCH_LOCK:
         rec = _LAUNCHES.get(key)
         if rec:
-            rec['error'] = f'no sign of it after {LAUNCH_TIMEOUT}s'
-    log(f'new session {title!r} did not register within {LAUNCH_TIMEOUT}s')
+            rec['error'] = why
+    log(f'new session {title!r} did not register within {LAUNCH_TIMEOUT}s: {why}')
 
 
 def new_session(title):
