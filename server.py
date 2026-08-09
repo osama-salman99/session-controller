@@ -1374,7 +1374,7 @@ PAGE = r"""<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0e0f13" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#16171f" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <title>Sessions</title>
 <style>
@@ -1401,25 +1401,29 @@ PAGE = r"""<!doctype html>
    The status values are tuned to sit beside the fleet's indigo (the green
    leans teal so it harmonises rather than competes) and every one of them
    clears 4.5:1 on both the panel and the page behind it. */
+/* The greys are not neutral greys. They carry a trace of the accent's hue, so
+   the page reads as one surface the indigo belongs to rather than indigo
+   dropped onto stock grey. It is small enough that nobody will name it and
+   plain enough that everything still looks black-on-white. */
 :root{
   color-scheme:light dark;
   --accent:#6d5efc; --accent-ink:#fff;
-  --bg:#f5f6f8; --panel:#fff; --panel-2:#f1f2f6; --line:#e4e6eb;
-  --ink:#14161a; --dim:#6b7280;
+  --bg:#f4f5f9; --panel:#fff; --panel-2:#eff0f6; --line:#e3e4ed;
+  --line-strong:#c8cad8; --ink:#15161d; --dim:#64697a; --dot-off:#c9ccd6;
   --run:#0b7f5d; --run-edge:#9fd3bf; --run-ring:rgba(11,127,93,.13);
-  --fill:#9d6109; --fail:#c9332c; --fail-soft:#fdf1f0;
-  --track:rgba(20,22,26,.09);
-  --shadow:0 1px 2px rgba(16,18,24,.05),0 4px 14px rgba(16,18,24,.05);
+  --fill:#9d6109; --fail:#c9332c; --fail-soft:#fdf1f0; --fail-ink:#fff;
+  --track:rgba(21,22,29,.09);
+  --shadow:0 1px 2px rgba(20,20,43,.05),0 4px 14px rgba(20,20,43,.05);
   --ring:rgba(109,94,252,.16);
 }
 @media (prefers-color-scheme:dark){
   :root{
     --accent:#8b7cff; --accent-ink:#12121a;
-    --bg:#0e0f13; --panel:#16181e; --panel-2:#1d2028; --line:#272b34;
-    --ink:#e8eaf0; --dim:#98a0ad;
+    --bg:#0d0e14; --panel:#16171f; --panel-2:#1d1f2a; --line:#282b38;
+    --line-strong:#3f4356; --ink:#e8e9f2; --dim:#969cae; --dot-off:#3a3f4d;
     --run:#3fcf98; --run-edge:#2b5f4c; --run-ring:rgba(63,207,152,.15);
-    --fill:#e2a13c; --fail:#ff7a70; --fail-soft:#2a1b1c;
-    --track:rgba(232,234,240,.12);
+    --fill:#e2a13c; --fail:#ff7a70; --fail-soft:#2a1b1c; --fail-ink:#1f0c0a;
+    --track:rgba(232,233,242,.12);
     --shadow:0 1px 2px rgba(0,0,0,.45),0 6px 20px rgba(0,0,0,.3);
     --ring:rgba(139,124,255,.22);
   }
@@ -1453,8 +1457,10 @@ main{max-width:720px;margin:0 auto;padding:14px 12px 72px}
 .row.on{border-color:var(--run-edge);box-shadow:var(--shadow),0 0 0 3px var(--run-ring)}
 .row.starting{border-color:var(--ring);box-shadow:var(--shadow),0 0 0 3px var(--ring)}
 
-.dot{width:9px;height:9px;border-radius:50%;background:var(--line);flex:none;
-  border:1px solid rgba(128,128,128,.25)}
+/* Not running is a state too, so it gets a colour of its own rather than the
+   hairline grey it shares with every border on the page. */
+.dot{width:9px;height:9px;border-radius:50%;background:var(--dot-off);flex:none;
+  border:1px solid transparent}
 .dot.on{background:var(--run);border-color:transparent}
 /* Busy is the same green as idle, pulsing. It is one thing in two states, so
    it gets one colour and the movement says which state. */
@@ -1493,10 +1499,19 @@ button.go:hover:not(:disabled){filter:brightness(1.08)}
 button.stop{color:var(--ink);border-color:var(--line);background:var(--panel-2)}
 button.stop:hover:not(:disabled){color:var(--fail);border-color:var(--fail);
   background:var(--fail-soft)}
+/* The confirming button in the stop dialog, which is a different thing from
+   the Stop in a row: by the time it is on screen the warning has been read and
+   this is the press that does it. That one is red at rest. */
+button.danger{background:var(--fail);border-color:var(--fail);color:var(--fail-ink)}
+button.danger:hover:not(:disabled){filter:brightness(1.08)}
 
+/* + New outlines in the accent and fills on hover. It needs to be legible as
+   an action without becoming a second primary button next to Resume, and the
+   outline is also what keeps it from looking identical to a resting Stop. */
 button.ghost{min-width:0;padding:7px 12px;font-size:13px;
-  background:var(--panel-2);border-color:var(--line);color:var(--ink)}
-button.ghost:hover{border-color:var(--accent);color:var(--accent)}
+  background:var(--panel-2);border-color:var(--accent);color:var(--ink)}
+button.ghost:hover{background:var(--accent);border-color:var(--accent);
+  color:var(--accent-ink)}
 
 #empty{color:var(--dim);text-align:center;padding:48px 0;font-size:14px}
 
@@ -1560,7 +1575,7 @@ dialog .actions button{min-width:0}
       "gauge gauge gauge"
       "facts facts facts"
       "btn   btn   btn"}
-  .row:hover{border-color:var(--dim)}
+  .row:hover{border-color:var(--line-strong)}
   .row.on:hover{border-color:var(--run)}
 
   .row>.dot{grid-area:dot;margin-right:9px}
@@ -1913,7 +1928,7 @@ function confirmDialog(title, bodyHtml, okLabel, danger) {
   document.getElementById('cfBody').innerHTML = bodyHtml;
   const ok = document.getElementById('cfOk');
   ok.textContent = okLabel;
-  ok.className = danger ? 'stop' : 'go';
+  ok.className = danger ? 'danger' : 'go';
   dlg.showModal();
   return new Promise(res => {
     dlg.addEventListener('close', () => res(dlg.returnValue === 'ok'), {once: true});
