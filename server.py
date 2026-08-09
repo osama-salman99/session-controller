@@ -1357,14 +1357,17 @@ dialog .actions button{min-width:0}
    pocket — a message that fades after six seconds is a message nobody reads.
    These sit at the bottom until the × is pressed, and pressing it drops the
    record on the server so a reload does not resurrect it. */
-#alerts{position:fixed;left:0;right:0;z-index:30;
+#alerts{position:fixed;left:0;right:0;z-index:30;max-width:720px;margin:0 auto;
   bottom:calc(24px + env(safe-area-inset-bottom));
-  display:flex;flex-direction:column;gap:8px;align-items:center;
+  display:flex;flex-direction:column;gap:8px;align-items:stretch;
   padding:0 12px;pointer-events:none}
 /* Sized like a card, not shrink-wrapped around the text: a max-content chip
    came out a different width for every message and looked like a mistake next
-   to the rows. One width, text on the left, × on the right. */
-.alert{pointer-events:auto;width:100%;max-width:560px;
+   to the rows. One width, text on the left, × on the right. The width is the
+   list's own column (720px header/main, same 12px gutter), so the panel lines
+   up edge-to-edge with the rows it is sitting on top of instead of floating at
+   some narrower width of its own. */
+.alert{pointer-events:auto;width:100%;
   display:flex;gap:12px;align-items:center;
   background:var(--panel);border:1px solid var(--line);border-radius:10px;
   /* The red edge is an inset shadow rather than a left border: a border that
