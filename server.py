@@ -227,16 +227,22 @@ def launch(session_id, title):
     ]
     if session_id:
         args += ['--resume', session_id]
-    else:
-        # A fresh session needs --name as well, and the two flags are not
-        # interchangeable: --remote-control names the BRIDGE, while --name sets
-        # the session's own display name — the one that reaches the registry and
-        # the transcript, and so the only one this server can find it by later.
-        # Starting a new session with just --remote-control produced a live,
-        # bridged session called `workspace-1` that no amount of waiting would
-        # match against the name the user typed.
+    # --name and --remote-control are NOT interchangeable: --remote-control
+    # names the BRIDGE, while --name sets the session's own display name — the
+    # one that lands in the registry and the transcript, and so the only one
+    # this server (or the picker, or the user) can find it by afterwards.
+    #
+    # Both paths need it. A new session started with only --remote-control came
+    # up live and bridged as `workspace-1`, never matching the name that had just
+    # been typed. A *resume* is the same story and was the more confusing half:
+    # the session came back correctly, bridged and idle, but registered as
+    # `workspace-2` — so from the outside "Health" looked like it had failed to
+    # resume when in fact it was running under a name nobody recognised.
+    if title:
         args += ['--name', title]
-    args += ['--remote-control', title]
+    # --remote-control's name argument is optional; with no title, leaving it
+    # off lets claude pick its own rather than inventing a placeholder.
+    args += ['--remote-control'] + ([title] if title else [])
     try:
         r = subprocess.run(args, capture_output=True, text=True, timeout=30)
     except (subprocess.TimeoutExpired, OSError) as e:
@@ -382,7 +388,11 @@ def live_sessions():
         'echo "--$f"; cat "$f" 2>/dev/null; echo; done; '
         'echo ===PROC; '
         'for d in /proc/[0-9]*; do [ -r "$d/cmdline" ] || continue; '
-        'printf "%s " "${d#/proc/}"; tr "\\0" " " < "$d/cmdline" 2>/dev/null; '
+        'printf "%s " "${d#/proc/}"; '
+        # field 2 of statm is resident pages; 4KB each. Cheap, and it is the
+        # number that decides what is worth stopping when the container is full.
+        'printf "%s " "$(cut -d" " -f2 "$d/statm" 2>/dev/null)"; '
+        'tr "\\0" " " < "$d/cmdline" 2>/dev/null; '
         'echo; done'
     )
     r = docker_exec('sh', '-c', script, timeout=25)
@@ -423,14 +433,15 @@ def live_sessions():
             elif cur_file is not None:
                 buf.append(line)
         elif section == 'proc':
-            pid_str, _, argv = line.partition(' ')
+            pid_str, _, rest = line.partition(' ')
+            pages, _, argv = rest.partition(' ')
             # Only real claude processes. Matching "claude" anywhere in argv
             # instead would match the shell running this very scan — the argv
             # self-match trap, which has cost time here more than once.
             if os.path.basename(argv.split(' ', 1)[0]) != 'claude':
                 continue
             try:
-                procs[int(pid_str)] = argv
+                procs[int(pid_str)] = (argv, int(pages) * 4 // 1024)
             except ValueError:
                 pass
 
@@ -444,15 +455,23 @@ def live_sessions():
             'name': obj.get('name') or '',
             'status': obj.get('status') or '',
             'bridged': bool(obj.get('bridgeSessionId')),
+            'rss_mb': procs[pid][1],
+            # `sdk-cli` is not a session anyone is sitting in: it is a headless
+            # `claude -p` a hook started (the precompact distiller, mostly).
+            # They register like real sessions, cost ~300MB each, and vanish on
+            # their own — so they need to be labelled rather than mistaken for
+            # a session worth keeping when the container is full.
+            'helper': obj.get('entrypoint') == 'sdk-cli',
         }
-    for pid, argv in procs.items():
+    for pid, (argv, rss_mb) in procs.items():
         m = _RESUME_ARGV_RE.search(argv)
         if not m:
             continue
         session_id = m.group(1)
         if session_id in out:
             continue          # registry already described it, and better
-        out[session_id] = {'pid': pid, 'name': '', 'status': '', 'bridged': False}
+        out[session_id] = {'pid': pid, 'name': '', 'status': '',
+                           'bridged': False, 'rss_mb': rss_mb, 'helper': False}
     return out
 
 
@@ -641,6 +660,8 @@ def list_sessions(limit=30):
             'live': entry is not None,
             'status': (entry or {}).get('status', ''),
             'bridged': (entry or {}).get('bridged', False),
+            'rss_mb': (entry or {}).get('rss_mb', 0),
+            'helper': (entry or {}).get('helper', False),
         })
 
     # Anything running that was never renamed — throwaway spawns and the
@@ -657,6 +678,8 @@ def list_sessions(limit=30):
             'live': True,
             'status': entry.get('status', ''),
             'bridged': entry.get('bridged', False),
+            'rss_mb': entry.get('rss_mb', 0),
+            'helper': entry.get('helper', False),
         })
 
     # Dedupe by title, so recurring sessions that fresh-launch under the same
@@ -988,6 +1011,11 @@ dialog input:focus{outline:2px solid var(--accent);outline-offset:1px;
 dialog .actions{display:flex;gap:8px;justify-content:flex-end;padding:18px 20px 20px}
 dialog .actions button{min-width:0}
 
+.tag{display:inline-block;margin-top:3px;padding:1px 6px;border-radius:999px;
+  background:var(--panel-2);color:var(--dim);border:1px solid var(--line);
+  font:600 10px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;
+  letter-spacing:.03em;text-transform:uppercase}
+
 #msg{position:fixed;left:50%;transform:translateX(-50%);z-index:20;
   bottom:calc(18px + env(safe-area-inset-bottom));
   max-width:92vw;background:var(--panel);border:1px solid var(--line);
@@ -1113,12 +1141,24 @@ function render(sessions) {
   for (const s of sessions) {
     const row = document.createElement('div');
     row.className = 'row' + (s.live ? ' on' : '');
-    const facts = [ctxLabel(s.ctx), ago(s.mtime), s.live && s.status ? s.status : '']
+    // RSS only for live rows, and only in MB: when the container is full the
+    // question is always "which of these do I stop", and that is the number
+    // that answers it.
+    const facts = [ctxLabel(s.ctx), ago(s.mtime), s.live && s.status ? s.status : '',
+                   s.live && s.rss_mb ? s.rss_mb + 'MB' : '']
       .filter(Boolean).join(' · ') +
       (s.error ? ' · <span class="err">' + esc(s.error) + '</span>' : '');
     row.innerHTML =
       '<span class="dot' + (s.live ? (s.status === 'busy' ? ' busy' : ' on') : '') + '"></span>' +
       '<div class="meta"><div class="title"></div><div class="facts">' + facts + '</div></div>';
+    if (s.helper) {
+      const tag = document.createElement('span');
+      tag.className = 'tag';
+      tag.textContent = 'helper';
+      tag.title = 'A headless claude -p started by a hook, not a session. ' +
+                  'It exits on its own; stopping it only aborts its task.';
+      row.querySelector('.meta .title').after(tag);
+    }
     // textContent, not innerHTML: a session title is arbitrary user text and
     // has no business being parsed as markup.
     row.querySelector('.title').textContent = s.title;
