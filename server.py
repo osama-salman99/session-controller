@@ -250,7 +250,7 @@ def launch_key(session_id, title):
     return 'new-' + re.sub(r'[^A-Za-z0-9_-]', '_', title)[:60]
 
 
-def launch(session_id, title):
+def launch(session_id, title, fork=False):
     """Start `claude --resume <session_id> --remote-control <title>`, detached.
 
     `docker exec -d` returns immediately and leaves the process parented to the
@@ -287,6 +287,11 @@ def launch(session_id, title):
     ]
     if session_id:
         args += ['--resume', session_id]
+        # Replays the same conversation under a NEW id, onto a bridge nobody
+        # else is holding. The original transcript is not touched — it stays on
+        # disk exactly as it was, and the copy is what carries on.
+        if fork:
+            args += ['--fork-session']
     # --name and --remote-control are NOT interchangeable: --remote-control
     # names the BRIDGE, while --name sets the session's own display name — the
     # one that lands in the registry and the transcript, and so the only one
@@ -927,11 +932,15 @@ def _launch_log(key):
 
 # What claude's debug log says, and the one-clause version of it. Ordered:
 # the first match wins, so put the specific causes above the general ones.
+# A session id is bound to one cloud bridge for good, and whoever attaches to
+# it last wins. A resume that loses that race is evicted with a 409 and exits
+# through the ordinary goodbye banner, which is why it reads as "it just closed
+# itself". This is the failure with a known remedy — see _recover().
+BRIDGE_CONFLICT = 'bridge was held by another client — reopened as a copy'
+
 _DEBUG_REASONS = [
-    ('epoch mismatch (409',
-     'bridge is open elsewhere — close it there, then retry'),
-    ('epoch_conflict',
-     'bridge is open elsewhere — close it there, then retry'),
+    ('epoch mismatch (409', BRIDGE_CONFLICT),
+    ('epoch_conflict', BRIDGE_CONFLICT),
     ('oauth token has expired', 'login expired — re-authenticate'),
     ('invalid api key', 'credentials rejected'),
 ]
@@ -1001,7 +1010,86 @@ def _why_it_stopped(key):
     return last[:90] + ('…' if len(last) > 90 else '')
 
 
-def _watch_settle(key, log_key, still_up):
+_RECOVERED = {}     # session_id -> True once its known fix has been tried
+
+
+def _fail(key, title, session_id, why, note):
+    """Record why a launch failed — unless we know how to fix it.
+
+    Everything that goes wrong funnels through here so there is one answer to
+    "does anyone know what this is". A failure we recognise gets its remedy
+    applied straight away and never becomes a message; only something new to us
+    is worth interrupting a person for.
+    """
+    if _recover(key, title, session_id, why):
+        return
+    with _LAUNCH_LOCK:
+        rec = _LAUNCHES.get(key)
+        if rec:
+            rec['error'] = why
+            _save_alerts()
+    log(f'{note}: {why}' + ('' if rec else ' (no record to show it on)'))
+
+
+def _recover(key, title, session_id, why):
+    """Apply the known fix for a known failure. True if a retry is now running.
+
+    One entry so far: a resume evicted from its own cloud bridge because another
+    client holds it. Forking is the documented remedy and needs nothing from the
+    user, so waiting to be told to press a button was just a slower way of
+    reaching the same place. Deliberately once per session — if the copy is
+    evicted too, that is a different situation and it goes to a person.
+    """
+    if why != BRIDGE_CONFLICT or not session_id:
+        return False
+    with _LAUNCH_LOCK:
+        if _RECOVERED.get(session_id):
+            return False
+        _RECOVERED[session_id] = True
+        _LAUNCHES[key] = {'started': time.time(), 'error': None}
+        _LAUNCH_TITLES[key] = title
+    log(f'{session_id} lost its bridge to another client — reopening as a copy')
+    err = launch(session_id, title, fork=True)
+    if err:
+        with _LAUNCH_LOCK:
+            _LAUNCHES[key] = {'started': time.time(), 'error': err}
+            _save_alerts()
+        log(f'could not reopen {session_id}: {err}')
+        return True
+    threading.Thread(target=_watch_fork, args=(key, title, session_id),
+                     daemon=True).start()
+    return True
+
+
+def _watch_fork(key, title, session_id):
+    """Wait for the forked copy, which comes up under a new id but the same name.
+
+    The id it was resumed from is gone from this point on — the copy invents its
+    own — so this matches on the title, the way a brand-new session is tracked.
+    The dead original is hidden from the list automatically: a dead row whose
+    title a live session already carries is dropped.
+    """
+    def up():
+        return any(e.get('name') == title for e in live_sessions().values())
+
+    deadline = time.time() + LAUNCH_TIMEOUT
+    while time.time() < deadline:
+        time.sleep(3)
+        if up():
+            with _LAUNCH_LOCK:
+                _LAUNCHES.pop(key, None)
+            log(f'reopened {title!r} as a copy of {session_id}')
+            _watch_settle(key, session_id, up)
+            return
+        why = _why_it_stopped(session_id)
+        if why:
+            _fail(key, title, None, why, f'copy of {title!r} ended')
+            return
+    why = _debug_reason(session_id) or f'no sign of it after {LAUNCH_TIMEOUT}s'
+    _fail(key, title, None, why, f'copy of {title!r} never registered')
+
+
+def _watch_settle(key, log_key, still_up, title='', session_id=None):
     """Watch a session that just registered, and report it if it doesn't last.
 
     The launch record is dropped the moment a session appears, because that is
@@ -1009,6 +1097,11 @@ def _watch_settle(key, log_key, still_up):
     — carrying the same explanation an outright failure would have got — if the
     session vanishes again shortly after. Without it the one failure mode that
     reaches a person unexplained is the one that looked like it worked.
+
+    This is also where a contested bridge lands in practice: the session really
+    does come up, and is evicted a few seconds later. So a recoverable failure
+    has to be recoverable from here too, not only from a launch that never
+    started.
     """
     deadline = time.time() + SETTLE_TIMEOUT
     while time.time() < deadline:
@@ -1022,13 +1115,13 @@ def _watch_settle(key, log_key, still_up):
             rec = _LAUNCHES.get(key)
             if rec and rec.get('error') is None:
                 return
-            _LAUNCHES[key] = {'started': time.time(), 'error': why}
-            _save_alerts()
-        log(f'{key} did not stay up: {why}')
+            _LAUNCHES[key] = {'started': time.time(), 'error': None}
+        _fail(key, title or _LAUNCH_TITLES.get(key, ''), session_id, why,
+              f'{key} did not stay up')
         return
 
 
-def _watch_launch(session_id):
+def _watch_launch(session_id, title=''):
     """Clear the pending marker once the session registers, or record why not.
 
     The launch itself is fire-and-forget — `docker exec -d` says nothing about
@@ -1043,31 +1136,23 @@ def _watch_launch(session_id):
                 _LAUNCHES.pop(session_id, None)
             log(f'resumed {session_id}')
             _watch_settle(session_id, session_id,
-                          lambda: session_id in live_sessions())
+                          lambda: session_id in live_sessions(),
+                          title, session_id)
             return
         # The launcher only writes its record once claude has exited, so this
         # file existing means the attempt is already over — no point sitting
         # out the rest of the timeout before saying so.
         why = _why_it_stopped(session_id)
         if why:
-            with _LAUNCH_LOCK:
-                rec = _LAUNCHES.get(session_id)
-                if rec:
-                    rec['error'] = why
-                    _save_alerts()
-            log(f'resume of {session_id} ended: {why}'
-                + ('' if rec else ' (no record to show it on)'))
+            _fail(session_id, title, session_id, why,
+                  f'resume of {session_id} ended')
             return
     # Still running, or at least never wrote an exit record — so there is no
     # pty tail to read. The debug log is written as it goes, though, and a
     # session wedged on a contested bridge says so there long before it gives up.
     why = _debug_reason(session_id) or f'no sign of it after {LAUNCH_TIMEOUT}s'
-    with _LAUNCH_LOCK:
-        rec = _LAUNCHES.get(session_id)
-        if rec:
-            rec['error'] = why
-            _save_alerts()
-    log(f'resume of {session_id} did not register within {LAUNCH_TIMEOUT}s: {why}')
+    _fail(session_id, title, session_id, why,
+          f'resume of {session_id} did not register within {LAUNCH_TIMEOUT}s')
 
 
 def _record_refusal(key, title, message):
@@ -1101,6 +1186,10 @@ def resume(session_id, title):
     with _LAUNCH_LOCK:
         _LAUNCHES[session_id] = {'started': time.time(), 'error': None}
         _LAUNCH_TITLES[session_id] = title or session_id[:8]
+        # One automatic fork per attempt, not per lifetime: pressing Resume
+        # again is a fresh request and deserves the same recovery the first one
+        # got. The guard exists to stop a loop inside a single attempt.
+        _RECOVERED.pop(session_id, None)
     log(f'resuming {session_id} ({title!r})')
     err = launch(session_id, title or session_id[:8])
     if err:
@@ -1108,7 +1197,9 @@ def resume(session_id, title):
             _LAUNCHES[session_id]['error'] = err
         log(f'resume of {session_id} failed to start: {err}')
         return False, err
-    threading.Thread(target=_watch_launch, args=(session_id,), daemon=True).start()
+    threading.Thread(target=_watch_launch,
+                     args=(session_id, title or session_id[:8]),
+                     daemon=True).start()
     return True, 'Starting… it will appear in the Claude app when it is ready.'
 
 
@@ -1134,25 +1225,17 @@ def _watch_new(title):
             _watch_settle(
                 key, launch_key('', title),
                 lambda: any(e.get('name') == title
-                            for e in live_sessions().values()))
+                            for e in live_sessions().values()),
+                title)
             return
         why = _why_it_stopped(launch_key('', title))
         if why:
-            with _LAUNCH_LOCK:
-                rec = _LAUNCHES.get(key)
-                if rec:
-                    rec['error'] = why
-                    _save_alerts()
-            log(f'new session {title!r} ended: {why}')
+            _fail(key, title, None, why, f'new session {title!r} ended')
             return
     why = (_debug_reason(launch_key('', title))
            or f'no sign of it after {LAUNCH_TIMEOUT}s')
-    with _LAUNCH_LOCK:
-        rec = _LAUNCHES.get(key)
-        if rec:
-            rec['error'] = why
-            _save_alerts()
-    log(f'new session {title!r} did not register within {LAUNCH_TIMEOUT}s: {why}')
+    _fail(key, title, None, why,
+          f'new session {title!r} did not register within {LAUNCH_TIMEOUT}s')
 
 
 def new_session(title):
