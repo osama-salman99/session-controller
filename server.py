@@ -1443,103 +1443,193 @@ FAVICON = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
 PAGE = r"""<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#16171f" media="(prefers-color-scheme: dark)">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#120E1A">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@300;500;800&display=swap" rel="stylesheet">
 <title>Sessions</title>
 <style>
-/* One palette per scheme. `color-scheme` matters as much as the variables: it
-   is what makes the scrollbars, form controls and the flash before first paint
-   follow the system theme too, rather than staying light under a dark page.
+/* ── Atmosphere ───────────────────────────────────────────────────────────
+   The launcher at example.test is a field of coloured light with glass tiles
+   floating on it, one light per service; the sign-in page is that room with a
+   single tile, and the media library is it laid out to be worked in. This page
+   is one of the tiles on that launcher, so it is the same room again — same
+   night, same Manrope, same glass — with a card per session instead of a card
+   per service.
 
-   Colour means state here, and each hue has exactly one job. It did not used
-   to: indigo was the brand, the primary button AND "busy", so a working
-   session looked like a button; green meant "live" while busy — which is also
-   live — was a different hue entirely; and red marked both the Stop button and
-   a real failure, so an actual failure had nothing left to shout with.
+   The launcher gives every service a colour and this one's is pink, so the
+   field here is a violet-through-pink family: the launcher's Coder violet, a
+   magenta of this page's own, and that pink. What makes a field read as light
+   rather than as a wash is the hue spread between neighbours, so the three are
+   cycled and no two adjacent pools share a hue — three pinks would collapse
+   into flat magenta.
 
-     indigo  you pressed something and it is happening — the primary
-             button, the focus ring, and the starting row. Never a status
-             the session reached on its own.
+   Colour still means state, and each hue still has exactly one job — the jobs
+   are unchanged, the hues are now the launcher's own:
+
+     pink    you pressed something and it is happening — the primary button,
+             the focus ring, the starting card, the letters a search matched.
+             Never a state a session reached on its own.
      green   running. Idle and busy are the same green; busy pulses.
              Activity is carried by motion, not by a second colour.
      amber   the context window is filling up.
-     red     something failed. Only that. Stop is an ordinary, reversible
-             action, so it is a quiet button that reddens on hover.
-     grey    not running, and secondary text.
+     ember   something failed — and the button that stops a running session,
+             which is the one action that takes something away.
+     violet  unlit: not running. The card is still there, its light is not.
 
-   The status values are tuned to sit beside the fleet's indigo (the green
-   leans teal so it harmonises rather than competes) and every one of them
-   clears 4.5:1 on both the panel and the page behind it. */
-/* The greys are not neutral greys. They carry a trace of the accent's hue, so
-   the page reads as one surface the indigo belongs to rather than indigo
-   dropped onto stock grey. It is small enough that nobody will name it and
-   plain enough that everything still looks black-on-white. */
+   Most visits happen on a phone, so the touch build is not the desktop one
+   shrunk: it drops hover, turns the resting light up to compensate, presses
+   under the thumb, and gives up backdrop blur to save the battery. Every such
+   departure is marked "Touch:" below. */
 :root{
-  color-scheme:light dark;
-  --accent:#1f5fdb; --accent-ink:#fff;
-  --bg:#f4f5f9; --panel:#fff; --panel-2:#eff0f6; --line:#e3e4ed;
-  --line-strong:#c8cad8; --ink:#15161d; --dim:#64697a; --dot-off:#c9ccd6;
-  --run:#0b7f5d; --run-edge:#5fb695; --run-ring:rgba(11,127,93,.20);
-  --run-wash:#f4faf7;
-  --fill:#9d6109; --fail:#c9332c; --fail-soft:#fdf1f0; --fail-ink:#fff;
-  --fail-edge:#e9b0ab; --fail-wash:#fdf7f6;
-  --accent-edge:#a8c2f4; --accent-wash:#f2f6fe;
-  --track:rgba(21,22,29,.09);
-  --shadow:0 1px 2px rgba(20,20,43,.05),0 4px 14px rgba(20,20,43,.05);
-  --ring:rgba(31,95,219,.20);
-}
-@media (prefers-color-scheme:dark){
-  :root{
-    --accent:#6ba4ff; --accent-ink:#0b1220;
-    --bg:#0d0e14; --panel:#16171f; --panel-2:#1d1f2a; --line:#282b38;
-    --line-strong:#3f4356; --ink:#e8e9f2; --dim:#969cae; --dot-off:#3a3f4d;
-    --run:#3fcf98; --run-edge:#3d8a70; --run-ring:rgba(63,207,152,.22);
-    --run-wash:#141d1a;
-    --fill:#e2a13c; --fail:#ff7a70; --fail-soft:#2a1b1c; --fail-ink:#1f0c0a;
-    --fail-edge:#7a4744; --fail-wash:#1e1618;
-    --accent-edge:#2f5591; --accent-wash:#131a26;
-    --track:rgba(232,233,242,.12);
-    --shadow:0 1px 2px rgba(0,0,0,.45),0 6px 20px rgba(0,0,0,.3);
-    --ring:rgba(107,164,255,.26);
-  }
+  --night:#120E1A; --text:#F1EDF7; --soft:#A79FBC;
+  --rose:#FF4D9D;    /* this service's colour on the launcher — interaction */
+  --violet:#7C5CFF;  /* launcher's Coder — the cold end of the family */
+  --orchid:#C24BFF;  /* this page's own third hue, so the field is a family */
+  --live:#55C157;    /* launcher's Home — a running session */
+  --amber:#FFA426;   /* launcher's Media — the context window filling */
+  --ember:#FF5A3C;   /* launcher's Age — a failure, and what stops a session */
+  --deep:#3D0722;    /* the dark the rose is mixed into for solid fills */
+  --glass:rgba(28,22,40,.88);   /* what floats over the page rather than on it */
 }
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);
-  font:15px/1.5 ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+/* One keyboard focus ring for the whole page, in the colour that means "this
+   is what you are about to press". The browser's own ring is white, which on a
+   page this dark is the only thing louder than the primary button. */
+:focus-visible{outline:2px solid var(--rose);outline-offset:2px}
+html,body{margin:0}
+html{background:var(--night)}
+body{
+  background:var(--night);color:var(--text);
+  font-family:'Manrope',system-ui,-apple-system,sans-serif;
+  font-weight:300;font-size:15px;line-height:1.5;
   -webkit-font-smoothing:antialiased;
-  padding:0 0 env(safe-area-inset-bottom)}
+  position:relative;overflow-x:hidden;
+  /* Touch: dvh, so hiding the iOS address bar doesn't leave the layout short
+     by exactly the height of the address bar. env() keeps content clear of the
+     notch and the home indicator under viewport-fit=cover. */
+  min-height:100vh;
+  min-height:100dvh;
+  display:flex;flex-direction:column;
+  padding:
+    calc(clamp(20px,4vw,44px) + env(safe-area-inset-top))
+    calc(clamp(14px,3.4vw,40px) + env(safe-area-inset-right))
+    calc(clamp(22px,4vw,40px) + env(safe-area-inset-bottom))
+    calc(clamp(14px,3.4vw,40px) + env(safe-area-inset-left));
+  -webkit-tap-highlight-color:transparent;
+}
 
-/* Solid, never translucent: a sticky bar with backdrop-filter stutters badly
-   while scrolling on phones. */
-header{position:sticky;top:0;z-index:5;background:var(--panel);
-  border-bottom:1px solid var(--line);padding:14px 16px}
-header .wrap{max-width:720px;margin:0 auto;display:flex;align-items:center;gap:10px}
-.mark{width:22px;height:22px;border-radius:7px;background:var(--accent);flex:none;
-  display:grid;place-items:center}
-.mark svg{width:13px;height:13px}
-/* min-width:0 on both so they can actually give way. Without it a flex item
-   will not shrink below its content, and on a 360px phone the header ran off
-   the right edge and took the whole page's horizontal scroll with it. The
-   summary is the first to go: the title says where you are, and the numbers
-   are repeated on the cards below. */
-h1{margin:0;font-size:16px;font-weight:640;letter-spacing:-.01em;flex:1;
+/* ── the light field ─────────────────────────────────────────────────────
+   Seven sources at the launcher's own positions and mix levels, in this
+   page's family. */
+.field{
+  position:fixed;inset:-25%;z-index:0;pointer-events:none;
+  background:
+    radial-gradient(28% 32% at 24% 22%, color-mix(in srgb, var(--violet) 44%, transparent) 0%, transparent 70%),
+    radial-gradient(28% 32% at 76% 20%, color-mix(in srgb, var(--rose)   44%, transparent) 0%, transparent 70%),
+    radial-gradient(22% 26% at 16% 52%, color-mix(in srgb, var(--orchid) 40%, transparent) 0%, transparent 70%),
+    radial-gradient(22% 26% at 50% 50%, color-mix(in srgb, var(--violet) 34%, transparent) 0%, transparent 70%),
+    radial-gradient(22% 26% at 84% 52%, color-mix(in srgb, var(--rose)   42%, transparent) 0%, transparent 70%),
+    radial-gradient(28% 32% at 24% 82%, color-mix(in srgb, var(--orchid) 46%, transparent) 0%, transparent 70%),
+    radial-gradient(28% 32% at 76% 84%, color-mix(in srgb, var(--violet) 42%, transparent) 0%, transparent 70%);
+  filter:blur(46px) saturate(125%);
+  opacity:.5;
+  will-change:transform;
+  animation:drift 48s ease-in-out infinite alternate;
+}
+@keyframes drift{
+  from{transform:translate3d(-2%,-1%,0) scale(1.02)}
+  to  {transform:translate3d(3%,2%,0) scale(1.1)}
+}
+/* Nothing should animate in a tab you are not looking at. */
+.field.rest{animation-play-state:paused}
+
+.wrap{position:relative;z-index:1;flex:1;
+  max-width:1180px;width:100%;margin:0 auto}
+
+/* ── header ───────────────────────────────────────────────────────────── */
+header{display:flex;align-items:flex-start;justify-content:space-between;
+  gap:14px;margin-bottom:clamp(16px,2.6vw,26px)}
+.mark{font-size:clamp(26px,5vw,40px);font-weight:800;letter-spacing:-.035em;
+  margin:0}
+/* The line under the wordmark carries the fleet summary the header used to
+   hold in a chip. Named tagline, not tag: .tag is the helper marker on a card,
+   and the two would collide. */
+.tagline{margin:5px 0 0;font-size:clamp(12.5px,2vw,15px);font-weight:300;
+  color:var(--soft);font-variant-numeric:tabular-nums;
   min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-header .sub{color:var(--dim);font-size:12px;white-space:nowrap;
-  min-width:0;overflow:hidden;text-overflow:ellipsis;
-  font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-variant-numeric:tabular-nums}
+.head{min-width:0}
 
-main{max-width:720px;margin:0 auto;padding:14px 12px 72px}
+/* + New is a glass chip, not a second primary button: starting a session is
+   something you do occasionally, and the lit action on this page is Resume. */
+button{font-family:inherit}
+.ghost{flex:none;margin-top:4px;
+  display:inline-flex;align-items:center;height:34px;padding:0 13px;
+  border-radius:11px;cursor:pointer;touch-action:manipulation;
+  font-size:12.5px;font-weight:500;color:var(--soft);
+  background:rgba(255,255,255,.04);
+  border:1px solid rgba(255,255,255,.10);
+  transition:color .22s ease,border-color .22s ease,background .22s ease}
+.ghost:hover,.ghost:focus-visible{color:var(--text);
+  border-color:color-mix(in srgb,var(--rose) 50%,transparent);
+  background:rgba(255,255,255,.07)}
 
-/* One card layout at every width — two-up on the phone, filling out into more
+main{padding-bottom:72px}
+
+/* ── search ───────────────────────────────────────────────────────────── */
+#find{position:relative;display:flex;align-items:center;gap:9px;
+  margin:0 0 14px;padding:0 8px 0 14px;height:46px;
+  background:rgba(255,255,255,.045);
+  border:1px solid rgba(255,255,255,.12);border-radius:14px;
+  transition:border-color .22s ease,background .22s ease,box-shadow .22s ease}
+#find:focus-within{
+  border-color:color-mix(in srgb,var(--rose) 65%,transparent);
+  background:rgba(255,255,255,.07);
+  box-shadow:0 0 0 4px color-mix(in srgb,var(--rose) 14%,transparent)}
+#find>svg{width:16px;height:16px;flex:none;color:var(--soft);
+  transition:color .22s ease}
+#find:focus-within>svg{color:var(--rose)}
+/* 16px, not smaller: iOS Safari force-zooms the page when a focused input is
+   under 16px, and the viewport sets no maximum-scale to bound it, so it stays
+   zoomed until the user pinches back out. */
+#q{flex:1;min-width:0;border:0;outline:0;background:none;color:var(--text);
+  font-family:inherit;font-size:16px;font-weight:500;padding:0}
+#q::placeholder{color:var(--soft);font-weight:300}
+/* Safari and Chrome draw their own clear button in a search field, in their
+   own place and their own grey. This page has one of its own. */
+#q::-webkit-search-cancel-button{-webkit-appearance:none;appearance:none}
+#count{flex:none;color:var(--soft);font-size:11.5px;font-weight:500;
+  font-variant-numeric:tabular-nums}
+#count:empty{display:none}
+/* Only there when there is something to clear — an × over an empty field is a
+   control that does nothing. */
+#clear{flex:none;width:30px;height:30px;display:grid;place-items:center;
+  border:0;border-radius:9px;background:none;cursor:pointer;
+  color:var(--soft);font-family:inherit;font-size:17px;line-height:1;
+  transition:color .18s ease,background .18s ease}
+#clear:hover,#clear:focus-visible{color:var(--text);
+  background:rgba(255,255,255,.08)}
+#clear[hidden]{display:none}
+
+/* ── the cards ────────────────────────────────────────────────────────────
+   One card layout at every width — two-up on the phone, filling out into more
    columns as the screen allows. The card is a grid of named areas over the
    same DOM the list used, so there is still only one markup path. The rows are
    auto/auto/auto/1fr/auto: cards stretch to the tallest in their grid row and
    the slack collects above the button, so every button in a row lines up. */
 #list{display:grid;gap:10px;grid-template-columns:repeat(2,minmax(0,1fr))}
 
-.row{background:var(--panel);border:1px solid var(--line);border-radius:14px;
-  box-shadow:var(--shadow);padding:12px 13px;
+.row{
+  position:relative;isolation:isolate;overflow:hidden;
+  --c:var(--violet);--lit:.06;      /* not running: the tile is there, unlit */
+  padding:13px 14px;border-radius:20px;
+  background:rgba(255,255,255,.045);
+  border:1px solid rgba(255,255,255,.10);
+  -webkit-backdrop-filter:blur(18px) saturate(160%);
+  backdrop-filter:blur(18px) saturate(160%);
   display:grid;grid-template-columns:auto 1fr;
   grid-template-rows:auto auto auto auto 1fr auto;
   grid-template-areas:
@@ -1549,28 +1639,32 @@ main{max-width:720px;margin:0 auto;padding:14px 12px 72px}
     "gauge gauge"
     "facts facts"
     "btn   btn";
-  transition:border-color .15s,transform .15s}
+  transition:border-color .32s ease,background .32s ease}
+/* Its own light, held behind the glass, the way each launcher tile carries its
+   service's colour — except that here the colour is not the session's identity
+   but its state, so which sessions are running reads across a whole grid
+   without reading a word of any of them. */
+.row::before{content:'';position:absolute;z-index:-1;inset:-40%;
+  background:radial-gradient(50% 50% at 30% 110%,var(--c) 0%,transparent 68%);
+  opacity:var(--lit);transition:opacity .32s ease}
+.row.on{--c:var(--live);--lit:.30;
+  border-color:color-mix(in srgb,var(--live) 40%,transparent)}
+.row.starting{--c:var(--rose);--lit:.32;
+  border-color:color-mix(in srgb,var(--rose) 45%,transparent)}
+/* A launch that died is a failure, which is the one thing ember is for. */
+.row.bad{--c:var(--ember);--lit:.30;
+  border-color:color-mix(in srgb,var(--ember) 40%,transparent)}
 
-/* The card names its state on three surfaces at once — the edge, the ring
-   around it and a wash over the whole panel — so which sessions are live is
-   readable across a grid without reading a word of any of them. */
-.row.on{border-color:var(--run-edge);background:var(--run-wash);
-  box-shadow:var(--shadow),0 0 0 3px var(--run-ring)}
-.row.starting{border-color:var(--accent-edge);background:var(--accent-wash);
-  box-shadow:var(--shadow),0 0 0 3px var(--ring)}
-/* A launch that died is a failure, which is the one thing red is for. */
-.row.bad{border-color:var(--fail-edge);background:var(--fail-wash)}
-
-/* Not running is a state too, so it gets a colour of its own rather than the
-   hairline grey it shares with every border on the page. */
-.dot{grid-area:dot;width:10px;height:10px;border-radius:50%;
-  background:var(--dot-off);align-self:start;margin:5px 9px 0 0}
-.dot.on{background:var(--run);box-shadow:0 0 0 3px var(--run-ring)}
+/* The launcher's pip, doing the launcher's job. */
+.dot{grid-area:dot;width:7px;height:7px;border-radius:50%;
+  background:color-mix(in srgb,var(--soft) 38%,transparent);
+  align-self:start;margin:7px 9px 0 0}
+.dot.on{background:var(--live);box-shadow:0 0 8px var(--live)}
 /* Busy is the same green as idle, pulsing. It is one thing in two states, so
    it gets one colour and the movement says which state. */
-.dot.busy{background:var(--run);box-shadow:0 0 0 3px var(--run-ring);
+.dot.busy{background:var(--live);box-shadow:0 0 8px var(--live);
   animation:pulse 1.6s ease-in-out infinite}
-.dot.starting{background:var(--accent);box-shadow:0 0 0 3px var(--ring);
+.dot.starting{background:var(--rose);box-shadow:0 0 8px var(--rose);
   animation:pulse 1.6s ease-in-out infinite}
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
 @media (prefers-reduced-motion:reduce){.dot{animation:none!important}}
@@ -1578,161 +1672,175 @@ main{max-width:720px;margin:0 auto;padding:14px 12px 72px}
 /* display:contents dissolves the wrapper so its children land in the card's
    grid directly. */
 .meta{display:contents}
-.title{grid-area:title;font-weight:600;letter-spacing:-.005em;
-  font-size:13.5px;line-height:1.3;
+.title{grid-area:title;font-size:14px;font-weight:800;letter-spacing:-.025em;
+  line-height:1.25;
   display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
   overflow:hidden}
-.facts{grid-area:facts;align-self:start;color:var(--dim);font-size:11px;
-  margin-top:8px;line-height:1.45;
-  font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-variant-numeric:tabular-nums;
-  overflow-wrap:anywhere}
-.facts .err{color:var(--fail)}
+.facts{grid-area:facts;align-self:start;color:var(--soft);
+  font-size:11.5px;font-weight:300;margin-top:9px;line-height:1.45;
+  font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.facts .err{color:color-mix(in srgb,var(--ember) 62%,var(--text));font-weight:500}
 
 /* The card's hero: the one number anyone opens this page to read. */
-.ctxbig{grid-area:num;margin-top:10px;
-  font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
-  font-variant-numeric:tabular-nums;
-  font-size:26px;font-weight:600;letter-spacing:-.035em;line-height:1}
-/* Red only past the wall, so it stays rare enough to mean something. Amber
+.ctxbig{grid-area:num;margin-top:11px;
+  font-size:28px;font-weight:800;letter-spacing:-.04em;line-height:1;
+  font-variant-numeric:tabular-nums}
+/* Ember only past the wall, so it stays rare enough to mean something. Amber
    lives on the gauge alone — one signal per fact. */
-.ctxbig.over{color:var(--fail)}
-.ctxbig.none{color:var(--dim);font-size:18px}
-.ctxbig.compacted{color:var(--run);font-size:15px;letter-spacing:-.01em}
-.ctxbig .unit{font-size:10px;font-weight:500;color:var(--dim);
-  letter-spacing:0;margin-left:4px}
+.ctxbig.over{color:var(--ember)}
+.ctxbig.none{color:var(--soft);font-size:18px;font-weight:500;letter-spacing:-.01em}
+.ctxbig.compacted{color:var(--live);font-size:15px;letter-spacing:-.015em}
+.ctxbig .unit{font-size:10px;font-weight:500;color:var(--soft);
+  letter-spacing:.06em;text-transform:uppercase;margin-left:5px}
 
-.gauge{grid-area:gauge;margin-top:8px;height:4px;border-radius:999px;
-  background:var(--track);overflow:hidden}
+.gauge{grid-area:gauge;margin-top:9px;height:4px;border-radius:999px;
+  background:rgba(255,255,255,.10);overflow:hidden}
+.gauge.none{visibility:hidden}
 .gauge i{display:block;height:100%;border-radius:999px;
-  background:var(--run);transition:width .45s ease}
-.gauge i.fill{background:var(--fill)}
-.gauge i.over{background:var(--fail)}
+  background:var(--live);box-shadow:0 0 10px color-mix(in srgb,var(--live) 55%,transparent);
+  transition:width .45s ease}
+.gauge i.fill{background:var(--amber);
+  box-shadow:0 0 10px color-mix(in srgb,var(--amber) 55%,transparent)}
+.gauge i.over{background:var(--ember);
+  box-shadow:0 0 10px color-mix(in srgb,var(--ember) 55%,transparent)}
 @media (prefers-reduced-motion:reduce){.gauge i{transition:none}}
 
-button{font:inherit;font-size:13px;font-weight:600;border-radius:10px;
-  border:1px solid var(--line);background:var(--panel-2);color:var(--ink);
-  padding:9px 15px;cursor:pointer;flex:none;min-width:88px;
-  transition:filter .15s,border-color .15s,opacity .15s}
-button:active:not(:disabled){transform:translateY(1px)}
-button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-button:disabled{opacity:.5;cursor:default}
-.row>button{grid-area:btn;margin-top:11px;width:100%;min-width:0;
-  padding:8px 10px;font-size:12.5px}
-button.go{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
-button.go:hover:not(:disabled){filter:brightness(1.08)}
-/* Stop reads red at rest — it is the button that takes a running thing away,
-   and it should look like it before the pointer arrives. It is outlined rather
-   than filled because stopping keeps the session's history and can be undone
-   by resuming; the filled red is saved for the press in the dialog that
-   actually does it. Hovering fills it, which is the same red arriving one step
-   early. */
-button.stop{color:var(--fail);border-color:var(--fail-edge);background:var(--fail-soft)}
-button.stop:hover:not(:disabled){background:var(--fail);border-color:var(--fail);
-  color:var(--fail-ink)}
+/* The launcher's label, on the one card that needs a word of explanation. */
+.tag{grid-area:tag;justify-self:start;margin-top:6px;
+  padding:1px 7px;border-radius:999px;
+  background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.10);
+  color:var(--soft);
+  font-size:9.5px;font-weight:500;letter-spacing:.16em;text-transform:uppercase}
+
+/* ── the card's action ───────────────────────────────────────────────────
+   The card is dark and its action is the light — which is the launcher's own
+   logic, one step in. */
+.row>button{grid-area:btn;margin-top:12px;width:100%;height:36px;
+  border-radius:12px;cursor:pointer;touch-action:manipulation;
+  font-family:inherit;font-size:12.5px;font-weight:800;letter-spacing:-.01em;
+  border:1px solid transparent;
+  transition:background .22s ease,border-color .22s ease,color .22s ease,
+             box-shadow .22s ease,transform .22s cubic-bezier(.2,.8,.3,1)}
+button.go{color:var(--night);
+  background:color-mix(in srgb,var(--rose) 88%,var(--deep));
+  border-color:color-mix(in srgb,var(--rose) 70%,transparent)}
+button.go:hover:not(:disabled),button.go:focus-visible:not(:disabled){
+  background:var(--rose);
+  box-shadow:0 0 26px color-mix(in srgb,var(--rose) 40%,transparent);
+  transform:translateY(-1px)}
+/* Stop reads ember at rest — it is the button that takes a running thing away,
+   and it should look like it before the pointer arrives. It is a lit outline
+   rather than a fill because stopping keeps the session's history and can be
+   undone by resuming; the solid ember is saved for the press in the dialog
+   that actually does it. Hovering fills it, which is the same ember arriving
+   one step early. */
+button.stop{color:color-mix(in srgb,var(--ember) 66%,var(--text));
+  background:color-mix(in srgb,var(--ember) 13%,transparent);
+  border-color:color-mix(in srgb,var(--ember) 34%,transparent)}
+button.stop:hover:not(:disabled),button.stop:focus-visible:not(:disabled){
+  background:var(--ember);border-color:var(--ember);color:var(--night);
+  box-shadow:0 0 26px color-mix(in srgb,var(--ember) 34%,transparent)}
+/* Touch: a finger has no hover, so the press carries the feedback. */
+button:active:not(:disabled){transform:scale(.985);transition-duration:90ms}
+/* Waiting is the resting state of a press that landed, not an error — so it
+   goes quiet rather than looking broken. Last, so it wins over both fills. */
+button:disabled{cursor:default;color:var(--soft);
+  background:rgba(255,255,255,.05);border-color:rgba(255,255,255,.10);
+  box-shadow:none;transform:none}
+
+/* The letters that answered what was typed. Pink, because this is the page
+   responding to a keystroke — the same job the colour has everywhere else —
+   and lit, because in this room that is what responding looks like. */
+.title mark{background:none;color:var(--rose);
+  text-shadow:0 0 14px color-mix(in srgb,var(--rose) 50%,transparent)}
+
+#empty{color:var(--soft);text-align:center;padding:44px 0;
+  font-size:13.5px;font-weight:300}
+
+/* ── dialogs ──────────────────────────────────────────────────────────────
+   Native <dialog>: it brings the modal focus trap, Esc-to-close and the
+   top-layer stacking with it, none of which is worth reimplementing here. It
+   floats over the light rather than sitting in it, so it is a solid pane of
+   the same glass rather than the near-transparent kind the cards use. */
+dialog{border:1px solid rgba(255,255,255,.14);border-radius:20px;
+  background:var(--glass);
+  -webkit-backdrop-filter:blur(22px) saturate(150%);
+  backdrop-filter:blur(22px) saturate(150%);
+  color:var(--text);padding:0;max-width:min(92vw,400px);width:100%;
+  box-shadow:0 24px 70px rgba(0,0,0,.55)}
+dialog::backdrop{background:rgba(9,6,14,.72);
+  -webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+dialog .body{padding:22px 22px 0}
+dialog h2{margin:0 0 7px;font-size:18px;font-weight:800;letter-spacing:-.03em}
+dialog p{margin:0;color:var(--soft);font-size:13.5px;font-weight:300;
+  line-height:1.5}
+dialog p strong{color:var(--text);font-weight:500}
+dialog input{width:100%;margin-top:16px;height:46px;padding:0 14px;
+  font-family:inherit;font-size:16px;font-weight:500;color:var(--text);
+  background:rgba(255,255,255,.045);
+  border:1px solid rgba(255,255,255,.12);border-radius:14px;outline:none;
+  transition:border-color .22s ease,background .22s ease,box-shadow .22s ease}
+dialog input::placeholder{color:var(--soft);font-weight:300}
+dialog input:focus{border-color:color-mix(in srgb,var(--rose) 65%,transparent);
+  background:rgba(255,255,255,.07);
+  box-shadow:0 0 0 4px color-mix(in srgb,var(--rose) 14%,transparent)}
+dialog .actions{display:flex;gap:8px;justify-content:flex-end;
+  padding:20px 22px 22px}
+dialog .actions button{height:38px;padding:0 16px;border-radius:12px;
+  cursor:pointer;touch-action:manipulation;
+  font-size:13px;font-weight:800;letter-spacing:-.01em;
+  color:var(--soft);background:rgba(255,255,255,.05);
+  border:1px solid rgba(255,255,255,.12);
+  transition:background .22s ease,border-color .22s ease,color .22s ease,
+             box-shadow .22s ease,transform .22s cubic-bezier(.2,.8,.3,1)}
+dialog .actions button:hover{color:var(--text);background:rgba(255,255,255,.09)}
+dialog .actions button.go{color:var(--night);
+  background:color-mix(in srgb,var(--rose) 88%,var(--deep));
+  border-color:color-mix(in srgb,var(--rose) 70%,transparent)}
 /* The confirming button in the stop dialog, which is a different thing from
    the Stop in a row: by the time it is on screen the warning has been read and
-   this is the press that does it. That one is red at rest. */
-button.danger{background:var(--fail);border-color:var(--fail);color:var(--fail-ink)}
-button.danger:hover:not(:disabled){filter:brightness(1.08)}
+   this is the press that does it. That one is solid. */
+dialog .actions button.danger{color:var(--night);
+  background:color-mix(in srgb,var(--ember) 90%,#3D1200);
+  border-color:color-mix(in srgb,var(--ember) 70%,transparent)}
+dialog .actions button.danger:hover{background:var(--ember);
+  box-shadow:0 0 26px color-mix(in srgb,var(--ember) 40%,transparent);
+  transform:translateY(-1px)}
 
-/* + New outlines in the accent and fills on hover. It needs to be legible as
-   an action without becoming a second primary button next to Resume, and the
-   outline is also what keeps it from looking identical to a resting Stop. */
-button.ghost{min-width:0;padding:7px 12px;font-size:13px;
-  background:var(--panel-2);border-color:var(--accent);color:var(--ink)}
-button.ghost:hover{background:var(--accent);border-color:var(--accent);
-  color:var(--accent-ink)}
-
-/* The search field. It sits in the page rather than the sticky header because
-   the header is already at its limit on a 360px phone — the title and the
-   summary are both giving way there to keep "+ New" on screen. */
-#find{position:relative;display:flex;align-items:center;gap:8px;
-  margin:0 0 12px;padding:0 12px;height:40px;
-  background:var(--panel);border:1px solid var(--line);border-radius:12px;
-  box-shadow:var(--shadow);transition:border-color .15s,box-shadow .15s}
-#find:focus-within{border-color:var(--accent);
-  box-shadow:var(--shadow),0 0 0 3px var(--ring)}
-#find>svg{width:15px;height:15px;flex:none;color:var(--dim)}
-#find:focus-within>svg{color:var(--accent)}
-#q{flex:1;min-width:0;border:0;outline:0;background:none;color:var(--ink);
-  font:inherit;font-size:14px;padding:0}
-#q::placeholder{color:var(--dim)}
-/* Safari and Chrome draw their own clear button in a search field; the count
-   sits where it would, and Esc already does the job on every platform. */
-#q::-webkit-search-cancel-button{-webkit-appearance:none;appearance:none}
-#count{flex:none;color:var(--dim);font-size:11.5px;
-  font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
-  font-variant-numeric:tabular-nums}
-#count:empty{display:none}
-/* The letters that answered what was typed. Accent, because this is the page
-   responding to a keystroke — the same job the colour has everywhere else —
-   and it is never a state a session reached on its own. Weight and colour
-   only: a background chip on top of the card washes would be a third
-   background in the same 14px of text. */
-.title mark{background:none;color:var(--accent);font-weight:750}
-
-#empty{color:var(--dim);text-align:center;padding:48px 0;font-size:14px}
-
-/* Native <dialog>: it brings the modal focus trap, Esc-to-close and the
-   top-layer stacking with it, none of which is worth reimplementing here. */
-dialog{border:1px solid var(--line);border-radius:16px;background:var(--panel);
-  color:var(--ink);padding:0;max-width:min(92vw,380px);width:100%;
-  box-shadow:0 12px 48px rgba(0,0,0,.28)}
-dialog::backdrop{background:rgba(8,9,12,.5)}
-@media (prefers-color-scheme:dark){dialog::backdrop{background:rgba(0,0,0,.62)}}
-dialog .body{padding:20px 20px 0}
-dialog h2{margin:0 0 6px;font-size:16px;font-weight:640;letter-spacing:-.01em}
-dialog p{margin:0;color:var(--dim);font-size:13.5px}
-dialog p strong{color:var(--ink);font-weight:600}
-dialog input{width:100%;margin-top:14px;font:inherit;font-size:15px;
-  padding:10px 12px;border-radius:10px;border:1px solid var(--line);
-  background:var(--bg);color:var(--ink)}
-dialog input:focus{outline:2px solid var(--accent);outline-offset:1px;
-  border-color:transparent}
-dialog .actions{display:flex;gap:8px;justify-content:flex-end;padding:18px 20px 20px}
-dialog .actions button{min-width:0}
-
-.tag{grid-area:tag;justify-self:start;display:inline-block;
-  margin-top:5px;padding:1px 6px;border-radius:999px;
-  background:var(--panel-2);color:var(--dim);border:1px solid var(--line);
-  font:600 10px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;
-  letter-spacing:.03em;text-transform:uppercase}
-
-/* ---- The card, at wider sizes -----------------------------------------
+/* ── wider screens ────────────────────────────────────────────────────────
    Only sizes and column counts change from here down; the card's structure is
    the same one the phone gets. The hero is the context number because "how
    full is this session" is the question this page exists to answer — it is
    what decides which session to stop and which to resume — so it is the
    biggest thing on the card, over a gauge scaled to the 200k window. Fifteen
    cards then read as a row of fuel gauges you can scan in one pass, instead of
-   fifteen paragraphs of identical grey monospace. */
+   fifteen paragraphs of identical grey. */
 @media (min-width:560px){
-  main{max-width:1100px}
   /* Capped rather than full-bleed: a search field as wide as the whole grid
      reads as a page-wide input for something else entirely. */
-  #find{max-width:380px;margin-bottom:14px}
-  #list{gap:12px;grid-template-columns:repeat(auto-fill,minmax(228px,1fr))}
-  .row{padding:14px 15px}
-  .row .title{font-size:14.5px}
-  .row .ctxbig{margin-top:13px;font-size:31px}
+  #find{max-width:380px;margin-bottom:16px}
+  #list{gap:12px;grid-template-columns:repeat(auto-fill,minmax(232px,1fr))}
+  .row{padding:15px 16px}
+  .row .title{font-size:15px}
+  .row .ctxbig{margin-top:14px;font-size:33px}
   .row .ctxbig.none{font-size:20px}
   .row .ctxbig.compacted{font-size:17px}
   .row .ctxbig .unit{font-size:11px}
-  .row .facts{font-size:11.5px;margin-top:10px}
+  .row .facts{font-size:12px;margin-top:11px}
 }
 
 @media (min-width:860px){
-  header{padding:16px 24px}
-  header .wrap{max-width:1720px}
-  main{max-width:1720px;padding:22px 24px 96px}
-  #find{max-width:440px;height:42px;margin-bottom:16px}
+  .wrap{max-width:1440px}
+  #find{max-width:440px}
+  #list{gap:14px;grid-template-columns:repeat(auto-fill,minmax(304px,1fr))}
 
-  #list{gap:14px;grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
-
-  .row{padding:16px 18px}
-  .row:hover{border-color:var(--line-strong)}
-  .row.on:hover{border-color:var(--run)}
-  .row.bad:hover{border-color:var(--fail)}
+  .row{padding:17px 19px}
+  /* Reaching for a card brightens its own light rather than lifting it: the
+     cards are not links, and a tile that rises under the pointer says it can
+     be pressed when only the button inside it can. */
+  .row:hover{background:rgba(255,255,255,.07);
+    border-color:color-mix(in srgb,var(--c) 55%,rgba(255,255,255,.16))}
+  .row:hover::before{opacity:calc(var(--lit) + .16)}
 
   /* Wide enough for the tag to sit beside the title again instead of taking a
      line of its own. */
@@ -1744,30 +1852,51 @@ dialog .actions button{min-width:0}
       "gauge gauge gauge"
       "facts facts facts"
       "btn   btn   btn"}
-  .row>.dot{margin:6px 9px 0 0}
-  .row .title{font-size:15.5px}
+  .row>.dot{margin:8px 10px 0 0}
+  .row .title{font-size:16px}
   .row .tag{justify-self:end;margin-top:2px}
 
-  .row .ctxbig{margin-top:16px;font-size:36px}
+  .row .ctxbig{margin-top:17px;font-size:38px}
   .row .ctxbig.none{font-size:22px}
   .row .ctxbig.compacted{font-size:19px}
-  .row .ctxbig .unit{font-size:12px;margin-left:5px}
+  .row .ctxbig .unit{font-size:12px;margin-left:6px}
 
-  .row .gauge{margin-top:11px;height:5px}
-  .row .facts{font-size:12px;margin-top:11px}
-  .row>button{margin-top:15px}
+  .row .gauge{margin-top:12px;height:5px}
+  .row .facts{font-size:12.5px;margin-top:12px}
+  .row>button{margin-top:16px;height:38px;font-size:13px}
 }
 
-/* Everything that floats over the list lives in ONE bottom-anchored stack.
-   They used to be anchored to opposite edges to keep them from colliding,
-   which put the transient toast at the top of the screen — furthest from the
-   thumb on the phone this is mostly driven from. Stacking them instead means
-   both sit where they can be read and reached, and they can no longer overlap
-   because they are laid out by the same flex column. */
-#floats{position:fixed;left:0;right:0;z-index:30;max-width:720px;margin:0 auto;
+/* Touch: with no hover state to reveal them the lights sit higher at rest,
+   otherwise a phone only ever sees the dimmest version of the design. And a
+   grid of backdrop-filtered cards over an animating backdrop is the one
+   genuinely expensive thing on this page — it re-composites every blur every
+   frame, which shows up as jank and battery. The field behind is already soft,
+   so opaque glass costs almost nothing visually. */
+@media (hover:none){
+  .row{-webkit-backdrop-filter:none;backdrop-filter:none;
+    background:rgba(28,22,40,.42);border-color:rgba(255,255,255,.13);--lit:.11}
+  .row.on{--lit:.40}
+  .row.starting{--lit:.42}
+  .row.bad{--lit:.40}
+  .row:active{background:rgba(38,30,54,.52)}
+}
+
+@media (prefers-reduced-motion:reduce){
+  .field{animation:none}
+  button:hover:not(:disabled),button:active:not(:disabled){transform:none}
+}
+
+/* ── what floats over the list ────────────────────────────────────────────
+   Everything that floats lives in ONE bottom-anchored stack. They used to be
+   anchored to opposite edges to keep them from colliding, which put the
+   transient toast at the top of the screen — furthest from the thumb on the
+   phone this is mostly driven from. Stacking them instead means both sit where
+   they can be read and reached, and they can no longer overlap because they
+   are laid out by the same flex column. */
+#floats{position:fixed;left:0;right:0;z-index:30;max-width:760px;margin:0 auto;
   bottom:calc(24px + env(safe-area-inset-bottom));
   display:flex;flex-direction:column;gap:8px;align-items:center;
-  padding:0 12px;pointer-events:none}
+  padding:0 14px;pointer-events:none}
 
 /* Launch failures are pinned, not toasted. A resume can take a minute and a
    half to be declared dead, by which point the phone that started it is in a
@@ -1775,39 +1904,48 @@ dialog .actions button{min-width:0}
    These sit at the bottom until the × is pressed, and pressing it drops the
    record on the server so a reload does not resurrect it. They are last in the
    stack, so they stay glued to the bottom edge and a toast appearing above
-   them does not shift them under a thumb that is already reaching for the ×. */
-#alerts{width:100%;
-  display:flex;flex-direction:column;gap:8px;align-items:stretch}
-/* Sized like a card, not shrink-wrapped around the text: a max-content chip
-   came out a different width for every message and looked like a mistake next
-   to the rows. One width, text on the left, × on the right. The width is the
-   list's own column (720px header/main, same 12px gutter), so the panel lines
-   up edge-to-edge with the rows it is sitting on top of instead of floating at
-   some narrower width of its own. */
+   them does not shift them under a thumb already reaching for the ×.
+
+   The lit left edge is the shape media.example.test gives a message that is
+   telling you something went wrong. */
+#alerts{width:100%;display:flex;flex-direction:column;gap:8px;align-items:stretch}
 .alert{pointer-events:auto;width:100%;
   display:flex;gap:12px;align-items:center;
-  background:var(--panel);border:1px solid var(--line);border-radius:10px;
-  /* The red edge is an inset shadow rather than a left border: a border that
-     thick against a rounded corner renders as a detached sliver, while an
-     inset follows the shape exactly. */
-  box-shadow:inset 4px 0 0 var(--fail),var(--shadow);
-  padding:11px 12px 11px 16px;font-size:13px;line-height:1.45}
+  padding:12px 12px 12px 14px;border-radius:14px;
+  font-size:13px;font-weight:500;line-height:1.45;color:var(--text);
+  background:var(--glass);
+  -webkit-backdrop-filter:blur(18px) saturate(150%);
+  backdrop-filter:blur(18px) saturate(150%);
+  border:1px solid color-mix(in srgb,var(--ember) 32%,transparent);
+  border-left:3px solid var(--ember);
+  box-shadow:0 14px 40px rgba(0,0,0,.45)}
 .alert .body{flex:1;min-width:0}
-.alert .who{font-weight:650;color:var(--ink)}
-.alert .what{color:var(--dim)}
-.alert button{flex:none;width:26px;height:26px;display:grid;place-items:center;
-  background:none;border:0;color:var(--dim);font:400 17px/1 system-ui;
-  cursor:pointer;border-radius:6px}
-.alert button:hover{color:var(--ink);background:var(--panel-2)}
+.alert .who{font-weight:800;letter-spacing:-.015em}
+.alert .what{color:var(--soft);font-weight:300}
+.alert button{flex:none;width:28px;height:28px;display:grid;place-items:center;
+  background:none;border:0;color:var(--soft);font-size:17px;line-height:1;
+  cursor:pointer;border-radius:9px;
+  transition:color .18s ease,background .18s ease}
+.alert button:hover{color:var(--ember);
+  background:color-mix(in srgb,var(--ember) 14%,transparent)}
 
 /* The transient toast. Shrink-wrapped around its text and centred, so it reads
    as a passing message rather than another card — the pinned alerts below it
-   are the ones sized like rows. */
-#msg{pointer-events:auto;
-  max-width:100%;background:var(--panel);border:1px solid var(--line);
-  color:var(--ink);border-radius:12px;padding:11px 15px;font-size:13px;
-  box-shadow:var(--shadow);display:none}
-#msg.bad{border-color:var(--fail);color:var(--fail);background:var(--fail-soft)}
+   are the ones sized like rows. It is deliberately colourless when it works:
+   it is information, not a state something reached. */
+#msg{pointer-events:auto;max-width:100%;
+  padding:11px 15px;border-radius:14px;
+  font-size:13px;font-weight:500;line-height:1.45;color:var(--text);
+  background:var(--glass);
+  -webkit-backdrop-filter:blur(18px) saturate(150%);
+  backdrop-filter:blur(18px) saturate(150%);
+  border:1px solid rgba(255,255,255,.13);
+  border-left:3px solid rgba(255,255,255,.22);
+  box-shadow:0 14px 40px rgba(0,0,0,.45);display:none}
+#msg.bad{color:color-mix(in srgb,var(--ember) 60%,var(--text));
+  border-color:color-mix(in srgb,var(--ember) 32%,transparent);
+  border-left-color:var(--ember);
+  background:rgba(44,20,26,.9)}
 
 /* The fleet's build-version chip, copied rule-for-rule from example.test so
    this service's corner looks like every other one. Deliberately NOT themed
@@ -1825,18 +1963,23 @@ dialog .actions button{min-width:0}
     border-right-color:rgba(255,255,255,.14);color:#3FB950}
   #osmosis-ver.stale{color:#F87171}
 }
+/* This page is dark whatever the OS says, so the chip has to be too — the
+   shared block above only goes dark under prefers-color-scheme. Same override
+   example.test carries for the same reason. */
+#osmosis-ver{background:#1A1426;border-top-color:rgba(255,255,255,.14);
+  border-right-color:rgba(255,255,255,.14);color:#3FB950;box-shadow:none;
+  margin-bottom:env(safe-area-inset-bottom)}
+#osmosis-ver.stale{color:#F87171}
 </style>
-<header><div class="wrap">
-  <span class="mark"><svg viewBox="0 0 64 64" aria-hidden="true"
-       style="color:var(--accent-ink)">
-    <g fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round">
-      <path d="M14 25h36"/><path d="M14 41h36"/></g>
-    <circle cx="26" cy="25" r="7" fill="currentColor"/>
-    <circle cx="41" cy="41" r="7" fill="currentColor"/>
-  </svg></span>
-  <h1>Sessions</h1><span class="sub" id="sub"></span>
+<div class="field" id="field"></div>
+<div class="wrap">
+<header>
+  <div class="head">
+    <h1 class="mark">Sessions</h1>
+    <p class="tagline" id="sub"></p>
+  </div>
   <button id="new" class="ghost" title="Start a new session">+ New</button>
-</div></header>
+</header>
 <main>
   <div id="find">
     <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor"
@@ -1847,9 +1990,12 @@ dialog .actions button{min-width:0}
            enterkeyhint="search" aria-label="Search sessions"
            placeholder="Search sessions">
     <span id="count" aria-live="polite"></span>
+    <button id="clear" type="button" hidden aria-label="Clear search"
+            title="Clear search">&times;</button>
   </div>
   <div id="list"></div><div id="empty" hidden>No sessions yet.</div>
 </main>
+</div>
 <dialog id="newdlg">
   <form method="dialog">
     <div class="body">
@@ -1950,7 +2096,11 @@ function ctxHero(n) {
 }
 function ctxGauge(n) {
   const pct = n > 0 ? Math.min(100, n / (CTX_MAX / 100)) : 0;
-  return '<div class="gauge"><i class="' + (n > 0 ? ctxTone(n) : 'ok') +
+  // No reading is not a reading of zero, so an unknown session gets no track:
+  // drawing one would claim a scale that does not apply to it. The space it
+  // would have taken stays, so its card still lines up with its neighbours.
+  return '<div class="gauge' + (n > 0 ? '' : ' none') + '"><i class="' +
+         (n > 0 ? ctxTone(n) : 'ok') +
          '" style="width:' + pct.toFixed(1) + '%"></i></div>';
 }
 
@@ -2195,6 +2345,12 @@ function render(sessions) {
   }
   const count = document.getElementById('count');
   count.textContent = words.length ? sessions.length + ' of ' + total : '';
+  // The × appears the moment there is something to clear. Keyed off the raw
+  // field rather than the parsed words, because a field holding only spaces
+  // filters nothing but is still not empty, and an × that will not go away is
+  // worse than one that arrives a keystroke early.
+  document.getElementById('clear').hidden =
+    !document.getElementById('q').value;
   const empty = document.getElementById('empty');
   empty.textContent = words.length ? 'Nothing matches that.' : 'No sessions yet.';
   empty.hidden = sessions.length > 0;
@@ -2309,6 +2465,16 @@ document.getElementById('q').onkeydown = e => {
   else e.target.blur();
   e.stopPropagation();
 };
+// The × does what Esc does, for the hands that are not on a keyboard: there is
+// no Esc key on a phone, and clearing a search by selecting the text and
+// deleting it is three deliberate gestures for one intention. The cursor stays
+// in the field afterwards, so the next thing typed goes where it is expected.
+document.getElementById('clear').onclick = () => {
+  const q = document.getElementById('q');
+  q.value = '';
+  render(lastSessions);
+  q.focus();
+};
 // "/" is the search key everywhere else; it must not be when the keystroke is
 // part of what someone is writing.
 addEventListener('keydown', e => {
@@ -2402,8 +2568,11 @@ async function refresh() {
 
 // Poll while the tab is visible. A backgrounded phone tab polling every few
 // seconds is how a control page quietly becomes a battery complaint.
+// The drifting light behind the cards stops with it, for the same reason: a
+// 48-second animation nobody is looking at is still compositing every frame.
 function schedule() {
   clearInterval(timer);
+  document.getElementById('field').classList.toggle('rest', document.hidden);
   if (!document.hidden) { refresh(); timer = setInterval(refresh, 5000); }
 }
 document.addEventListener('visibilitychange', schedule);
