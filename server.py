@@ -1380,13 +1380,35 @@ PAGE = r"""<!doctype html>
 <style>
 /* One palette per scheme. `color-scheme` matters as much as the variables: it
    is what makes the scrollbars, form controls and the flash before first paint
-   follow the system theme too, rather than staying light under a dark page. */
+   follow the system theme too, rather than staying light under a dark page.
+
+   Colour means state here, and each hue has exactly one job. It did not used
+   to: indigo was the brand, the primary button AND "busy", so a working
+   session looked like a button; green meant "live" while busy — which is also
+   live — was a different hue entirely; and red marked both the Stop button and
+   a real failure, so an actual failure had nothing left to shout with.
+
+     indigo  you pressed something and it is happening — the primary
+             button, the focus ring, and the starting row. Never a status
+             the session reached on its own.
+     green   running. Idle and busy are the same green; busy pulses.
+             Activity is carried by motion, not by a second colour.
+     amber   the context window is filling up.
+     red     something failed. Only that. Stop is an ordinary, reversible
+             action, so it is a quiet button that reddens on hover.
+     grey    not running, and secondary text.
+
+   The status values are tuned to sit beside the fleet's indigo (the green
+   leans teal so it harmonises rather than competes) and every one of them
+   clears 4.5:1 on both the panel and the page behind it. */
 :root{
   color-scheme:light dark;
   --accent:#6d5efc; --accent-ink:#fff;
   --bg:#f5f6f8; --panel:#fff; --panel-2:#f1f2f6; --line:#e4e6eb;
-  --ink:#14161a; --dim:#6b7280; --live:#16a34a; --busy:#6d5efc;
-  --warn:#b45309; --bad:#dc2626; --bad-soft:#fdf0f0;
+  --ink:#14161a; --dim:#6b7280;
+  --run:#0b7f5d; --run-edge:#9fd3bf; --run-ring:rgba(11,127,93,.13);
+  --fill:#9d6109; --fail:#c9332c; --fail-soft:#fdf1f0;
+  --track:rgba(20,22,26,.09);
   --shadow:0 1px 2px rgba(16,18,24,.05),0 4px 14px rgba(16,18,24,.05);
   --ring:rgba(109,94,252,.16);
 }
@@ -1394,8 +1416,10 @@ PAGE = r"""<!doctype html>
   :root{
     --accent:#8b7cff; --accent-ink:#12121a;
     --bg:#0e0f13; --panel:#16181e; --panel-2:#1d2028; --line:#272b34;
-    --ink:#e8eaf0; --dim:#98a0ad; --live:#3fb950; --busy:#8b7cff;
-    --warn:#d9a441; --bad:#f87171; --bad-soft:#2a1b1c;
+    --ink:#e8eaf0; --dim:#98a0ad;
+    --run:#3fcf98; --run-edge:#2b5f4c; --run-ring:rgba(63,207,152,.15);
+    --fill:#e2a13c; --fail:#ff7a70; --fail-soft:#2a1b1c;
+    --track:rgba(232,234,240,.12);
     --shadow:0 1px 2px rgba(0,0,0,.45),0 6px 20px rgba(0,0,0,.3);
     --ring:rgba(139,124,255,.22);
   }
@@ -1424,13 +1448,20 @@ main{max-width:720px;margin:0 auto;padding:14px 12px 72px}
   box-shadow:var(--shadow);padding:13px 14px;margin-bottom:10px;
   display:flex;align-items:center;gap:12px;
   transition:border-color .15s,transform .15s}
-.row.on{border-color:var(--ring);box-shadow:var(--shadow),0 0 0 3px var(--ring)}
+/* The edge names its cause: green for running, indigo for the row you just
+   pressed Resume on. */
+.row.on{border-color:var(--run-edge);box-shadow:var(--shadow),0 0 0 3px var(--run-ring)}
+.row.starting{border-color:var(--ring);box-shadow:var(--shadow),0 0 0 3px var(--ring)}
 
 .dot{width:9px;height:9px;border-radius:50%;background:var(--line);flex:none;
   border:1px solid rgba(128,128,128,.25)}
-.dot.on{background:var(--live);border-color:transparent}
-.dot.busy{background:var(--busy);border-color:transparent;animation:pulse 1.6s ease-in-out infinite}
+.dot.on{background:var(--run);border-color:transparent}
+/* Busy is the same green as idle, pulsing. It is one thing in two states, so
+   it gets one colour and the movement says which state. */
+.dot.busy{background:var(--run);border-color:transparent;animation:pulse 1.6s ease-in-out infinite}
+.dot.starting{background:var(--accent);border-color:transparent;animation:pulse 1.6s ease-in-out infinite}
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){.dot{animation:none!important}}
 
 .meta{flex:1;min-width:0}
 .title{font-weight:600;letter-spacing:-.005em;
@@ -1438,9 +1469,14 @@ main{max-width:720px;margin:0 auto;padding:14px 12px 72px}
 .facts{color:var(--dim);font-size:12px;margin-top:3px;
   font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-variant-numeric:tabular-nums;
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.facts .big{color:var(--warn)}
-.facts .compacted{color:var(--accent)}
-.facts .err{color:var(--bad)}
+.facts .fill{color:var(--fill)}
+.facts .over{color:var(--fail);font-weight:600}
+.facts .compacted{color:var(--run)}
+.facts .err{color:var(--fail)}
+
+/* Hidden on the phone, where the list stays a list. Placed into the card by
+   the desktop grid below. */
+.ctxbig,.gauge{display:none}
 
 button{font:inherit;font-size:13px;font-weight:600;border-radius:10px;
   border:1px solid var(--line);background:var(--panel-2);color:var(--ink);
@@ -1451,7 +1487,12 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 button:disabled{opacity:.5;cursor:default}
 button.go{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 button.go:hover:not(:disabled){filter:brightness(1.08)}
-button.stop{color:var(--bad);border-color:var(--line);background:var(--bad-soft)}
+/* Stopping a session keeps its history — it is reversible, and it is the most
+   common thing anyone does here, so it is not painted as a danger. The red
+   only appears on the way to pressing it. */
+button.stop{color:var(--ink);border-color:var(--line);background:var(--panel-2)}
+button.stop:hover:not(:disabled){color:var(--fail);border-color:var(--fail);
+  background:var(--fail-soft)}
 
 button.ghost{min-width:0;padding:7px 12px;font-size:13px;
   background:var(--panel-2);border-color:var(--line);color:var(--ink)}
@@ -1482,6 +1523,74 @@ dialog .actions button{min-width:0}
   background:var(--panel-2);color:var(--dim);border:1px solid var(--line);
   font:600 10px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;
   letter-spacing:.03em;text-transform:uppercase}
+
+/* ---- Desktop: the same rows, dealt out as cards ------------------------
+   Everything below is inside the media query, so the phone keeps the list it
+   already had — same DOM, same rules, untouched. On a wide screen a 720px
+   column of one-line rows wastes the whole screen, so the rows spread into a
+   grid and each one opens up into a card.
+   `.meta{display:contents}` is what makes that possible without a second
+   markup path: the title and facts stop being wrapped in a flex child and
+   become grid items of the card itself, free to be placed anywhere in it.
+
+   The card's hero is the context number. "How full is this session" is the
+   question this page exists to answer — it is what decides which session to
+   stop and which to resume — so it is the biggest thing on the card, sitting
+   over a gauge scaled to the 200k window. Fifteen cards then read as a row of
+   fuel gauges you can scan in one pass, instead of fifteen paragraphs of
+   identical grey monospace. */
+@media (min-width:860px){
+  header{padding:16px 24px}
+  header .wrap{max-width:1720px}
+  main{max-width:1720px;padding:22px 24px 96px}
+
+  #list{display:grid;gap:14px;
+    grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
+
+  /* Cards stretch to the tallest in their row and the slack collects in the
+     facts row, so every button in a row lines up. A session with no context
+     reading otherwise made its card short and left the row with a ragged
+     bottom edge. */
+  .row{margin:0;padding:16px 18px;gap:0;
+    display:grid;grid-template-columns:auto 1fr auto;
+    grid-template-rows:auto auto auto 1fr auto;
+    grid-template-areas:
+      "dot   title tag"
+      "num   num   num"
+      "gauge gauge gauge"
+      "facts facts facts"
+      "btn   btn   btn"}
+  .row:hover{border-color:var(--dim)}
+  .row.on:hover{border-color:var(--run)}
+
+  .row>.dot{grid-area:dot;margin-right:9px}
+  .row .meta{display:contents}
+  .row .title{grid-area:title;font-size:15.5px}
+  .row .tag{grid-area:tag;margin-top:0;align-self:center}
+
+  .row .ctxbig{grid-area:num;display:block;margin-top:16px;
+    font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
+    font-variant-numeric:tabular-nums;
+    font-size:36px;font-weight:600;letter-spacing:-.035em;line-height:1}
+  /* Red only past the wall, so it stays rare enough to mean something. Amber
+     lives on the gauge alone — one signal per fact. */
+  .row .ctxbig.over{color:var(--fail)}
+  .row .ctxbig.none{color:var(--dim);font-size:22px}
+  .row .ctxbig.compacted{color:var(--run);font-size:19px;letter-spacing:-.01em}
+  .row .ctxbig .unit{font-size:12px;font-weight:500;color:var(--dim);
+    letter-spacing:0;margin-left:5px}
+
+  .row .gauge{grid-area:gauge;display:block;margin-top:11px;
+    height:5px;border-radius:999px;background:var(--track);overflow:hidden}
+  .row .gauge i{display:block;height:100%;border-radius:999px;
+    background:var(--run);transition:width .45s ease}
+  .row .gauge i.fill{background:var(--fill)}
+  .row .gauge i.over{background:var(--fail)}
+  @media (prefers-reduced-motion:reduce){.row .gauge i{transition:none}}
+
+  .row .facts{grid-area:facts;margin-top:11px;align-self:start}
+  .row>button{grid-area:btn;margin-top:15px;width:100%}
+}
 
 /* Everything that floats over the list lives in ONE bottom-anchored stack.
    They used to be anchored to opposite edges to keep them from colliding,
@@ -1515,7 +1624,7 @@ dialog .actions button{min-width:0}
   /* The red edge is an inset shadow rather than a left border: a border that
      thick against a rounded corner renders as a detached sliver, while an
      inset follows the shape exactly. */
-  box-shadow:inset 4px 0 0 var(--bad),var(--shadow);
+  box-shadow:inset 4px 0 0 var(--fail),var(--shadow);
   padding:11px 12px 11px 16px;font-size:13px;line-height:1.45}
 .alert .body{flex:1;min-width:0}
 .alert .who{font-weight:650;color:var(--ink)}
@@ -1532,7 +1641,7 @@ dialog .actions button{min-width:0}
   max-width:100%;background:var(--panel);border:1px solid var(--line);
   color:var(--ink);border-radius:12px;padding:11px 15px;font-size:13px;
   box-shadow:var(--shadow);display:none}
-#msg.bad{border-color:var(--bad);color:var(--bad);background:var(--bad-soft)}
+#msg.bad{border-color:var(--fail);color:var(--fail);background:var(--fail-soft)}
 
 /* The fleet's build-version chip, copied rule-for-rule from example.test so
    this service's corner looks like every other one. Deliberately NOT themed
@@ -1643,12 +1752,43 @@ function esc(t) {
   return d.innerHTML;
 }
 
+// The window every session runs in. One number, one place, so the text label
+// and the gauge can never disagree about what counts as full.
+const CTX_MAX = 200000;
+function ctxTone(n) {
+  if (n >= CTX_MAX) return 'over';
+  if (n >= 140000) return 'fill';
+  return 'ok';
+}
+
 function ctxLabel(n) {
   if (n === -1) return '<span class="compacted">compacted</span>';
   if (!n) return '';
   const k = Math.round(n / 1000) + 'k';
-  return n >= 200000 ? '<span class="big">' + k + '</span>' : k;
+  const tone = ctxTone(n);
+  return tone === 'ok' ? k : '<span class="' + tone + '">' + k + '</span>';
 }
+
+// The card's hero, desktop only: how much of the window this session has
+// already spent. -1 is a session that has been compacted and 0 is one that has
+// not said yet, and neither is a quantity, so neither gets a gauge reading.
+function ctxHero(n) {
+  if (n === -1) return '<div class="ctxbig compacted">compacted</div>';
+  if (!n) return '<div class="ctxbig none">\u2014</div>';
+  return '<div class="ctxbig ' + ctxTone(n) + '">' + Math.round(n / 1000) + 'k' +
+         '<span class="unit">of 200k</span></div>';
+}
+function ctxGauge(n) {
+  const pct = n > 0 ? Math.min(100, n / (CTX_MAX / 100)) : 0;
+  return '<div class="gauge"><i class="' + (n > 0 ? ctxTone(n) : 'ok') +
+         '" style="width:' + pct.toFixed(1) + '%"></i></div>';
+}
+
+// Cards on a wide screen, the list on a phone. Asked at render time rather
+// than left to CSS alone because the card states the context in its hero
+// number, so the facts line must drop it instead of printing it twice.
+const wide = window.matchMedia('(min-width:860px)');
+wide.addEventListener('change', () => render(lastSessions));
 
 // Rebuilt from the server's list on every poll, but only when it has actually
 // changed: re-creating the nodes each time would fight the user for the × and
@@ -1715,19 +1855,25 @@ function render(sessions) {
   sessions = withPromoted(sessions);
   document.getElementById('empty').hidden = sessions.length > 0;
   list.innerHTML = '';
+  const cards = wide.matches;
   for (const s of sessions) {
     const row = document.createElement('div');
-    row.className = 'row' + (s.live ? ' on' : '');
+    row.className = 'row' + (s.live ? ' on' : s.starting ? ' starting' : '');
     // RSS only for live rows, and only in MB: when the container is full the
     // question is always "which of these do I stop", and that is the number
     // that answers it.
-    const facts = [ctxLabel(s.ctx), ago(s.mtime), s.live && s.status ? s.status : '',
+    const facts = [cards ? '' : ctxLabel(s.ctx), ago(s.mtime),
+                   s.live && s.status ? s.status : '',
                    s.live && s.rss_mb ? s.rss_mb + 'MB' : '']
       .filter(Boolean).join(' · ') +
       (s.error ? ' · <span class="err">' + esc(s.error) + '</span>' : '');
+    const dot = s.live ? (s.status === 'busy' ? ' busy' : ' on')
+                       : (s.starting ? ' starting' : '');
     row.innerHTML =
-      '<span class="dot' + (s.live ? (s.status === 'busy' ? ' busy' : ' on') : '') + '"></span>' +
-      '<div class="meta"><div class="title"></div><div class="facts">' + facts + '</div></div>';
+      '<span class="dot' + dot + '"></span>' +
+      '<div class="meta"><div class="title"></div>' +
+      (cards ? ctxHero(s.ctx) + ctxGauge(s.ctx) : '') +
+      '<div class="facts">' + facts + '</div></div>';
     if (s.helper) {
       const tag = document.createElement('span');
       tag.className = 'tag';
