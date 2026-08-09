@@ -132,7 +132,7 @@ def docker_exec(*args, timeout=20):
 # It runs INSIDE the workspace container (shipped in base64'd, see launch()),
 # never here, so it was never importable anyway — and keeping it inline makes
 # server.py the single deployable artifact, which is what lets the deployer
-# install this service the same way it installs remote-control-server: fetch one
+# install this service the way it installs any single-file service: fetch one
 # file, drop it on target, restart the unit. A second file would need a tarball
 # and a different deploy kind to stay in sync with the first.
 #

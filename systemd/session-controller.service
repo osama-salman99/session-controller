@@ -7,8 +7,7 @@ Requires=docker.service
 Type=simple
 # Runs as root because it shells out to `docker exec` into the Coder workspace
 # container. Binds 127.0.0.1:8221 only; Caddy terminates TLS for
-# session.example.test and proxies here. Port 8220 is the predecessor
-# (remote-control-server), which keeps running until it is retired.
+# session.example.test and proxies here.
 ExecStart=/usr/bin/python3 /opt/session-controller/server.py
 # SSO_SIGNING_KEY. Shared with every other admin surface on this VPS — this
 # service validates the osmosis_sso cookie, it never checks a password.

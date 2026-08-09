@@ -17,8 +17,7 @@ under its own title in Recents on the phone, ready to talk to.
 
 ## Why it replaced remote-control-server
 
-The predecessor (`remote-control-server`, still live at
-`coder.example.test/session`) drove the Claude TUI through tmux and scraped the
+The predecessor (`remote-control-server`) drove the Claude TUI through tmux and scraped the
 pane: wait for a prompt to render, type `/rc`, watch for a bridge link to appear,
 parse it out. Every step was a race against a terminal UI that redraws when it
 likes, and losing one meant a session came back renamed, unbridged, or not at
