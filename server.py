@@ -1460,15 +1460,26 @@ dialog .actions button{min-width:0}
   font:600 10px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;
   letter-spacing:.03em;text-transform:uppercase}
 
+/* Everything that floats over the list lives in ONE bottom-anchored stack.
+   They used to be anchored to opposite edges to keep them from colliding,
+   which put the transient toast at the top of the screen — furthest from the
+   thumb on the phone this is mostly driven from. Stacking them instead means
+   both sit where they can be read and reached, and they can no longer overlap
+   because they are laid out by the same flex column. */
+#floats{position:fixed;left:0;right:0;z-index:30;max-width:720px;margin:0 auto;
+  bottom:calc(24px + env(safe-area-inset-bottom));
+  display:flex;flex-direction:column;gap:8px;align-items:center;
+  padding:0 12px;pointer-events:none}
+
 /* Launch failures are pinned, not toasted. A resume can take a minute and a
    half to be declared dead, by which point the phone that started it is in a
    pocket — a message that fades after six seconds is a message nobody reads.
    These sit at the bottom until the × is pressed, and pressing it drops the
-   record on the server so a reload does not resurrect it. */
-#alerts{position:fixed;left:0;right:0;z-index:30;max-width:720px;margin:0 auto;
-  bottom:calc(24px + env(safe-area-inset-bottom));
-  display:flex;flex-direction:column;gap:8px;align-items:stretch;
-  padding:0 12px;pointer-events:none}
+   record on the server so a reload does not resurrect it. They are last in the
+   stack, so they stay glued to the bottom edge and a toast appearing above
+   them does not shift them under a thumb that is already reaching for the ×. */
+#alerts{width:100%;
+  display:flex;flex-direction:column;gap:8px;align-items:stretch}
 /* Sized like a card, not shrink-wrapped around the text: a max-content chip
    came out a different width for every message and looked like a mistake next
    to the rows. One width, text on the left, × on the right. The width is the
@@ -1491,12 +1502,11 @@ dialog .actions button{min-width:0}
   cursor:pointer;border-radius:6px}
 .alert button:hover{color:var(--ink);background:var(--panel-2)}
 
-/* The transient toast moved to the top when pinned alerts took over the
-   bottom: two stacks anchored to the same edge overlap the moment both are
-   showing, and the one you can dismiss should be the one that stays put. */
-#msg{position:fixed;left:50%;transform:translateX(-50%);z-index:20;
-  top:calc(58px + env(safe-area-inset-top));
-  max-width:92vw;background:var(--panel);border:1px solid var(--line);
+/* The transient toast. Shrink-wrapped around its text and centred, so it reads
+   as a passing message rather than another card — the pinned alerts below it
+   are the ones sized like rows. */
+#msg{pointer-events:auto;
+  max-width:100%;background:var(--panel);border:1px solid var(--line);
   color:var(--ink);border-radius:12px;padding:11px 15px;font-size:13px;
   box-shadow:var(--shadow);display:none}
 #msg.bad{border-color:var(--bad);color:var(--bad);background:var(--bad-soft)}
@@ -1555,7 +1565,7 @@ dialog .actions button{min-width:0}
   </form>
 </dialog>
 
-<div id="msg"></div><div id="alerts"></div>
+<div id="floats"><div id="msg"></div><div id="alerts"></div></div>
 <div id="osmosis-ver">__OSMOSIS_VERSION__</div>
 <script>
 const BAKED = '__OSMOSIS_VERSION__';
