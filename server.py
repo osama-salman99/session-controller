@@ -84,6 +84,12 @@ MIN_CONTAINER_HEADROOM_MB = 600
 # worst observed and still short enough to be a useful signal.
 LAUNCH_TIMEOUT = 90
 
+# Registering is not the same as staying up. A session that bridges and then
+# quits seconds later looks like a success to anything that only waits for it to
+# appear — which is how the failure people actually report ("it comes up, then
+# it's gone") went unexplained. Keep watching this long after it registers.
+SETTLE_TIMEOUT = 75
+
 _LOG_LOCK = threading.Lock()
 
 
@@ -883,6 +889,33 @@ def _why_it_stopped(key):
     return 'Exited on its own, with nothing printed to explain why.'
 
 
+def _watch_settle(key, log_key, still_up):
+    """Watch a session that just registered, and report it if it doesn't last.
+
+    The launch record is dropped the moment a session appears, because that is
+    when the page should stop showing it as starting. This puts the record back
+    — carrying the same explanation an outright failure would have got — if the
+    session vanishes again shortly after. Without it the one failure mode that
+    reaches a person unexplained is the one that looked like it worked.
+    """
+    deadline = time.time() + SETTLE_TIMEOUT
+    while time.time() < deadline:
+        time.sleep(3)
+        if still_up():
+            continue
+        why = _why_it_stopped(log_key) or (
+            'Came up, then exited moments later without printing a reason.')
+        with _LAUNCH_LOCK:
+            # A newer attempt already in flight owns the record; leave it alone
+            # rather than replacing a live "starting" with a stale complaint.
+            rec = _LAUNCHES.get(key)
+            if rec and rec.get('error') is None:
+                return
+            _LAUNCHES[key] = {'started': time.time(), 'error': why}
+        log(f'{key} did not stay up: {why}')
+        return
+
+
 def _watch_launch(session_id):
     """Clear the pending marker once the session registers, or record why not.
 
@@ -897,6 +930,8 @@ def _watch_launch(session_id):
             with _LAUNCH_LOCK:
                 _LAUNCHES.pop(session_id, None)
             log(f'resumed {session_id}')
+            _watch_settle(session_id, session_id,
+                          lambda: session_id in live_sessions())
             return
         # The launcher only writes its record once claude has exited, so this
         # file existing means the attempt is already over — no point sitting
@@ -962,6 +997,10 @@ def _watch_new(title):
             with _LAUNCH_LOCK:
                 _LAUNCHES.pop(key, None)
             log(f'started new session {title!r}')
+            _watch_settle(
+                key, launch_key('', title),
+                lambda: any(e.get('name') == title
+                            for e in live_sessions().values()))
             return
         why = _why_it_stopped(launch_key('', title))
         if why:
