@@ -1295,15 +1295,17 @@ dialog .actions button{min-width:0}
    These sit at the bottom until the × is pressed, and pressing it drops the
    record on the server so a reload does not resurrect it. */
 #alerts{position:fixed;left:0;right:0;z-index:30;
-  bottom:calc(14px + env(safe-area-inset-bottom));
+  bottom:calc(24px + env(safe-area-inset-bottom));
   display:flex;flex-direction:column;gap:8px;align-items:center;
   padding:0 12px;pointer-events:none}
 .alert{pointer-events:auto;width:max-content;max-width:min(100%,460px);
   display:flex;gap:7px;align-items:baseline;
-  background:var(--panel);border:1px solid var(--line);
-  border-left:3px solid var(--bad);border-radius:8px;
-  padding:7px 8px 7px 10px;box-shadow:var(--shadow);
-  font-size:12.5px;line-height:1.35}
+  background:var(--panel);border:1px solid var(--line);border-radius:8px;
+  /* The red edge is an inset shadow rather than a left border: a 3px border
+     against an 8px radius renders as a detached sliver at the corners, while
+     an inset follows the rounded shape exactly. */
+  box-shadow:inset 3px 0 0 var(--bad),var(--shadow);
+  padding:7px 9px 7px 12px;font-size:12.5px;line-height:1.35}
 .alert .who{font-weight:650;color:var(--ink);white-space:nowrap}
 .alert .what{color:var(--dim);min-width:0}
 .alert button{flex:none;align-self:center;margin-left:2px;background:none;
