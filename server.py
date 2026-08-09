@@ -552,6 +552,14 @@ def live_sessions():
             'helper': obj.get('entrypoint') == 'sdk-cli',
         }
     for pid, (argv, rss_mb) in procs.items():
+        # A forked resume is running under a NEW id; the one in its argv belongs
+        # to the conversation it copied and is not live at all. Trusting argv
+        # here put a second, phantom row in the list under the old id — carrying
+        # the copy's pid, so Stop on the ghost would have killed the real
+        # session. The copy registers under its own id a moment later, which is
+        # the only id that is true of it.
+        if '--fork-session' in argv.split():
+            continue
         m = _RESUME_ARGV_RE.search(argv)
         if not m:
             continue
