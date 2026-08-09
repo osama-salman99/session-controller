@@ -62,6 +62,9 @@ PROJECT_DIR = '/home/coder/.claude/projects/-home-coder'
 # `--remote-control` resumes DO register here — verified on a resumed
 # session, which wrote a full entry including its bridgeSessionId.
 SESSIONS_DIR = '/home/coder/.claude/sessions'
+# Where the pty launcher leaves its account of how a launch ended. Inside the
+# container, because that is the only filesystem both sides can see.
+LAUNCH_LOG_DIR = '/home/coder/.claude/session-controller'
 LOG_FILE = os.environ.get('LOG_FILE', '/opt/session-controller/server.log')
 AUTH_URL = os.environ.get('AUTH_URL', 'https://auth.example.test/login')
 SSO_SIGNING_KEY = os.environ.get('SSO_SIGNING_KEY', '')
@@ -165,18 +168,38 @@ if pid == 0:
         pass
     os._exit(127)
 
-# Drain the pty. Not for the output — nobody reads it — but because a full
-# buffer would block the child mid-render. Ends when claude does.
+# Drain the pty. Mostly because a full buffer would block the child mid-render,
+# but the last few KB are also the only account of WHY a launch failed: claude
+# reports its problems to the terminal and then exits, and with the output
+# discarded the server could only ever say "it did not come up".
+tail = b''
 while True:
     try:
-        if not os.read(fd, 65536):
-            break
+        chunk = os.read(fd, 65536)
     except OSError:
         break
+    if not chunk:
+        break
+    tail = (tail + chunk)[-8000:]
+
+status = 0
 try:
-    os.waitpid(pid, 0)
+    _, status = os.waitpid(pid, 0)
 except OSError:
     pass
+
+# Written unconditionally, including on success: a session that comes up and
+# then quits an hour later is a different fact from one that never started,
+# and the server can tell them apart by whether it registered in between.
+path = os.environ.get('LAUNCH_LOG')
+if path:
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'wb') as f:
+            f.write(('exit %d\n' % status).encode())
+            f.write(tail)
+    except OSError:
+        pass
 '''
 
 
@@ -204,6 +227,18 @@ def claude_binary():
     return path
 
 
+def launch_key(session_id, title):
+    """Filename the launcher writes its record to.
+
+    A resume has an id; a new session does not yet have one — it invents its
+    own — so it is tracked by title, the same way _watch_new does. Slugged
+    rather than quoted because this becomes a path.
+    """
+    if session_id:
+        return session_id
+    return 'new-' + re.sub(r'[^A-Za-z0-9_-]', '_', title)[:60]
+
+
 def launch(session_id, title):
     """Start `claude --resume <session_id> --remote-control <title>`, detached.
 
@@ -213,10 +248,15 @@ def launch(session_id, title):
     of it has to survive a trip through two layers of shell quoting.
     """
     payload = base64.b64encode(LAUNCHER_SRC.encode()).decode()
+    # The record has to be removed first, or the watcher reads the PREVIOUS
+    # attempt's exit and reports a failure that already happened.
+    log_path = f'{LAUNCH_LOG_DIR}/{launch_key(session_id, title)}.log'
+    docker_exec('rm', '-f', log_path, timeout=15)
     args = [
         'docker', 'exec', '-d', '-u', 'coder',
         '-e', 'HOME=/home/coder',
         '-e', 'DISABLE_AUTOUPDATER=1',
+        '-e', f'LAUNCH_LOG={log_path}',
         '-e', f'CLAUDE_BIN={claude_binary()}',
         CONTAINER,
         'python3', '-c', f'import base64;exec(base64.b64decode("{payload}"))',
@@ -734,7 +774,8 @@ def list_sessions(limit=30):
 
 # ------------------------------------------------------------------ resume --
 
-_LAUNCHES = {}           # session_id -> {'started': ts, 'error': str|None}
+_LAUNCHES = {}           # launch key -> {'started': ts, 'error': str|None}
+_LAUNCH_TITLES = {}      # launch key -> the name to show in an alert
 _LAUNCH_LOCK = threading.Lock()
 
 
@@ -743,6 +784,30 @@ def starting(session_id):
     with _LAUNCH_LOCK:
         rec = _LAUNCHES.get(session_id)
         return bool(rec and rec['error'] is None)
+
+
+def alerts():
+    """Every launch that ended badly and has not been dismissed.
+
+    Surfaced separately from the rows because a failed NEW session has no row
+    to hang off — it never registered, so there is nothing in the transcript
+    list or the registry to attach the message to. Keying alerts by the launch
+    key covers both kinds with one shape.
+    """
+    with _LAUNCH_LOCK:
+        return [{'key': key,
+                 'title': key[4:] if key.startswith('new:') else
+                          (_LAUNCH_TITLES.get(key) or key[:8]),
+                 'message': rec['error']}
+                for key, rec in _LAUNCHES.items() if rec.get('error')]
+
+
+def dismiss(key):
+    """Drop a launch record, which is what makes the × on an alert stick."""
+    with _LAUNCH_LOCK:
+        existed = _LAUNCHES.pop(key, None) is not None
+        _LAUNCH_TITLES.pop(key, None)
+    return existed, 'Dismissed.' if existed else 'Already gone.'
 
 
 def launch_error(session_id):
@@ -755,6 +820,67 @@ def launch_error(session_id):
     with _LAUNCH_LOCK:
         rec = _LAUNCHES.get(session_id)
         return rec['error'] if rec else None
+
+
+_ANSI_RE = re.compile(r'\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07|\x1b[()][A-Z0-9]|\x1b[78=><]')
+
+
+def _launch_log(key):
+    """(exit_status, cleaned tail) from the launcher's record, or None."""
+    r = docker_exec('cat', f'{LAUNCH_LOG_DIR}/{key}.log', timeout=15)
+    if r.returncode != 0 or not r.stdout:
+        return None
+    head, _, rest = r.stdout.partition('\n')
+    if not head.startswith('exit '):
+        return None
+    try:
+        status = int(head[5:])
+    except ValueError:
+        return None
+    text = _ANSI_RE.sub('', rest).replace('\r', '\n')
+    return status, text
+
+
+def _why_it_stopped(key):
+    """A sentence naming the reason, from what claude printed on its way out.
+
+    Everything here is a guess dressed as a guess: the CLI has no machine
+    readable exit reason, so this matches the handful of messages that have
+    actually been seen and otherwise quotes the last line verbatim rather than
+    inventing an explanation. A wrong confident diagnosis costs more than "it
+    exited on its own", which at least sends someone to the right place.
+    """
+    got = _launch_log(key)
+    if not got:
+        return None
+    status, text = got
+    low = text.lower()
+
+    if status and status != 0:
+        signal = status & 0x7f
+        if signal == 9:
+            return ('Killed by the kernel — the workspace container ran out of '
+                    'memory. Stop a session and try again.')
+        if signal:
+            return f'Killed by signal {signal}.'
+
+    if 'no deferred tool marker' in low:
+        return ('claude refused to resume without a terminal. This is a bug in '
+                'the launcher, not in the session — report it.')
+    if 'no conversation found' in low:
+        return 'claude could not find this conversation to resume.'
+    if 'usage limit' in low or 'rate limit' in low:
+        return 'Hit a usage limit; the session quit rather than wait.'
+
+    lines = [l.strip() for l in text.split('\n') if l.strip()]
+    if any('resume this session with' in l.lower() for l in lines):
+        return ('Started and bridged, then quit on its own a moment later. '
+                'Nothing failed — claude exited normally, so something in the '
+                'session ended it. Resuming again usually sticks.')
+    last = next((l for l in reversed(lines) if len(l) > 12), '')
+    if last:
+        return f'Exited on its own. Last thing it printed: “{last[:160]}”'
+    return 'Exited on its own, with nothing printed to explain why.'
 
 
 def _watch_launch(session_id):
@@ -771,6 +897,17 @@ def _watch_launch(session_id):
             with _LAUNCH_LOCK:
                 _LAUNCHES.pop(session_id, None)
             log(f'resumed {session_id}')
+            return
+        # The launcher only writes its record once claude has exited, so this
+        # file existing means the attempt is already over — no point sitting
+        # out the rest of the timeout before saying so.
+        why = _why_it_stopped(session_id)
+        if why:
+            with _LAUNCH_LOCK:
+                rec = _LAUNCHES.get(session_id)
+                if rec:
+                    rec['error'] = why
+            log(f'resume of {session_id} ended: {why}')
             return
     with _LAUNCH_LOCK:
         rec = _LAUNCHES.get(session_id)
@@ -794,6 +931,7 @@ def resume(session_id, title):
 
     with _LAUNCH_LOCK:
         _LAUNCHES[session_id] = {'started': time.time(), 'error': None}
+        _LAUNCH_TITLES[session_id] = title or session_id[:8]
     log(f'resuming {session_id} ({title!r})')
     err = launch(session_id, title or session_id[:8])
     if err:
@@ -824,6 +962,14 @@ def _watch_new(title):
             with _LAUNCH_LOCK:
                 _LAUNCHES.pop(key, None)
             log(f'started new session {title!r}')
+            return
+        why = _why_it_stopped(launch_key('', title))
+        if why:
+            with _LAUNCH_LOCK:
+                rec = _LAUNCHES.get(key)
+                if rec:
+                    rec['error'] = why
+            log(f'new session {title!r} ended: {why}')
             return
     with _LAUNCH_LOCK:
         rec = _LAUNCHES.get(key)
@@ -1035,8 +1181,29 @@ dialog .actions button{min-width:0}
   font:600 10px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;
   letter-spacing:.03em;text-transform:uppercase}
 
+/* Launch failures are pinned, not toasted. A resume can take a minute and a
+   half to be declared dead, by which point the phone that started it is in a
+   pocket — a message that fades after six seconds is a message nobody reads.
+   These sit at the bottom until the × is pressed, and pressing it drops the
+   record on the server so a reload does not resurrect it. */
+#alerts{position:fixed;left:0;right:0;z-index:30;
+  bottom:calc(14px + env(safe-area-inset-bottom));
+  display:flex;flex-direction:column;gap:8px;align-items:center;
+  padding:0 12px;pointer-events:none}
+.alert{pointer-events:auto;width:100%;max-width:540px;display:flex;gap:10px;
+  background:var(--bad-soft);border:1px solid var(--bad);border-radius:12px;
+  padding:11px 12px;box-shadow:var(--shadow);align-items:flex-start}
+.alert .who{font-weight:650;color:var(--bad);display:block;margin-bottom:2px}
+.alert .what{color:var(--ink);font-size:13px;line-height:1.45}
+.alert button{flex:none;background:none;border:0;color:var(--bad);
+  font:600 17px/1 system-ui;cursor:pointer;padding:2px 4px;border-radius:6px}
+.alert button:hover{background:rgba(220,38,38,.12)}
+
+/* The transient toast moved to the top when pinned alerts took over the
+   bottom: two stacks anchored to the same edge overlap the moment both are
+   showing, and the one you can dismiss should be the one that stays put. */
 #msg{position:fixed;left:50%;transform:translateX(-50%);z-index:20;
-  bottom:calc(18px + env(safe-area-inset-bottom));
+  top:calc(58px + env(safe-area-inset-top));
   max-width:92vw;background:var(--panel);border:1px solid var(--line);
   color:var(--ink);border-radius:12px;padding:11px 15px;font-size:13px;
   box-shadow:var(--shadow);display:none}
@@ -1096,7 +1263,8 @@ dialog .actions button{min-width:0}
   </form>
 </dialog>
 
-<div id="msg"></div><div id="osmosis-ver">__OSMOSIS_VERSION__</div>
+<div id="msg"></div><div id="alerts"></div>
+<div id="osmosis-ver">__OSMOSIS_VERSION__</div>
 <script>
 const BAKED = '__OSMOSIS_VERSION__';
 const verEl = document.getElementById('osmosis-ver');
@@ -1152,6 +1320,44 @@ function ctxLabel(n) {
   if (!n) return '';
   const k = Math.round(n / 1000) + 'k';
   return n >= 200000 ? '<span class="big">' + k + '</span>' : k;
+}
+
+// Rebuilt from the server's list on every poll, but only when it has actually
+// changed: re-creating the nodes each time would fight the user for the × and
+// restart the entry animation every five seconds.
+let alertSig = '';
+function renderAlerts(items) {
+  const sig = items.map(a => a.key + '\u0000' + a.message).join('\u0001');
+  if (sig === alertSig) return;
+  alertSig = sig;
+  const box = document.getElementById('alerts');
+  box.innerHTML = '';
+  for (const a of items) {
+    const el = document.createElement('div');
+    el.className = 'alert';
+    const body = document.createElement('div');
+    body.innerHTML = '<span class="who"></span><span class="what"></span>';
+    body.querySelector('.who').textContent = a.title;
+    body.querySelector('.what').textContent = a.message;
+    const x = document.createElement('button');
+    x.textContent = '\u00d7';
+    x.title = 'Dismiss';
+    x.setAttribute('aria-label', 'Dismiss');
+    x.onclick = async () => {
+      el.remove();
+      alertSig = '';   // let the next poll rebuild from whatever is left
+      try {
+        await fetch('/api/dismiss', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({key: a.key}),
+        });
+      } catch (e) { /* it is gone from the page either way */ }
+    };
+    el.appendChild(body);
+    el.appendChild(x);
+    box.appendChild(el);
+  }
 }
 
 function render(sessions) {
@@ -1291,6 +1497,7 @@ async function refresh() {
       (j.sessions || []).filter(s => s.live).length + ' live' +
       (room != null ? ' · ' + room + 'MB room' : '');
     markStale(j.version);
+    renderAlerts(j.alerts || []);
   } catch (e) { /* a poll that fails is not worth interrupting anyone over */ }
 }
 
@@ -1409,6 +1616,7 @@ class Handler(BaseHTTPRequestHandler):
                 'sessions': sessions,
                 'available_mb': available_mem_mb(),
                 'headroom_mb': container_headroom_mb(droppable=True),
+                'alerts': alerts(),
             })
         return self._send(404, 'not found', 'text/plain')
 
@@ -1418,7 +1626,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         body = self._body()
         session_id = (body.get('session_id') or '').strip()
-        if path == '/api/new':
+        if path == '/api/dismiss':
+            ok, message = dismiss((body.get('key') or '').strip())
+        elif path == '/api/new':
             ok, message = new_session(body.get('title') or '')
         elif path == '/api/resume':
             ok, message = resume(session_id, (body.get('title') or '').strip())
