@@ -582,8 +582,14 @@ def stop(session_id):
     entry = live_sessions().get(session_id)
     if not entry:
         return False, 'That session is not running.'
+    # Marked before the kill, not after it: the settle watcher polls every few
+    # seconds, and between the TERM landing and this line it would be able to
+    # see the session gone without knowing why it went.
+    name = entry.get('name') or ''
+    mark_stopped(session_id, name)
     r = docker_exec('kill', '-TERM', str(entry['pid']), timeout=15)
     if r.returncode != 0:
+        forget_stopped(session_id, name)
         return False, (r.stderr or 'kill failed').strip()[:200]
     log(f'stopped {session_id} (pid {entry["pid"]})')
     return True, 'Stopping…'
@@ -865,6 +871,52 @@ _LAUNCHES = {}           # launch key -> {'started': ts, 'error': str|None}
 _LAUNCH_TITLES = {}      # launch key -> the name to show in an alert
 _LAUNCH_LOCK = threading.Lock()
 
+# What someone has just pressed Stop on, keyed by id and by name, holding the
+# time of the press. _watch_settle cannot otherwise tell a deliberate stop from
+# a session that came up and then died, and it read every stop as the second:
+# stopping a session within the settle window was recorded as a failure — and
+# where the session's own debug log held a 409 from ordinary bridge churn, that
+# "failure" matched the one case with an automatic remedy, so the session was
+# forked and came straight back. Stopping a session you had just resumed made it
+# reappear every time.
+_STOPPED = {}
+
+
+def mark_stopped(session_id, name):
+    """Remember that this session is going away because someone asked it to.
+
+    Recorded under the name as well as the id: a forked copy is watched by name,
+    since its id is not the one the fork was started from.
+    """
+    now = time.time()
+    with _LAUNCH_LOCK:
+        for k in (session_id, name):
+            if k:
+                _STOPPED[k] = now
+        for k, t in list(_STOPPED.items()):
+            if now - t > SETTLE_TIMEOUT * 2:
+                del _STOPPED[k]
+
+
+def stopped_on_purpose(*keys):
+    """Whether any of these names something Stop was pressed on recently.
+
+    Bounded by the same window the watcher runs for: past it there is no watcher
+    left to mislead, and a session that dies later died of something else.
+    """
+    now = time.time()
+    with _LAUNCH_LOCK:
+        return any(k and now - _STOPPED.get(k, 0) <= SETTLE_TIMEOUT
+                   for k in keys)
+
+
+def forget_stopped(*keys):
+    """Drop the marks, so the next failure of the same session is still reported."""
+    with _LAUNCH_LOCK:
+        for k in keys:
+            _STOPPED.pop(k, None)
+
+
 # Alerts outlive this process on purpose. They are dismissed by hand, which
 # means they are meant to survive until someone has read them — and this server
 # redeploys on every push, so keeping them in memory alone quietly threw away
@@ -1120,7 +1172,10 @@ def _watch_fork(key, title, session_id):
             with _LAUNCH_LOCK:
                 _LAUNCHES.pop(key, None)
             log(f'reopened {title!r} as a copy of {session_id}')
-            _watch_settle(key, session_id, up)
+            # The title matters here: the copy runs under an id this watcher
+            # never learns, so its name is the only thing a Stop on it can be
+            # recognised by.
+            _watch_settle(key, session_id, up, title)
             return
         why = _why_it_stopped(session_id)
         if why:
@@ -1149,6 +1204,15 @@ def _watch_settle(key, log_key, still_up, title='', session_id=None):
         time.sleep(3)
         if still_up():
             continue
+        # It is down because someone stopped it. That is the session doing what
+        # was asked of it, not a launch that failed, and treating it as one both
+        # raised an alert nobody needed and — for the one failure this server
+        # fixes by itself — brought the session back.
+        if stopped_on_purpose(session_id, key, title):
+            with _LAUNCH_LOCK:
+                _LAUNCHES.pop(key, None)
+            log(f'{key} was stopped on purpose — not reporting it as a failure')
+            return
         why = _why_it_stopped(log_key) or 'came up, then exited on its own'
         with _LAUNCH_LOCK:
             # A newer attempt already in flight owns the record; leave it alone
@@ -1224,6 +1288,9 @@ def resume(session_id, title):
         _record_refusal(session_id, title or session_id[:8], blocked)
         return False, blocked
 
+    # Asking for it back cancels the last Stop: from here a session that goes
+    # down went down on its own, and should be reported that way.
+    forget_stopped(session_id, title or '')
     with _LAUNCH_LOCK:
         _LAUNCHES[session_id] = {'started': time.time(), 'error': None}
         _LAUNCH_TITLES[session_id] = title or session_id[:8]
@@ -1304,6 +1371,9 @@ def new_session(title):
         _record_refusal(key, title, blocked)
         return False, blocked
 
+    # Same as a resume: a name that was stopped a moment ago is being asked for
+    # again, so a failure from here on is this launch's failure and must be said.
+    forget_stopped(title)
     with _LAUNCH_LOCK:
         _LAUNCHES[key] = {'started': time.time(), 'error': None}
     log(f'starting new session {title!r}')
@@ -1887,6 +1957,13 @@ function renderAlerts(items) {
 // Cleared as soon as the server's own answer says the same thing.
 let promoted = null;
 
+// The row the user last pressed Stop on. A stop is a SIGTERM and claude takes a
+// moment over it — it flushes its transcript on the way out — so the poll that
+// follows the press still sees the session live. Without this the button would
+// spring back to "Stop" as though the press had not landed. Dropped as soon as
+// the server agrees the session is gone.
+let stopping = null;
+
 // Move the promoted row to the front and show it as starting. Applied to
 // whatever the page is about to draw, including a poll that overtook the POST.
 function withPromoted(sessions) {
@@ -1903,6 +1980,12 @@ function withPromoted(sessions) {
 
 function render(sessions) {
   sessions = withPromoted(sessions);
+  // Once the row is dead — or gone from the list entirely — the stop it was
+  // waiting on has happened, and the button goes back to being a Resume.
+  if (stopping) {
+    const s = sessions.find(x => x.session_id === stopping);
+    if (!s || !s.live) stopping = null;
+  }
   document.getElementById('empty').hidden = sessions.length > 0;
   list.innerHTML = '';
   for (const s of sessions) {
@@ -1940,6 +2023,10 @@ function render(sessions) {
     const btn = document.createElement('button');
     if (s.starting) {
       btn.textContent = 'Starting…';
+      btn.disabled = true;
+    } else if (s.live && s.session_id === stopping) {
+      btn.textContent = 'Stopping…';
+      btn.className = 'stop';
       btn.disabled = true;
     } else if (s.live) {
       btn.textContent = 'Stop';
@@ -2026,6 +2113,14 @@ async function act(what, s) {
     clearTimeout(window._promoteT);
     window._promoteT = setTimeout(() => { promoted = null; refresh(); }, 120000);
     render(lastSessions);
+  } else {
+    // Same idea on the other side: the button says what the press did, from
+    // the press rather than from the poll that comes after it. The matching
+    // safety net, for the request that never comes back at all.
+    stopping = s.session_id;
+    clearTimeout(window._stopT);
+    window._stopT = setTimeout(() => { stopping = null; refresh(); }, 120000);
+    render(lastSessions);
   }
   busy = true;
   try {
@@ -2035,7 +2130,7 @@ async function act(what, s) {
       body: JSON.stringify({session_id: s.session_id, title: s.title}),
     });
     const j = await r.json();
-    if (!j.ok && what === 'resume') promoted = null;
+    if (!j.ok) { if (what === 'resume') promoted = null; else stopping = null; }
     // Neither of these needs announcing: the card the press landed on says it
     // itself, reading "Starting…" at the top of the list or going grey with a
     // Resume button. A toast on top of that is a second thing to read for news
@@ -2043,7 +2138,7 @@ async function act(what, s) {
     // screen would say so.
     if (!j.ok) toast(j.message || 'Failed.', true);
   } catch (e) {
-    if (what === 'resume') promoted = null;
+    if (what === 'resume') promoted = null; else stopping = null;
     toast('Request failed: ' + e, true);
   } finally {
     busy = false;
