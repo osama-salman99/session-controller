@@ -1643,6 +1643,34 @@ button.ghost{min-width:0;padding:7px 12px;font-size:13px;
 button.ghost:hover{background:var(--accent);border-color:var(--accent);
   color:var(--accent-ink)}
 
+/* The search field. It sits in the page rather than the sticky header because
+   the header is already at its limit on a 360px phone — the title and the
+   summary are both giving way there to keep "+ New" on screen. */
+#find{position:relative;display:flex;align-items:center;gap:8px;
+  margin:0 0 12px;padding:0 12px;height:40px;
+  background:var(--panel);border:1px solid var(--line);border-radius:12px;
+  box-shadow:var(--shadow);transition:border-color .15s,box-shadow .15s}
+#find:focus-within{border-color:var(--accent);
+  box-shadow:var(--shadow),0 0 0 3px var(--ring)}
+#find>svg{width:15px;height:15px;flex:none;color:var(--dim)}
+#find:focus-within>svg{color:var(--accent)}
+#q{flex:1;min-width:0;border:0;outline:0;background:none;color:var(--ink);
+  font:inherit;font-size:14px;padding:0}
+#q::placeholder{color:var(--dim)}
+/* Safari and Chrome draw their own clear button in a search field; the count
+   sits where it would, and Esc already does the job on every platform. */
+#q::-webkit-search-cancel-button{-webkit-appearance:none;appearance:none}
+#count{flex:none;color:var(--dim);font-size:11.5px;
+  font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
+  font-variant-numeric:tabular-nums}
+#count:empty{display:none}
+/* The letters that answered what was typed. Accent, because this is the page
+   responding to a keystroke — the same job the colour has everywhere else —
+   and it is never a state a session reached on its own. Weight and colour
+   only: a background chip on top of the card washes would be a third
+   background in the same 14px of text. */
+.title mark{background:none;color:var(--accent);font-weight:750}
+
 #empty{color:var(--dim);text-align:center;padding:48px 0;font-size:14px}
 
 /* Native <dialog>: it brings the modal focus trap, Esc-to-close and the
@@ -1680,6 +1708,9 @@ dialog .actions button{min-width:0}
    fifteen paragraphs of identical grey monospace. */
 @media (min-width:560px){
   main{max-width:1100px}
+  /* Capped rather than full-bleed: a search field as wide as the whole grid
+     reads as a page-wide input for something else entirely. */
+  #find{max-width:380px;margin-bottom:14px}
   #list{gap:12px;grid-template-columns:repeat(auto-fill,minmax(228px,1fr))}
   .row{padding:14px 15px}
   .row .title{font-size:14.5px}
@@ -1694,6 +1725,7 @@ dialog .actions button{min-width:0}
   header{padding:16px 24px}
   header .wrap{max-width:1720px}
   main{max-width:1720px;padding:22px 24px 96px}
+  #find{max-width:440px;height:42px;margin-bottom:16px}
 
   #list{gap:14px;grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
 
@@ -1805,7 +1837,19 @@ dialog .actions button{min-width:0}
   <h1>Sessions</h1><span class="sub" id="sub"></span>
   <button id="new" class="ghost" title="Start a new session">+ New</button>
 </div></header>
-<main><div id="list"></div><div id="empty" hidden>No sessions yet.</div></main>
+<main>
+  <div id="find">
+    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor"
+         stroke-width="2" stroke-linecap="round">
+      <circle cx="11" cy="11" r="7"/><path d="M16.5 16.5 21 21"/>
+    </svg>
+    <input id="q" type="search" autocomplete="off" spellcheck="false"
+           enterkeyhint="search" aria-label="Search sessions"
+           placeholder="Search sessions">
+    <span id="count" aria-live="polite"></span>
+  </div>
+  <div id="list"></div><div id="empty" hidden>No sessions yet.</div>
+</main>
 <dialog id="newdlg">
   <form method="dialog">
     <div class="body">
@@ -1957,6 +2001,149 @@ function renderAlerts(items) {
 // Cleared as soon as the server's own answer says the same thing.
 let promoted = null;
 
+// ------------------------------------------------------------------ search --
+//
+// Every session the page can show is already in the page, so searching filters
+// what has been fetched and asks the server nothing. That is also what lets the
+// matching be loose: with a couple of dozen candidates in hand there is room to
+// try several readings of what was typed and keep the best one.
+//
+// A name is matched four ways, in this order of confidence:
+//
+//   at a word start   "cont" in "session controller"
+//   anywhere          "ntrol" in "session controller"
+//   letters in order  "sesctl", "hlth" — dropped letters and initials, which
+//                     is how a name half-remembered actually gets typed
+//   one or two typos  "helth", "controler" — bounded edit distance per word
+//
+// Words are matched independently and in any order, so "notes garden" finds
+// "garden notes"; every word has to match something or the session is out.
+// Session ids match too, on plain substring, for a pasted id.
+
+// Levenshtein, abandoned as soon as it is clear the answer exceeds `max`.
+// Bounded because that is the only reason it is affordable to run per word.
+function editDistance(a, b, max) {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let prev = Array.from({length: b.length + 1}, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    let best = i;
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = a[i - 1] === b[j - 1]
+        ? prev[j - 1]
+        : 1 + Math.min(prev[j - 1], prev[j], cur[j - 1]);
+      if (cur[j] < best) best = cur[j];
+    }
+    if (best > max) return max + 1;
+    prev = cur;
+  }
+  return prev[b.length];
+}
+
+// Where the letters of `word` appear in `hay`, in order, preferring matches
+// that start a word and cluster together. Null if they are not all there.
+function subsequence(word, hay) {
+  const at = [];
+  let i = 0;
+  for (const ch of word) {
+    const found = hay.indexOf(ch, i);
+    if (found < 0) return null;
+    at.push(found);
+    i = found + 1;
+  }
+  let gaps = 0;
+  for (let k = 1; k < at.length; k++) gaps += at[k] - at[k - 1] - 1;
+  return {at, gaps};
+}
+
+const isWordStart = (hay, i) => i === 0 || /[\s_/.-]/.test(hay[i - 1]);
+
+// One typed word against one name. {score, at:[indexes]} or null.
+function matchWord(word, hay) {
+  const direct = hay.indexOf(word);
+  if (direct >= 0) {
+    const at = [];
+    for (let i = 0; i < word.length; i++) at.push(direct + i);
+    return {score: (isWordStart(hay, direct) ? 1000 : 700) - direct, at};
+  }
+  const seq = subsequence(word, hay);
+  if (seq) {
+    return {score: Math.max(120, 500 - seq.gaps * 8 - seq.at[0] * 2), at: seq.at};
+  }
+  // Nothing lines up letter for letter, so this is either a typo or a miss.
+  // Compared word by word rather than against the whole name: one wrong letter
+  // in "health" is a typo, the same letter in a 40-character title is noise.
+  const budget = word.length >= 5 ? 2 : 1;
+  let best = null;
+  const re = /[^\s_/.-]+/g;
+  let m;
+  while ((m = re.exec(hay))) {
+    const d = editDistance(word, m[0], budget);
+    if (d > budget) continue;
+    const at = [];
+    for (let i = 0; i < m[0].length; i++) at.push(m.index + i);
+    const score = 300 - d * 90 - m.index;
+    if (!best || score > best.score) best = {score, at};
+  }
+  return best;
+}
+
+// The whole query against one session. Null means it does not belong on screen.
+function matchSession(words, s) {
+  const title = (s.title || '').toLowerCase();
+  const id = (s.session_id || '').toLowerCase();
+  let score = 0;
+  const at = new Set();
+  for (const w of words) {
+    const hit = matchWord(w, title);
+    if (hit) {
+      score += hit.score;
+      for (const i of hit.at) at.add(i);
+      continue;
+    }
+    // An id is pasted, not remembered, so it is matched exactly or not at all.
+    if (id.includes(w)) { score += 200; continue; }
+    return null;
+  }
+  // A name that is only the thing typed beats one that merely contains it.
+  if (words.join(' ') === title) score += 500;
+  return {score, ranges: ranges(Array.from(at).sort((a, b) => a - b))};
+}
+
+// Adjacent indexes collapsed into [start, end) spans, so the highlight is drawn
+// as a few pieces of text rather than one element per letter.
+function ranges(idx) {
+  const out = [];
+  for (const i of idx) {
+    const last = out[out.length - 1];
+    if (last && last[1] === i) last[1] = i + 1;
+    else out.push([i, i + 1]);
+  }
+  return out;
+}
+
+// The typed words, or [] when the field is empty and everything is shown.
+function query() {
+  const raw = (document.getElementById('q').value || '').trim().toLowerCase();
+  return raw ? raw.split(/\s+/) : [];
+}
+
+// Writes the name into the row, with the matched letters marked. Built out of
+// text nodes rather than a string of HTML: a session title is arbitrary user
+// text and still has no business being parsed as markup.
+function paintTitle(el, title, spans) {
+  el.textContent = '';
+  let at = 0;
+  for (const [from, to] of spans || []) {
+    if (from > at) el.appendChild(document.createTextNode(title.slice(at, from)));
+    const m = document.createElement('mark');
+    m.textContent = title.slice(from, to);
+    el.appendChild(m);
+    at = to;
+  }
+  el.appendChild(document.createTextNode(title.slice(at)));
+}
+
 // The row the user last pressed Stop on. A stop is a SIGTERM and claude takes a
 // moment over it — it flushes its transcript on the way out — so the poll that
 // follows the press still sees the session live. Without this the button would
@@ -1986,7 +2173,32 @@ function render(sessions) {
     const s = sessions.find(x => x.session_id === stopping);
     if (!s || !s.live) stopping = null;
   }
-  document.getElementById('empty').hidden = sessions.length > 0;
+
+  // Searching happens after the two bookkeeping steps above and before
+  // anything is drawn. After, because both of them ask questions about the
+  // whole list — a promoted or stopping row filtered off screen has not
+  // stopped starting or stopping, and reading a filtered list would have this
+  // page decide it had.
+  const words = query();
+  const total = sessions.length;
+  const hits = new Map();
+  if (words.length) {
+    const scored = [];
+    sessions.forEach((s, i) => {
+      const m = matchSession(words, s);
+      // Position in the unfiltered list is the tie-break, so equally good
+      // matches stay in the order the page would otherwise have shown them.
+      if (m) scored.push({s, m, i});
+    });
+    scored.sort((a, b) => b.m.score - a.m.score || a.i - b.i);
+    sessions = scored.map(x => { hits.set(x.s.session_id, x.m.ranges); return x.s; });
+  }
+  const count = document.getElementById('count');
+  count.textContent = words.length ? sessions.length + ' of ' + total : '';
+  const empty = document.getElementById('empty');
+  empty.textContent = words.length ? 'Nothing matches that.' : 'No sessions yet.';
+  empty.hidden = sessions.length > 0;
+
   list.innerHTML = '';
   for (const s of sessions) {
     const row = document.createElement('div');
@@ -2016,9 +2228,7 @@ function render(sessions) {
                   'It exits on its own; stopping it only aborts its task.';
       row.querySelector('.meta .title').after(tag);
     }
-    // textContent, not innerHTML: a session title is arbitrary user text and
-    // has no business being parsed as markup.
-    row.querySelector('.title').textContent = s.title;
+    paintTitle(row.querySelector('.title'), s.title, hits.get(s.session_id));
 
     const btn = document.createElement('button');
     if (s.starting) {
@@ -2087,6 +2297,29 @@ async function askNew() {
   }
 }
 document.getElementById('new').onclick = askNew;
+
+// Redrawn from what the page already has, so the list narrows on the keystroke
+// rather than on the next poll.
+document.getElementById('q').oninput = () => render(lastSessions);
+// Esc clears the field before it gives up focus, which is the order someone
+// pressing it wants: the first press puts the whole list back.
+document.getElementById('q').onkeydown = e => {
+  if (e.key !== 'Escape') return;
+  if (e.target.value) { e.target.value = ''; render(lastSessions); }
+  else e.target.blur();
+  e.stopPropagation();
+};
+// "/" is the search key everywhere else; it must not be when the keystroke is
+// part of what someone is writing.
+addEventListener('keydown', e => {
+  if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return;
+  const el = document.activeElement;
+  if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' ||
+             el.isContentEditable)) return;
+  if (document.querySelector('dialog[open]')) return;
+  e.preventDefault();
+  document.getElementById('q').focus();
+});
 
 async function act(what, s) {
   if (busy) return;
