@@ -1429,11 +1429,16 @@ def cookie_valid(value):
 #
 # Two tracks with their handles at different positions: an icon of identical
 # rows reads as a list or a hamburger menu, and the offset is what stops it.
+# The handles stand across the tracks rather than sitting on them as round
+# knobs — a knob the same colour as its track dissolves into it once the icon
+# is 16 pixels wide, where a bar at right angles still reads. Every edge sits
+# on a multiple of four so that at 16 pixels it lands on a whole pixel instead
+# of blurring across two.
 CONTROLS_GLYPH = (
-    '<g fill="none" stroke="{ink}" stroke-width="5" stroke-linecap="round">'
-    '<path d="M14 25h36"/><path d="M14 41h36"/></g>'
-    '<circle cx="26" cy="25" r="6.5" fill="{ink}"/>'
-    '<circle cx="41" cy="41" r="6.5" fill="{ink}"/>'
+    '<g fill="none" stroke="{ink}" stroke-width="6">'
+    '<path d="M8 24h48"/><path d="M8 40h48"/></g>'
+    '<rect x="20" y="14" width="8" height="20" fill="{ink}"/>'
+    '<rect x="36" y="30" width="8" height="20" fill="{ink}"/>'
 )
 
 # Every app's icon is its own colour on its own night: the planner is warm
