@@ -1436,9 +1436,13 @@ CONTROLS_GLYPH = (
     '<circle cx="41" cy="41" r="6.5" fill="{ink}"/>'
 )
 
+# Every app's icon is its own colour on its own night: the planner is warm
+# orange, media violet, health green — and this page is pink, so the icon is
+# too. It used to be a plain blue tile with a white glyph, a colour this
+# service never uses anywhere else.
 FAVICON = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
-           '<rect width="64" height="64" rx="15" fill="#1f5fdb"/>'
-           + CONTROLS_GLYPH.format(ink='#fff') + '</svg>')
+           '<rect width="64" height="64" rx="15" fill="#120E1A"/>'
+           + CONTROLS_GLYPH.format(ink='#FF4D9D') + '</svg>')
 
 PAGE = r"""<!doctype html>
 <meta charset="utf-8">
