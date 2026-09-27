@@ -1442,12 +1442,13 @@ CONTROLS_GLYPH = (
 )
 
 # Every app's icon is its own colour on its own night: the planner is warm
-# orange, media violet, health green — and this page is pink, so the icon is
-# too. It used to be a plain blue tile with a white glyph, a colour this
-# service never uses anywhere else.
+# orange, media violet, health green — and this page is blue, so the icon is
+# too. The blue is the page's own royal blue, not the sky blue the departure
+# board carries and not the launcher's Coder violet: one hue per service, and
+# close neighbours would read as the same app in a row of tabs.
 FAVICON = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
            '<rect width="64" height="64" rx="15" fill="#120E1A"/>'
-           + CONTROLS_GLYPH.format(ink='#FF4D9D') + '</svg>')
+           + CONTROLS_GLYPH.format(ink='#5C80FF') + '</svg>')
 
 PAGE = r"""<!doctype html>
 <meta charset="utf-8">
@@ -1469,17 +1470,17 @@ PAGE = r"""<!doctype html>
    night, same Manrope, same glass — with a card per session instead of a card
    per service.
 
-   The launcher gives every service a colour and this one's is pink, so the
-   field here is a violet-through-pink family: the launcher's Coder violet, a
-   magenta of this page's own, and that pink. What makes a field read as light
+   The launcher gives every service a colour and this one's is blue, so the
+   field here is a blue-through-magenta family: that blue, the launcher's Coder
+   violet, and a magenta of this page's own. What makes a field read as light
    rather than as a wash is the hue spread between neighbours, so the three are
-   cycled and no two adjacent pools share a hue — three pinks would collapse
-   into flat magenta.
+   cycled and no two adjacent pools share a hue — three blues would collapse
+   into one flat wash.
 
    Colour still means state, and each hue still has exactly one job — the jobs
    are unchanged, the hues are now the launcher's own:
 
-     pink    you pressed something and it is happening — the primary button,
+     blue    you pressed something and it is happening — the primary button,
              the focus ring, the starting card, the letters a search matched.
              Never a state a session reached on its own.
      green   running. Idle and busy are the same green; busy pulses.
@@ -1495,20 +1496,20 @@ PAGE = r"""<!doctype html>
    departure is marked "Touch:" below. */
 :root{
   --night:#120E1A; --text:#F1EDF7; --soft:#A79FBC;
-  --rose:#FF4D9D;    /* this service's colour on the launcher — interaction */
+  --azure:#5C80FF;   /* this service's colour on the launcher — interaction */
   --violet:#7C5CFF;  /* launcher's Coder — the cold end of the family */
   --orchid:#C24BFF;  /* this page's own third hue, so the field is a family */
   --live:#55C157;    /* launcher's Home — a running session */
   --amber:#FFA426;   /* launcher's Media — the context window filling */
   --ember:#FF5A3C;   /* launcher's Age — a failure, and what stops a session */
-  --deep:#3D0722;    /* the dark the rose is mixed into for solid fills */
+  --deep:#07153D;    /* the dark the azure is mixed into for solid fills */
   --glass:rgba(28,22,40,.88);   /* what floats over the page rather than on it */
 }
 *{box-sizing:border-box}
 /* One keyboard focus ring for the whole page, in the colour that means "this
    is what you are about to press". The browser's own ring is white, which on a
    page this dark is the only thing louder than the primary button. */
-:focus-visible{outline:2px solid var(--rose);outline-offset:2px}
+:focus-visible{outline:2px solid var(--azure);outline-offset:2px}
 html,body{margin:0}
 html{background:var(--night)}
 body{
@@ -1538,10 +1539,10 @@ body{
   position:fixed;inset:-25%;z-index:0;pointer-events:none;
   background:
     radial-gradient(28% 32% at 24% 22%, color-mix(in srgb, var(--violet) 44%, transparent) 0%, transparent 70%),
-    radial-gradient(28% 32% at 76% 20%, color-mix(in srgb, var(--rose)   44%, transparent) 0%, transparent 70%),
+    radial-gradient(28% 32% at 76% 20%, color-mix(in srgb, var(--azure)   44%, transparent) 0%, transparent 70%),
     radial-gradient(22% 26% at 16% 52%, color-mix(in srgb, var(--orchid) 40%, transparent) 0%, transparent 70%),
     radial-gradient(22% 26% at 50% 50%, color-mix(in srgb, var(--violet) 34%, transparent) 0%, transparent 70%),
-    radial-gradient(22% 26% at 84% 52%, color-mix(in srgb, var(--rose)   42%, transparent) 0%, transparent 70%),
+    radial-gradient(22% 26% at 84% 52%, color-mix(in srgb, var(--azure)   42%, transparent) 0%, transparent 70%),
     radial-gradient(28% 32% at 24% 82%, color-mix(in srgb, var(--orchid) 46%, transparent) 0%, transparent 70%),
     radial-gradient(28% 32% at 76% 84%, color-mix(in srgb, var(--violet) 42%, transparent) 0%, transparent 70%);
   filter:blur(46px) saturate(125%);
@@ -1583,7 +1584,7 @@ button{font-family:inherit}
   border:1px solid rgba(255,255,255,.10);
   transition:color .22s ease,border-color .22s ease,background .22s ease}
 .ghost:hover,.ghost:focus-visible{color:var(--text);
-  border-color:color-mix(in srgb,var(--rose) 50%,transparent);
+  border-color:color-mix(in srgb,var(--azure) 50%,transparent);
   background:rgba(255,255,255,.07)}
 
 main{padding-bottom:72px}
@@ -1595,12 +1596,12 @@ main{padding-bottom:72px}
   border:1px solid rgba(255,255,255,.12);border-radius:14px;
   transition:border-color .22s ease,background .22s ease,box-shadow .22s ease}
 #find:focus-within{
-  border-color:color-mix(in srgb,var(--rose) 65%,transparent);
+  border-color:color-mix(in srgb,var(--azure) 65%,transparent);
   background:rgba(255,255,255,.07);
-  box-shadow:0 0 0 4px color-mix(in srgb,var(--rose) 14%,transparent)}
+  box-shadow:0 0 0 4px color-mix(in srgb,var(--azure) 14%,transparent)}
 #find>svg{width:16px;height:16px;flex:none;color:var(--soft);
   transition:color .22s ease}
-#find:focus-within>svg{color:var(--rose)}
+#find:focus-within>svg{color:var(--azure)}
 /* 16px, not smaller: iOS Safari force-zooms the page when a focused input is
    under 16px, and the viewport sets no maximum-scale to bound it, so it stays
    zoomed until the user pinches back out. */
@@ -1658,8 +1659,8 @@ main{padding-bottom:72px}
   opacity:var(--lit);transition:opacity .32s ease}
 .row.on{--c:var(--live);--lit:.30;
   border-color:color-mix(in srgb,var(--live) 40%,transparent)}
-.row.starting{--c:var(--rose);--lit:.32;
-  border-color:color-mix(in srgb,var(--rose) 45%,transparent)}
+.row.starting{--c:var(--azure);--lit:.32;
+  border-color:color-mix(in srgb,var(--azure) 45%,transparent)}
 /* A launch that died is a failure, which is the one thing ember is for. */
 .row.bad{--c:var(--ember);--lit:.30;
   border-color:color-mix(in srgb,var(--ember) 40%,transparent)}
@@ -1673,7 +1674,7 @@ main{padding-bottom:72px}
    it gets one colour and the movement says which state. */
 .dot.busy{background:var(--live);box-shadow:0 0 8px var(--live);
   animation:pulse 1.6s ease-in-out infinite}
-.dot.starting{background:var(--rose);box-shadow:0 0 8px var(--rose);
+.dot.starting{background:var(--azure);box-shadow:0 0 8px var(--azure);
   animation:pulse 1.6s ease-in-out infinite}
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
 @media (prefers-reduced-motion:reduce){.dot{animation:none!important}}
@@ -1731,11 +1732,11 @@ main{padding-bottom:72px}
   transition:background .22s ease,border-color .22s ease,color .22s ease,
              box-shadow .22s ease,transform .22s cubic-bezier(.2,.8,.3,1)}
 button.go{color:var(--night);
-  background:color-mix(in srgb,var(--rose) 88%,var(--deep));
-  border-color:color-mix(in srgb,var(--rose) 70%,transparent)}
+  background:color-mix(in srgb,var(--azure) 88%,var(--deep));
+  border-color:color-mix(in srgb,var(--azure) 70%,transparent)}
 button.go:hover:not(:disabled),button.go:focus-visible:not(:disabled){
-  background:var(--rose);
-  box-shadow:0 0 26px color-mix(in srgb,var(--rose) 40%,transparent);
+  background:var(--azure);
+  box-shadow:0 0 26px color-mix(in srgb,var(--azure) 40%,transparent);
   transform:translateY(-1px)}
 /* Stop reads ember at rest — it is the button that takes a running thing away,
    and it should look like it before the pointer arrives. It is a lit outline
@@ -1757,11 +1758,11 @@ button:disabled{cursor:default;color:var(--soft);
   background:rgba(255,255,255,.05);border-color:rgba(255,255,255,.10);
   box-shadow:none;transform:none}
 
-/* The letters that answered what was typed. Pink, because this is the page
+/* The letters that answered what was typed. Blue, because this is the page
    responding to a keystroke — the same job the colour has everywhere else —
    and lit, because in this room that is what responding looks like. */
-.title mark{background:none;color:var(--rose);
-  text-shadow:0 0 14px color-mix(in srgb,var(--rose) 50%,transparent)}
+.title mark{background:none;color:var(--azure);
+  text-shadow:0 0 14px color-mix(in srgb,var(--azure) 50%,transparent)}
 
 #empty{color:var(--soft);text-align:center;padding:44px 0;
   font-size:13.5px;font-weight:300}
@@ -1790,9 +1791,9 @@ dialog input{width:100%;margin-top:16px;height:46px;padding:0 14px;
   border:1px solid rgba(255,255,255,.12);border-radius:14px;outline:none;
   transition:border-color .22s ease,background .22s ease,box-shadow .22s ease}
 dialog input::placeholder{color:var(--soft);font-weight:300}
-dialog input:focus{border-color:color-mix(in srgb,var(--rose) 65%,transparent);
+dialog input:focus{border-color:color-mix(in srgb,var(--azure) 65%,transparent);
   background:rgba(255,255,255,.07);
-  box-shadow:0 0 0 4px color-mix(in srgb,var(--rose) 14%,transparent)}
+  box-shadow:0 0 0 4px color-mix(in srgb,var(--azure) 14%,transparent)}
 dialog .actions{display:flex;gap:8px;justify-content:flex-end;
   padding:20px 22px 22px}
 dialog .actions button{height:38px;padding:0 16px;border-radius:12px;
@@ -1804,8 +1805,8 @@ dialog .actions button{height:38px;padding:0 16px;border-radius:12px;
              box-shadow .22s ease,transform .22s cubic-bezier(.2,.8,.3,1)}
 dialog .actions button:hover{color:var(--text);background:rgba(255,255,255,.09)}
 dialog .actions button.go{color:var(--night);
-  background:color-mix(in srgb,var(--rose) 88%,var(--deep));
-  border-color:color-mix(in srgb,var(--rose) 70%,transparent)}
+  background:color-mix(in srgb,var(--azure) 88%,var(--deep));
+  border-color:color-mix(in srgb,var(--azure) 70%,transparent)}
 /* The confirming button in the stop dialog, which is a different thing from
    the Stop in a row: by the time it is on screen the warning has been read and
    this is the press that does it. That one is solid. */
