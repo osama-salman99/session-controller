@@ -238,6 +238,27 @@ def claude_binary():
     return path
 
 
+def fleet_pin():
+    """The fleet's `model` and `effortLevel` from ~/.claude/settings.json.
+
+    Every launch passes these explicitly. Without them a switch of the fleet
+    model never reaches an existing session: `claude --resume` restores the
+    model and effort the session was LAST on, and settings.json only seeds
+    brand-new sessions — so Restart all brought every session back on the old
+    model. Read per launch so a switch applies to the very next one. Either
+    value missing just means that flag is left off.
+    """
+    r = docker_exec('cat', '/home/coder/.claude/settings.json', timeout=15)
+    try:
+        d = json.loads(r.stdout) if r.returncode == 0 else {}
+    except ValueError:
+        log('fleet_pin: settings.json is not valid JSON; launching without a pin')
+        d = {}
+    model, effort = d.get('model'), d.get('effortLevel')
+    return (model if isinstance(model, str) and model else None,
+            effort if isinstance(effort, str) and effort else None)
+
+
 def launch_key(session_id, title):
     """Filename the launcher writes its record to.
 
@@ -303,6 +324,11 @@ def launch(session_id, title, fork=False):
     # the session came back correctly, bridged and idle, but registered as
     # `workspace-2` — so from the outside "Health" looked like it had failed to
     # resume when in fact it was running under a name nobody recognised.
+    model, effort = fleet_pin()
+    if model:
+        args += ['--model', model]
+    if effort:
+        args += ['--effort', effort]
     if title:
         args += ['--name', title]
     # --remote-control's name argument is optional; with no title, leaving it
