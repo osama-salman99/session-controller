@@ -1621,8 +1621,8 @@ header{display:flex;align-items:flex-start;justify-content:space-between;
   min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .head{min-width:0}
 
-/* + New is a glass chip, not a second primary button: starting a session is
-   something you do occasionally, and the lit action on this page is Resume. */
+/* + New is a glass chip in shape; .add lights it in Resume's pink, since
+   starting a session and resuming one are the same kind of action. */
 button{font-family:inherit}
 .ghost{flex:none;margin-top:4px;
   display:inline-flex;align-items:center;height:34px;padding:0 13px;
@@ -1638,6 +1638,12 @@ button{font-family:inherit}
 /* Stop all wears the same ember as each card's Stop, so the two read as one
    action at two sizes. */
 .tools{flex:none;display:flex;gap:8px}
+.ghost.add{color:var(--night);font-weight:700;
+  background:color-mix(in srgb,var(--rose) 88%,var(--deep));
+  border-color:color-mix(in srgb,var(--rose) 70%,transparent)}
+.ghost.add:hover,.ghost.add:focus-visible{color:var(--night);
+  background:var(--rose);border-color:var(--rose);
+  box-shadow:0 0 26px color-mix(in srgb,var(--rose) 40%,transparent)}
 .ghost[hidden]{display:none}
 .ghost.warn{color:color-mix(in srgb,var(--ember) 66%,var(--text));
   background:color-mix(in srgb,var(--ember) 13%,transparent);
@@ -2050,7 +2056,7 @@ dialog .actions button.danger:hover{background:var(--ember);
   <div class="tools">
     <button id="stopall" class="ghost warn" hidden
             title="Stop every running session">Stop all</button>
-    <button id="new" class="ghost" title="Start a new session">+ New</button>
+    <button id="new" class="ghost add" title="Start a new session">+ New</button>
   </div>
 </header>
 <main>
