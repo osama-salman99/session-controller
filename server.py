@@ -2532,6 +2532,13 @@ async function askNew() {
   }
 }
 document.getElementById('new').onclick = askNew;
+// Enter in the name field means Start. Left to the form, it presses the first
+// button in it — Cancel — so typing a name and hitting Enter threw it away.
+document.getElementById('newname').onkeydown = e => {
+  if (e.key !== 'Enter' || e.isComposing) return;
+  e.preventDefault();
+  document.getElementById('newdlg').close('ok');
+};
 
 async function stopAll() {
   if (busy) return;
