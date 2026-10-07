@@ -621,6 +621,29 @@ def stop(session_id):
     return True, 'Stopping…'
 
 
+def stop_all():
+    """Stop every running session, each exactly the way its own Stop would.
+
+    One at a time through stop(), not one bulk kill, so every session gets its
+    stop intent marked and its TERM — a session stopped here must not be
+    reported afterwards as having gone down on its own.
+    """
+    ids = list(live_sessions())
+    if not ids:
+        return False, 'Nothing is running.'
+    failed = []
+    for session_id in ids:
+        ok, message = stop(session_id)
+        # Gone between the listing and the kill is what Stop all wanted anyway.
+        if not ok and message != 'That session is not running.':
+            failed.append(message)
+    log(f'stop all: {len(ids)} session(s), {len(failed)} failed')
+    if failed:
+        return False, (f'Stopped {len(ids) - len(failed)} of {len(ids)}; '
+                       f'the rest refused: {failed[0]}')
+    return True, f'Stopping {len(ids)} session{"s" if len(ids) != 1 else ""}…'
+
+
 # ------------------------------------------------------------- transcripts --
 
 def jsonl_mtimes():
@@ -1612,6 +1635,15 @@ button{font-family:inherit}
   border-color:color-mix(in srgb,var(--rose) 50%,transparent);
   background:rgba(255,255,255,.07)}
 
+/* Stop all sits beside + New as the same quiet chip, warming to the stop colour
+   only under the pointer: it is a rare, deliberate action, and the dialog it
+   opens is where the real warning lives. */
+.tools{flex:none;display:flex;gap:8px}
+.ghost[hidden]{display:none}
+.ghost.warn:hover,.ghost.warn:focus-visible{
+  color:color-mix(in srgb,var(--ember) 66%,var(--text));
+  border-color:color-mix(in srgb,var(--ember) 50%,transparent)}
+
 main{padding-bottom:72px}
 
 /* ── search ───────────────────────────────────────────────────────────── */
@@ -2013,7 +2045,11 @@ dialog .actions button.danger:hover{background:var(--ember);
     <h1 class="mark">Sessions</h1>
     <p class="tagline" id="sub"></p>
   </div>
-  <button id="new" class="ghost" title="Start a new session">+ New</button>
+  <div class="tools">
+    <button id="stopall" class="ghost warn" hidden
+            title="Stop every running session">Stop all</button>
+    <button id="new" class="ghost" title="Start a new session">+ New</button>
+  </div>
 </header>
 <main>
   <div id="find">
@@ -2489,6 +2525,35 @@ async function askNew() {
 }
 document.getElementById('new').onclick = askNew;
 
+async function stopAll() {
+  if (busy) return;
+  const live = lastSessions.filter(s => s.live);
+  if (!live.length) return;
+  const names = live.map(s => '<strong>' + esc(s.title) + '</strong>').join(', ');
+  const okd = await confirmDialog(
+    'Stop all ' + live.length + ' session' + (live.length === 1 ? '' : 's') + '?',
+    'Stops ' + names + '. Their history is kept, so each can be resumed later '
+      + '— but anything they are doing right now stops.',
+    'Stop all', true);
+  if (!okd) return;
+  busy = true;
+  try {
+    const r = await fetch('/api/stop-all', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: '{}',
+    });
+    const j = await r.json();
+    toast(j.message || (j.ok ? 'Stopping…' : 'Failed.'), !j.ok);
+  } catch (e) {
+    toast('Request failed: ' + e, true);
+  } finally {
+    busy = false;
+    refresh();
+  }
+}
+document.getElementById('stopall').onclick = stopAll;
+
 // Redrawn from what the page already has, so the list narrows on the keystroke
 // rather than on the next poll.
 document.getElementById('q').oninput = () => render(lastSessions);
@@ -2593,8 +2658,10 @@ async function refresh() {
     document.getElementById('sub').title =
       'Space a new session can take inside the workspace container, counting ' +
       'page cache the kernel will drop on demand.';
+    const nLive = (j.sessions || []).filter(s => s.live).length;
+    document.getElementById('stopall').hidden = !nLive;
     document.getElementById('sub').textContent =
-      (j.sessions || []).filter(s => s.live).length + ' live' +
+      nLive + ' live' +
       (room != null ? ' · ' + room + 'MB room' : '');
     markStale(j.version);
     renderAlerts(j.alerts || []);
@@ -2737,6 +2804,8 @@ class Handler(BaseHTTPRequestHandler):
             ok, message = resume(session_id, (body.get('title') or '').strip())
         elif path == '/api/stop':
             ok, message = stop(session_id)
+        elif path == '/api/stop-all':
+            ok, message = stop_all()
         else:
             return self._send(404, 'not found', 'text/plain')
         return self._json(200 if ok else 409, {'ok': ok, 'message': message})
