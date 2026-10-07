@@ -2379,6 +2379,8 @@ function paintTitle(el, title, spans) {
 // spring back to "Stop" as though the press had not landed. Dropped as soon as
 // the server agrees the session is gone.
 let stopping = null;
+// The same, for every row a Stop all took down at once.
+const stoppingAll = new Set();
 
 // Move the promoted row to the front and show it as starting. Applied to
 // whatever the page is about to draw, including a poll that overtook the POST.
@@ -2401,6 +2403,10 @@ function render(sessions) {
   if (stopping) {
     const s = sessions.find(x => x.session_id === stopping);
     if (!s || !s.live) stopping = null;
+  }
+  for (const id of stoppingAll) {
+    const s = sessions.find(x => x.session_id === id);
+    if (!s || !s.live) stoppingAll.delete(id);
   }
 
   // Searching happens after the two bookkeeping steps above and before
@@ -2469,7 +2475,8 @@ function render(sessions) {
     if (s.starting) {
       btn.textContent = 'Starting…';
       btn.disabled = true;
-    } else if (s.live && s.session_id === stopping) {
+    } else if (s.live && (s.session_id === stopping ||
+                          stoppingAll.has(s.session_id))) {
       btn.textContent = 'Stopping…';
       btn.className = 'stop';
       btn.disabled = true;
@@ -2551,6 +2558,11 @@ async function stopAll() {
       + '— but anything they are doing right now stops.',
     'Stop all', true);
   if (!okd) return;
+  // Every card says what the press did straight away, as a single Stop does.
+  live.forEach(s => stoppingAll.add(s.session_id));
+  clearTimeout(window._stopAllT);
+  window._stopAllT = setTimeout(() => { stoppingAll.clear(); refresh(); }, 120000);
+  render(lastSessions);
   busy = true;
   try {
     const r = await fetch('/api/stop-all', {
@@ -2559,8 +2571,10 @@ async function stopAll() {
       body: '{}',
     });
     const j = await r.json();
+    if (!j.ok) stoppingAll.clear();
     toast(j.message || (j.ok ? 'Stopping…' : 'Failed.'), !j.ok);
   } catch (e) {
+    stoppingAll.clear();
     toast('Request failed: ' + e, true);
   } finally {
     busy = false;
