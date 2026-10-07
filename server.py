@@ -1635,14 +1635,16 @@ button{font-family:inherit}
   border-color:color-mix(in srgb,var(--rose) 50%,transparent);
   background:rgba(255,255,255,.07)}
 
-/* Stop all sits beside + New as the same quiet chip, warming to the stop colour
-   only under the pointer: it is a rare, deliberate action, and the dialog it
-   opens is where the real warning lives. */
+/* Stop all wears the same ember as each card's Stop, so the two read as one
+   action at two sizes. */
 .tools{flex:none;display:flex;gap:8px}
 .ghost[hidden]{display:none}
+.ghost.warn{color:color-mix(in srgb,var(--ember) 66%,var(--text));
+  background:color-mix(in srgb,var(--ember) 13%,transparent);
+  border-color:color-mix(in srgb,var(--ember) 34%,transparent)}
 .ghost.warn:hover,.ghost.warn:focus-visible{
-  color:color-mix(in srgb,var(--ember) 66%,var(--text));
-  border-color:color-mix(in srgb,var(--ember) 50%,transparent)}
+  background:var(--ember);border-color:var(--ember);color:var(--night);
+  box-shadow:0 0 26px color-mix(in srgb,var(--ember) 34%,transparent)}
 
 main{padding-bottom:72px}
 
