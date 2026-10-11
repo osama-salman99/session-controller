@@ -2396,8 +2396,55 @@ function withPromoted(sessions) {
   return out;
 }
 
+// ── holding the order still ──────────────────────────────────────────────
+// A press changes a session's state, and its state decides where its card
+// sits — so without this the card you just pressed, or the one you were about
+// to, slides away under your finger. While someone is touching the page (and
+// for a few seconds after), every card keeps its place and only what it says
+// changes; the list re-sorts once the hands have gone quiet, with the cards
+// visibly sliding to their new places.
+const HOLD_MS = 3000;
+let lastTouch = 0;
+let drawnOrder = [];      // session ids, in the order last put on screen
+let reorderedAt = 0;      // when a card last changed place
+let settleT = null;
+function touched() {
+  lastTouch = performance.now();
+  clearTimeout(settleT);
+  settleT = setTimeout(() => render(lastSessions), HOLD_MS + 50);
+}
+for (const ev of ['pointerdown', 'pointermove', 'wheel', 'touchstart',
+                  'keydown', 'scroll'])
+  addEventListener(ev, touched, {passive: true, capture: true});
+
+function holding() {
+  return busy || performance.now() - lastTouch < HOLD_MS ||
+    !!document.querySelector('dialog[open]');
+}
+
+// Keep every card that was already on screen where it was; anything new goes
+// after them, in the order the server gave it.
+function heldOrder(sessions) {
+  if (!holding() || !drawnOrder.length) return sessions;
+  const at = new Map(drawnOrder.map((id, i) => [id, i]));
+  return sessions.map((s, i) => ({s, i}))
+    .sort((a, b) => (at.has(a.s.session_id) ? at.get(a.s.session_id)
+                                            : drawnOrder.length + a.i) -
+                    (at.has(b.s.session_id) ? at.get(b.s.session_id)
+                                            : drawnOrder.length + b.i))
+    .map(x => x.s);
+}
+
+// A tap that lands on a button which only just moved under the finger was
+// meant for whatever used to be there.
+function justMoved() { return performance.now() - reorderedAt < 500; }
+
 function render(sessions) {
-  sessions = withPromoted(sessions);
+  sessions = heldOrder(withPromoted(sessions));
+  const order = sessions.map(s => s.session_id);
+  if (drawnOrder.length && order.join() !== drawnOrder.join())
+    reorderedAt = performance.now();
+  drawnOrder = order;
   // Once the row is dead — or gone from the list entirely — the stop it was
   // waiting on has happened, and the button goes back to being a Resume.
   if (stopping) {
@@ -2440,9 +2487,15 @@ function render(sessions) {
   empty.textContent = words.length ? 'Nothing matches that.' : 'No sessions yet.';
   empty.hidden = sessions.length > 0;
 
+  // Where each card is now, so the ones that change place can slide there
+  // instead of jumping.
+  const before = new Map();
+  for (const el of list.children) before.set(el.dataset.id, el.getBoundingClientRect());
+
   list.innerHTML = '';
   for (const s of sessions) {
     const row = document.createElement('div');
+    row.dataset.id = s.session_id;
     row.className = 'row' + (s.live ? ' on' : s.starting ? ' starting' : '') +
                     (s.error && !s.live && !s.starting ? ' bad' : '');
     // RSS only for live rows, and only in MB: when the container is full the
@@ -2483,14 +2536,28 @@ function render(sessions) {
     } else if (s.live) {
       btn.textContent = 'Stop';
       btn.className = 'stop';
-      btn.onclick = () => act('stop', s);
+      btn.onclick = () => { if (!justMoved()) act('stop', s); };
     } else {
       btn.textContent = 'Resume';
       btn.className = 'go';
-      btn.onclick = () => act('resume', s);
+      btn.onclick = () => { if (!justMoved()) act('resume', s); };
     }
     row.appendChild(btn);
     list.appendChild(row);
+  }
+  slideFrom(before);
+}
+
+function slideFrom(before) {
+  if (!before.size || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  for (const el of list.children) {
+    const was = before.get(el.dataset.id);
+    if (!was) continue;
+    const now = el.getBoundingClientRect();
+    const dx = was.left - now.left, dy = was.top - now.top;
+    if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
+    el.animate([{transform: `translate(${dx}px,${dy}px)`}, {transform: 'none'}],
+               {duration: 420, easing: 'cubic-bezier(.2,.8,.3,1)'});
   }
 }
 
