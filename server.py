@@ -2222,13 +2222,14 @@ function renderAlerts(items) {
   }
 }
 
-// The row the user last pressed Resume on. The server puts a starting session
+// Every row the user has pressed Resume on and the server has not yet
+// reported as starting. The server puts a starting session
 // at the top of the list, but it only knows one is starting once the POST has
 // landed — and a poll can repaint in between, which would drop the row back
 // where it was for a moment. Holding the id here lets the page promote it on
 // the click itself, so the row moves under the finger rather than a beat later.
 // Cleared as soon as the server's own answer says the same thing.
-let promoted = null;
+const promoted = new Set();
 
 // ------------------------------------------------------------------ search --
 //
@@ -2373,27 +2374,29 @@ function paintTitle(el, title, spans) {
   el.appendChild(document.createTextNode(title.slice(at)));
 }
 
-// The row the user last pressed Stop on. A stop is a SIGTERM and claude takes a
+// Every row the user has pressed Stop (or Stop all) on. A stop is a SIGTERM and claude takes a
 // moment over it — it flushes its transcript on the way out — so the poll that
 // follows the press still sees the session live. Without this the button would
 // spring back to "Stop" as though the press had not landed. Dropped as soon as
 // the server agrees the session is gone.
-let stopping = null;
-// The same, for every row a Stop all took down at once.
-const stoppingAll = new Set();
+const stopping = new Set();
+// Sessions with a Resume or Stop request still on its way. Kept per session,
+// so pressing a second card while the first is busy works too.
+const pending = new Set();
 
 // Move the promoted row to the front and show it as starting. Applied to
 // whatever the page is about to draw, including a poll that overtook the POST.
 function withPromoted(sessions) {
-  if (!promoted) return sessions;
-  const i = sessions.findIndex(s => s.session_id === promoted);
-  if (i < 0) return sessions;
-  const s = sessions[i];
-  if (s.live || s.starting) { promoted = null; return sessions; }
-  const out = sessions.slice();
-  out.splice(i, 1);
-  out.unshift(Object.assign({}, s, {starting: true}));
-  return out;
+  if (!promoted.size) return sessions;
+  const front = [], rest = [];
+  for (const s of sessions) {
+    if (!promoted.has(s.session_id)) { rest.push(s); continue; }
+    if (s.live || s.starting) { promoted.delete(s.session_id); rest.push(s); continue; }
+    front.push(Object.assign({}, s, {starting: true}));
+  }
+  for (const id of promoted)
+    if (!sessions.some(s => s.session_id === id)) promoted.delete(id);
+  return front.concat(rest);
 }
 
 // ── holding the order still ──────────────────────────────────────────────
@@ -2418,7 +2421,7 @@ for (const ev of ['pointerdown', 'pointermove', 'wheel', 'touchstart',
   addEventListener(ev, touched, {passive: true, capture: true});
 
 function holding() {
-  return busy || performance.now() - lastTouch < HOLD_MS ||
+  return busy || pending.size > 0 || performance.now() - lastTouch < HOLD_MS ||
     !!document.querySelector('dialog[open]');
 }
 
@@ -2447,13 +2450,9 @@ function render(sessions) {
   drawnOrder = order;
   // Once the row is dead — or gone from the list entirely — the stop it was
   // waiting on has happened, and the button goes back to being a Resume.
-  if (stopping) {
-    const s = sessions.find(x => x.session_id === stopping);
-    if (!s || !s.live) stopping = null;
-  }
-  for (const id of stoppingAll) {
+  for (const id of stopping) {
     const s = sessions.find(x => x.session_id === id);
-    if (!s || !s.live) stoppingAll.delete(id);
+    if (!s || !s.live) stopping.delete(id);
   }
 
   // Searching happens after the two bookkeeping steps above and before
@@ -2528,8 +2527,7 @@ function render(sessions) {
     if (s.starting) {
       btn.textContent = 'Starting…';
       btn.disabled = true;
-    } else if (s.live && (s.session_id === stopping ||
-                          stoppingAll.has(s.session_id))) {
+    } else if (s.live && stopping.has(s.session_id)) {
       btn.textContent = 'Stopping…';
       btn.className = 'stop';
       btn.disabled = true;
@@ -2626,9 +2624,9 @@ async function stopAll() {
     'Stop all', true);
   if (!okd) return;
   // Every card says what the press did straight away, as a single Stop does.
-  live.forEach(s => stoppingAll.add(s.session_id));
+  live.forEach(s => stopping.add(s.session_id));
   clearTimeout(window._stopAllT);
-  window._stopAllT = setTimeout(() => { stoppingAll.clear(); refresh(); }, 120000);
+  window._stopAllT = setTimeout(() => { stopping.clear(); refresh(); }, 120000);
   render(lastSessions);
   busy = true;
   try {
@@ -2638,10 +2636,10 @@ async function stopAll() {
       body: '{}',
     });
     const j = await r.json();
-    if (!j.ok) stoppingAll.clear();
+    if (!j.ok) stopping.clear();
     toast(j.message || (j.ok ? 'Stopping…' : 'Failed.'), !j.ok);
   } catch (e) {
-    stoppingAll.clear();
+    stopping.clear();
     toast('Request failed: ' + e, true);
   } finally {
     busy = false;
@@ -2684,7 +2682,8 @@ addEventListener('keydown', e => {
 });
 
 async function act(what, s) {
-  if (busy) return;
+  const id = s.session_id;
+  if (pending.has(id) || promoted.has(id) || stopping.has(id)) return;
   // Stopping is the one action that destroys something: the session goes away
   // and whatever it was in the middle of goes with it.
   if (what === 'stop') {
@@ -2700,24 +2699,23 @@ async function act(what, s) {
   // puts it back where it was, which is the right answer for a resume that
   // never happened.
   if (what === 'resume') {
-    promoted = s.session_id;
+    promoted.add(id);
     // A pin that outlives its request would strand the row at the top saying
     // "Starting…" forever. Nothing normally reaches this — the server reports
     // the session as starting long before then — it is here for the request
     // that dies in a way the catch below never sees.
-    clearTimeout(window._promoteT);
-    window._promoteT = setTimeout(() => { promoted = null; refresh(); }, 120000);
+    setTimeout(() => { promoted.delete(id); refresh(); }, 120000);
     render(lastSessions);
   } else {
     // Same idea on the other side: the button says what the press did, from
     // the press rather than from the poll that comes after it. The matching
     // safety net, for the request that never comes back at all.
-    stopping = s.session_id;
-    clearTimeout(window._stopT);
-    window._stopT = setTimeout(() => { stopping = null; refresh(); }, 120000);
+    stopping.add(id);
+    setTimeout(() => { stopping.delete(id); refresh(); }, 120000);
     render(lastSessions);
   }
-  busy = true;
+  pending.add(id);
+  const undo = () => (what === 'resume' ? promoted : stopping).delete(id);
   try {
     const r = await fetch('/api/' + what, {
       method: 'POST',
@@ -2725,7 +2723,7 @@ async function act(what, s) {
       body: JSON.stringify({session_id: s.session_id, title: s.title}),
     });
     const j = await r.json();
-    if (!j.ok) { if (what === 'resume') promoted = null; else stopping = null; }
+    if (!j.ok) undo();
     // Neither of these needs announcing: the card the press landed on says it
     // itself, reading "Starting…" at the top of the list or going grey with a
     // Resume button. A toast on top of that is a second thing to read for news
@@ -2733,10 +2731,10 @@ async function act(what, s) {
     // screen would say so.
     if (!j.ok) toast(j.message || 'Failed.', true);
   } catch (e) {
-    if (what === 'resume') promoted = null; else stopping = null;
+    undo();
     toast('Request failed: ' + e, true);
   } finally {
-    busy = false;
+    pending.delete(id);
     refresh();
   }
 }
