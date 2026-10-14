@@ -9540,7 +9540,7 @@ dialog .actions button.danger:hover{background:var(--ember);
 #osmosis-ver{background:#1A1426;border-top-color:rgba(255,255,255,.14);
   border-right-color:rgba(255,255,255,.14);color:#3FB950;box-shadow:none;
   margin-bottom:env(safe-area-inset-bottom)}
-#osmosis-ver.stale{color:#F87171}
+#osmosis-ver.stale{color:#F87171}@media (display-mode:standalone){#osmosis-ver{padding:4px 8px 16px 24px;margin-bottom:0;border-bottom-left-radius:24px}}
 </style>
 <div class="field" id="field"></div>
 <div class="wrap">
