@@ -259,6 +259,35 @@ def fleet_pin():
             effort if isinstance(effort, str) and effort else None)
 
 
+_retention = {'at': 0.0, 'text': None}
+
+
+def retention_text():
+    """How long Claude keeps an idle session's history, in words ("1 year").
+
+    From `cleanupPeriodDays` in settings.json (Claude's default is 30 when it
+    is unset). Read at most every five minutes: the page polls every few
+    seconds and this almost never changes.
+    """
+    now = time.time()
+    if now - _retention['at'] < 300:
+        return _retention['text']
+    r = docker_exec('cat', '/home/coder/.claude/settings.json', timeout=15)
+    try:
+        days = (json.loads(r.stdout) if r.returncode == 0 else {}).get('cleanupPeriodDays', 30)
+    except ValueError:
+        days = None
+    if not isinstance(days, int) or isinstance(days, bool) or days <= 0:
+        text = None
+    elif days % 365 == 0:
+        n = days // 365
+        text = f'{n} year' + ('s' if n > 1 else '')
+    else:
+        text = f'{days} day' + ('s' if days > 1 else '')
+    _retention.update(at=now, text=text)
+    return text
+
+
 def launch_key(session_id, title):
     """Filename the launcher writes its record to.
 
@@ -10286,7 +10315,8 @@ async function refresh() {
     document.getElementById('stopall').hidden = !nLive;
     document.getElementById('sub').textContent =
       nLive + ' live' +
-      (room != null ? ' · ' + room + 'MB room' : '');
+      (room != null ? ' · ' + room + 'MB room' : '') +
+      (j.retention ? ' · Retention: ' + j.retention : '');
     markStale(j.version);
     renderAlerts(j.alerts || []);
   } catch (e) { /* a poll that fails is not worth interrupting anyone over */ }
@@ -10417,6 +10447,7 @@ class Handler(BaseHTTPRequestHandler):
                 'available_mb': available_mem_mb(),
                 'headroom_mb': container_headroom_mb(droppable=True),
                 'alerts': alerts(),
+                'retention': retention_text(),
             })
         return self._send(404, 'not found', 'text/plain')
 
