@@ -8994,8 +8994,9 @@ MANIFEST = json.dumps({
 PAGE = r"""<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#120E1A">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#F5F1FA" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#120E1A" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="/manifest.json">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -9048,6 +9049,39 @@ PAGE = r"""<!doctype html>
   --ember:#FF5A3C;   /* launcher's Age — a failure, and what stops a session */
   --deep:#3D0722;    /* the dark the rose is mixed into for solid fills */
   --glass:rgba(28,22,40,.88);   /* what floats over the page rather than on it */
+  /* The cards' glass and the lines and faint fills on it: white light on the
+     night, ink on the morning, so one stylesheet serves both. */
+  --lift:255,255,255;
+  --card:rgba(255,255,255,.045);
+  --card-hi:rgba(255,255,255,.07);
+  --card-touch:rgba(28,22,40,.42);
+  --card-touch-hi:rgba(38,30,54,.52);
+  --scrim:rgba(9,6,14,.72);
+  --bad-pane:rgba(44,20,26,.9);
+  --shadow:rgba(0,0,0,.5);
+  --glow:1;          /* how strongly each card's state light shows through */
+  --field-opacity:.5;
+  color-scheme:light dark;
+}
+/* When the phone is set to light, the same room by day: a pale lilac floor,
+   thin white glass so each card's state light still shows, ink for text and
+   lines, and the state colours a shade deeper so they read on white. */
+@media (prefers-color-scheme:light){
+  :root{
+    --night:#F5F1FA; --text:#1E1729; --soft:#625A73;
+    --rose:#E0307F; --live:#2F9E3C; --ember:#E0402A;
+    --glass:rgba(255,255,255,.94);
+    --lift:50,25,80;
+    --card:rgba(255,255,255,.4);
+    --card-hi:rgba(255,255,255,.6);
+    --card-touch:rgba(255,255,255,.46);
+    --card-touch-hi:rgba(255,255,255,.64);
+    --scrim:rgba(40,30,60,.3);
+    --bad-pane:rgba(255,241,238,.96);
+    --shadow:rgba(60,30,90,.16);
+    --glow:1.6;
+    --field-opacity:.55;
+  }
 }
 *{box-sizing:border-box}
 /* One keyboard focus ring for the whole page, in the colour that means "this
@@ -9090,7 +9124,7 @@ body{
     radial-gradient(28% 32% at 24% 82%, color-mix(in srgb, var(--orchid) 46%, transparent) 0%, transparent 70%),
     radial-gradient(28% 32% at 76% 84%, color-mix(in srgb, var(--violet) 42%, transparent) 0%, transparent 70%);
   filter:blur(46px) saturate(125%);
-  opacity:.5;
+  opacity:var(--field-opacity);
   will-change:transform;
   animation:drift 48s ease-in-out infinite alternate;
 }
@@ -9124,20 +9158,20 @@ button{font-family:inherit}
   display:inline-flex;align-items:center;height:34px;padding:0 13px;
   border-radius:11px;cursor:pointer;touch-action:manipulation;
   font-size:12.5px;font-weight:500;color:var(--soft);
-  background:rgba(255,255,255,.04);
-  border:1px solid rgba(255,255,255,.10);
+  background:rgba(var(--lift),.04);
+  border:1px solid rgba(var(--lift),.10);
   transition:color .22s ease,border-color .22s ease,background .22s ease}
 .ghost:hover,.ghost:focus-visible{color:var(--text);
   border-color:color-mix(in srgb,var(--rose) 50%,transparent);
-  background:rgba(255,255,255,.07)}
+  background:rgba(var(--lift),.07)}
 
 /* Stop all wears the same ember as each card's Stop, so the two read as one
    action at two sizes. */
 .tools{flex:none;display:flex;gap:8px}
-.ghost.add{color:var(--night);font-weight:700;
+.ghost.add{color:#120E1A;font-weight:700;
   background:color-mix(in srgb,var(--rose) 88%,var(--deep));
   border-color:color-mix(in srgb,var(--rose) 70%,transparent)}
-.ghost.add:hover,.ghost.add:focus-visible{color:var(--night);
+.ghost.add:hover,.ghost.add:focus-visible{color:#120E1A;
   background:var(--rose);border-color:var(--rose);
   box-shadow:0 0 26px color-mix(in srgb,var(--rose) 40%,transparent)}
 .ghost[hidden]{display:none}
@@ -9145,7 +9179,7 @@ button{font-family:inherit}
   background:color-mix(in srgb,var(--ember) 13%,transparent);
   border-color:color-mix(in srgb,var(--ember) 34%,transparent)}
 .ghost.warn:hover,.ghost.warn:focus-visible{
-  background:var(--ember);border-color:var(--ember);color:var(--night);
+  background:var(--ember);border-color:var(--ember);color:#120E1A;
   box-shadow:0 0 26px color-mix(in srgb,var(--ember) 34%,transparent)}
 
 main{padding-bottom:72px}
@@ -9153,12 +9187,12 @@ main{padding-bottom:72px}
 /* ── search ───────────────────────────────────────────────────────────── */
 #find{position:relative;display:flex;align-items:center;gap:9px;
   margin:0 0 14px;padding:0 8px 0 14px;height:46px;
-  background:rgba(255,255,255,.045);
-  border:1px solid rgba(255,255,255,.12);border-radius:14px;
+  background:var(--card);
+  border:1px solid rgba(var(--lift),.12);border-radius:14px;
   transition:border-color .22s ease,background .22s ease,box-shadow .22s ease}
 #find:focus-within{
   border-color:color-mix(in srgb,var(--rose) 65%,transparent);
-  background:rgba(255,255,255,.07);
+  background:rgba(var(--lift),.07);
   box-shadow:0 0 0 4px color-mix(in srgb,var(--rose) 14%,transparent)}
 #find>svg{width:16px;height:16px;flex:none;color:var(--soft);
   transition:color .22s ease}
@@ -9182,7 +9216,7 @@ main{padding-bottom:72px}
   color:var(--soft);font-family:inherit;font-size:17px;line-height:1;
   transition:color .18s ease,background .18s ease}
 #clear:hover,#clear:focus-visible{color:var(--text);
-  background:rgba(255,255,255,.08)}
+  background:rgba(var(--lift),.08)}
 #clear[hidden]{display:none}
 
 /* ── the cards ────────────────────────────────────────────────────────────
@@ -9197,8 +9231,8 @@ main{padding-bottom:72px}
   position:relative;isolation:isolate;overflow:hidden;
   --c:var(--violet);--lit:.06;      /* not running: the tile is there, unlit */
   padding:13px 14px;border-radius:20px;
-  background:rgba(255,255,255,.045);
-  border:1px solid rgba(255,255,255,.10);
+  background:var(--card);
+  border:1px solid rgba(var(--lift),.10);
   -webkit-backdrop-filter:blur(18px) saturate(160%);
   backdrop-filter:blur(18px) saturate(160%);
   display:grid;grid-template-columns:auto 1fr;
@@ -9217,7 +9251,7 @@ main{padding-bottom:72px}
    without reading a word of any of them. */
 .row::before{content:'';position:absolute;z-index:-1;inset:-40%;
   background:radial-gradient(50% 50% at 30% 110%,var(--c) 0%,transparent 68%);
-  opacity:var(--lit);transition:opacity .32s ease}
+  opacity:calc(var(--lit) * var(--glow));transition:opacity .32s ease}
 .row.on{--c:var(--live);--lit:.30;
   border-color:color-mix(in srgb,var(--live) 40%,transparent)}
 .row.starting{--c:var(--rose);--lit:.32;
@@ -9265,7 +9299,7 @@ main{padding-bottom:72px}
   letter-spacing:.06em;text-transform:uppercase;margin-left:5px}
 
 .gauge{grid-area:gauge;margin-top:9px;height:4px;border-radius:999px;
-  background:rgba(255,255,255,.10);overflow:hidden}
+  background:rgba(var(--lift),.10);overflow:hidden}
 .gauge.none{visibility:hidden}
 .gauge i{display:block;height:100%;border-radius:999px;
   background:var(--live);box-shadow:0 0 10px color-mix(in srgb,var(--live) 55%,transparent);
@@ -9279,7 +9313,7 @@ main{padding-bottom:72px}
 /* The launcher's label, on the one card that needs a word of explanation. */
 .tag{grid-area:tag;justify-self:start;margin-top:6px;
   padding:1px 7px;border-radius:999px;
-  background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.10);
+  background:rgba(var(--lift),.05);border:1px solid rgba(var(--lift),.10);
   color:var(--soft);
   font-size:9.5px;font-weight:500;letter-spacing:.16em;text-transform:uppercase}
 
@@ -9292,7 +9326,7 @@ main{padding-bottom:72px}
   border:1px solid transparent;
   transition:background .22s ease,border-color .22s ease,color .22s ease,
              box-shadow .22s ease,transform .22s cubic-bezier(.2,.8,.3,1)}
-button.go{color:var(--night);
+button.go{color:#120E1A;
   background:color-mix(in srgb,var(--rose) 88%,var(--deep));
   border-color:color-mix(in srgb,var(--rose) 70%,transparent)}
 button.go:hover:not(:disabled),button.go:focus-visible:not(:disabled){
@@ -9309,14 +9343,14 @@ button.stop{color:color-mix(in srgb,var(--ember) 66%,var(--text));
   background:color-mix(in srgb,var(--ember) 13%,transparent);
   border-color:color-mix(in srgb,var(--ember) 34%,transparent)}
 button.stop:hover:not(:disabled),button.stop:focus-visible:not(:disabled){
-  background:var(--ember);border-color:var(--ember);color:var(--night);
+  background:var(--ember);border-color:var(--ember);color:#120E1A;
   box-shadow:0 0 26px color-mix(in srgb,var(--ember) 34%,transparent)}
 /* Touch: a finger has no hover, so the press carries the feedback. */
 button:active:not(:disabled){transform:scale(.985);transition-duration:90ms}
 /* Waiting is the resting state of a press that landed, not an error — so it
    goes quiet rather than looking broken. Last, so it wins over both fills. */
 button:disabled{cursor:default;color:var(--soft);
-  background:rgba(255,255,255,.05);border-color:rgba(255,255,255,.10);
+  background:rgba(var(--lift),.05);border-color:rgba(var(--lift),.10);
   box-shadow:none;transform:none}
 
 /* The letters that answered what was typed. Pink, because this is the page
@@ -9333,13 +9367,13 @@ button:disabled{cursor:default;color:var(--soft);
    top-layer stacking with it, none of which is worth reimplementing here. It
    floats over the light rather than sitting in it, so it is a solid pane of
    the same glass rather than the near-transparent kind the cards use. */
-dialog{border:1px solid rgba(255,255,255,.14);border-radius:20px;
+dialog{border:1px solid rgba(var(--lift),.14);border-radius:20px;
   background:var(--glass);
   -webkit-backdrop-filter:blur(22px) saturate(150%);
   backdrop-filter:blur(22px) saturate(150%);
   color:var(--text);padding:0;max-width:min(92vw,400px);width:100%;
-  box-shadow:0 24px 70px rgba(0,0,0,.55)}
-dialog::backdrop{background:rgba(9,6,14,.72);
+  box-shadow:0 24px 70px var(--shadow)}
+dialog::backdrop{background:var(--scrim);
   -webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
 dialog .body{padding:22px 22px 0}
 dialog h2{margin:0 0 7px;font-size:18px;font-weight:800;letter-spacing:-.03em}
@@ -9348,30 +9382,30 @@ dialog p{margin:0;color:var(--soft);font-size:13.5px;font-weight:300;
 dialog p strong{color:var(--text);font-weight:500}
 dialog input{width:100%;margin-top:16px;height:46px;padding:0 14px;
   font-family:inherit;font-size:16px;font-weight:500;color:var(--text);
-  background:rgba(255,255,255,.045);
-  border:1px solid rgba(255,255,255,.12);border-radius:14px;outline:none;
+  background:var(--card);
+  border:1px solid rgba(var(--lift),.12);border-radius:14px;outline:none;
   transition:border-color .22s ease,background .22s ease,box-shadow .22s ease}
 dialog input::placeholder{color:var(--soft);font-weight:300}
 dialog input:focus{border-color:color-mix(in srgb,var(--rose) 65%,transparent);
-  background:rgba(255,255,255,.07);
+  background:rgba(var(--lift),.07);
   box-shadow:0 0 0 4px color-mix(in srgb,var(--rose) 14%,transparent)}
 dialog .actions{display:flex;gap:8px;justify-content:flex-end;
   padding:20px 22px 22px}
 dialog .actions button{height:38px;padding:0 16px;border-radius:12px;
   cursor:pointer;touch-action:manipulation;
   font-size:13px;font-weight:800;letter-spacing:-.01em;
-  color:var(--soft);background:rgba(255,255,255,.05);
-  border:1px solid rgba(255,255,255,.12);
+  color:var(--soft);background:rgba(var(--lift),.05);
+  border:1px solid rgba(var(--lift),.12);
   transition:background .22s ease,border-color .22s ease,color .22s ease,
              box-shadow .22s ease,transform .22s cubic-bezier(.2,.8,.3,1)}
-dialog .actions button:hover{color:var(--text);background:rgba(255,255,255,.09)}
-dialog .actions button.go{color:var(--night);
+dialog .actions button:hover{color:var(--text);background:rgba(var(--lift),.09)}
+dialog .actions button.go{color:#120E1A;
   background:color-mix(in srgb,var(--rose) 88%,var(--deep));
   border-color:color-mix(in srgb,var(--rose) 70%,transparent)}
 /* The confirming button in the stop dialog, which is a different thing from
    the Stop in a row: by the time it is on screen the warning has been read and
    this is the press that does it. That one is solid. */
-dialog .actions button.danger{color:var(--night);
+dialog .actions button.danger{color:#120E1A;
   background:color-mix(in srgb,var(--ember) 90%,#3D1200);
   border-color:color-mix(in srgb,var(--ember) 70%,transparent)}
 dialog .actions button.danger:hover{background:var(--ember);
@@ -9409,8 +9443,8 @@ dialog .actions button.danger:hover{background:var(--ember);
   /* Reaching for a card brightens its own light rather than lifting it: the
      cards are not links, and a tile that rises under the pointer says it can
      be pressed when only the button inside it can. */
-  .row:hover{background:rgba(255,255,255,.07);
-    border-color:color-mix(in srgb,var(--c) 55%,rgba(255,255,255,.16))}
+  .row:hover{background:var(--card-hi);
+    border-color:color-mix(in srgb,var(--c) 55%,rgba(var(--lift),.16))}
   .row:hover::before{opacity:calc(var(--lit) + .16)}
 
   /* Wide enough for the tag to sit beside the title again instead of taking a
@@ -9445,11 +9479,11 @@ dialog .actions button.danger:hover{background:var(--ember);
    so opaque glass costs almost nothing visually. */
 @media (hover:none){
   .row{-webkit-backdrop-filter:none;backdrop-filter:none;
-    background:rgba(28,22,40,.42);border-color:rgba(255,255,255,.13);--lit:.11}
+    background:var(--card-touch);border-color:rgba(var(--lift),.13);--lit:.11}
   .row.on{--lit:.40}
   .row.starting{--lit:.42}
   .row.bad{--lit:.40}
-  .row:active{background:rgba(38,30,54,.52)}
+  .row:active{background:var(--card-touch-hi)}
 }
 
 @media (prefers-reduced-motion:reduce){
@@ -9489,7 +9523,7 @@ dialog .actions button.danger:hover{background:var(--ember);
   backdrop-filter:blur(18px) saturate(150%);
   border:1px solid color-mix(in srgb,var(--ember) 32%,transparent);
   border-left:3px solid var(--ember);
-  box-shadow:0 14px 40px rgba(0,0,0,.45)}
+  box-shadow:0 14px 40px var(--shadow)}
 .alert .body{flex:1;min-width:0}
 .alert .who{font-weight:800;letter-spacing:-.015em}
 .alert .what{color:var(--soft);font-weight:300}
@@ -9510,13 +9544,13 @@ dialog .actions button.danger:hover{background:var(--ember);
   background:var(--glass);
   -webkit-backdrop-filter:blur(18px) saturate(150%);
   backdrop-filter:blur(18px) saturate(150%);
-  border:1px solid rgba(255,255,255,.13);
-  border-left:3px solid rgba(255,255,255,.22);
-  box-shadow:0 14px 40px rgba(0,0,0,.45);display:none}
+  border:1px solid rgba(var(--lift),.13);
+  border-left:3px solid rgba(var(--lift),.22);
+  box-shadow:0 14px 40px var(--shadow);display:none}
 #msg.bad{color:color-mix(in srgb,var(--ember) 60%,var(--text));
   border-color:color-mix(in srgb,var(--ember) 32%,transparent);
   border-left-color:var(--ember);
-  background:rgba(44,20,26,.9)}
+  background:var(--bad-pane)}
 
 /* The fleet's build-version chip, copied rule-for-rule from example.test so
    this service's corner looks like every other one. Deliberately NOT themed
