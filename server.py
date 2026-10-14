@@ -9685,6 +9685,10 @@ function checkVersion() {
 }
 checkVersion();
 setInterval(checkVersion, 60000);
+// Also on coming back to the front (or out of the back-forward cache), so a reopened
+// home-screen app shows the right colour at once instead of up to a minute later.
+addEventListener('pageshow', checkVersion);
+document.addEventListener('visibilitychange', function () { if (!document.hidden) checkVersion(); });
 const list = document.getElementById('list');
 const msgEl = document.getElementById('msg');
 let busy = false, timer = null;
