@@ -10305,17 +10305,10 @@ async function refresh() {
     const j = await r.json();
     lastSessions = j.sessions || [];
     render(lastSessions);
-    // Container headroom, not host free memory: the container's cap is what
-    // actually refuses (and used to silently OOM-kill) a resume.
-    const room = j.headroom_mb != null ? j.headroom_mb : j.available_mb;
-    document.getElementById('sub').title =
-      'Space a new session can take inside the workspace container, counting ' +
-      'page cache the kernel will drop on demand.';
     const nLive = (j.sessions || []).filter(s => s.live).length;
     document.getElementById('stopall').hidden = !nLive;
     document.getElementById('sub').textContent =
       nLive + ' live' +
-      (room != null ? ' · ' + room + 'MB room' : '') +
       (j.retention ? ' · Retention: ' + j.retention : '');
     markStale(j.version);
     renderAlerts(j.alerts || []);
