@@ -531,6 +531,9 @@ def live_sessions():
         # field 2 of statm is resident pages; 4KB each. Cheap, and it is the
         # number that decides what is worth stopping when the container is full.
         'printf "%s " "$(cut -d" " -f2 "$d/statm" 2>/dev/null)"; '
+        # The parent pid, so a session's running commands can be found: each
+        # Bash tool call, foreground or background, is a shell under it.
+        'printf "%s " "$(sed -n "s/^PPid:\\t*//p" "$d/status" 2>/dev/null)"; '
         'tr "\\0" " " < "$d/cmdline" 2>/dev/null; '
         'echo; done'
     )
@@ -541,6 +544,7 @@ def live_sessions():
     section = None
     reg_raw = []      # (pid, parsed json)
     procs = {}        # pid -> argv string
+    shells = {}       # parent pid -> number of shells running under it
     cur_file, buf = None, []
 
     def flush():
@@ -573,7 +577,10 @@ def live_sessions():
                 buf.append(line)
         elif section == 'proc':
             pid_str, _, rest = line.partition(' ')
-            pages, _, argv = rest.partition(' ')
+            pages, _, rest = rest.partition(' ')
+            ppid, _, argv = rest.partition(' ')
+            if os.path.basename(argv.split(' ', 1)[0]) in ('bash', 'sh', 'zsh'):
+                shells[ppid] = shells.get(ppid, 0) + 1
             # Only real claude processes. Matching "claude" anywhere in argv
             # instead would match the shell running this very scan — the argv
             # self-match trap, which has cost time here more than once.
@@ -599,6 +606,10 @@ def live_sessions():
             # list is ordered by. See the sort in sessions().
             'started': obj.get('startedAt') or 0,
             'rss_mb': procs[pid][1],
+            # Commands still running, background ones included. Claude reports
+            # "idle" while a background command runs, so the status alone
+            # cannot say a session is doing nothing.
+            'commands': shells.get(str(pid), 0),
             # `sdk-cli` is not a session anyone is sitting in: it is a headless
             # `claude -p` a hook started (the precompact distiller, mostly).
             # They register like real sessions, cost ~300MB each, and vanish on
@@ -623,7 +634,8 @@ def live_sessions():
             continue          # registry already described it, and better
         out[session_id] = {'pid': pid, 'name': '', 'status': '',
                            'bridged': False, 'started': 0,
-                           'rss_mb': rss_mb, 'helper': False}
+                           'rss_mb': rss_mb, 'helper': False,
+                           'commands': shells.get(str(pid), 0)}
     return out
 
 
@@ -860,6 +872,7 @@ def list_sessions(limit=30):
             'started': (entry or {}).get('started', 0),
             'rss_mb': (entry or {}).get('rss_mb', 0),
             'helper': (entry or {}).get('helper', False),
+            'commands': (entry or {}).get('commands', 0),
         })
 
     # Anything running that was never renamed — throwaway spawns and the
@@ -879,6 +892,7 @@ def list_sessions(limit=30):
             'started': entry.get('started', 0),
             'rss_mb': entry.get('rss_mb', 0),
             'helper': entry.get('helper', False),
+            'commands': entry.get('commands', 0),
         })
 
     # Dedupe by title, so recurring sessions that fresh-launch under the same
@@ -10244,8 +10258,10 @@ async function act(what, s) {
   const id = s.session_id;
   if (pending.has(id) || promoted.has(id) || stopping.has(id)) return;
   // Stopping is the one action that destroys something: the session goes away
-  // and whatever it was in the middle of goes with it.
-  if (what === 'stop') {
+  // and whatever it was in the middle of goes with it. A session that is idle,
+  // waiting on nobody and running no command has nothing to lose, so it stops
+  // straight away; anything else asks first.
+  if (what === 'stop' && !(s.status === 'idle' && !s.commands)) {
     const okd = await confirmDialog(
       'Stop this session?',
       'Stops <strong>' + esc(s.title) + '</strong>. Its history is kept, so you '
