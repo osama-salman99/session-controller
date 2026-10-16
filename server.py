@@ -10464,6 +10464,13 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         if self._needs_auth():
             return
+        # The login cookie covers every *.example.test site, so a page on any of them (two are
+        # public) could otherwise start or stop sessions from the visitor's browser. Only this
+        # page's own requests may change anything; tools without the header still pass. Same
+        # rule as vps-health's sameOriginOnly.
+        sfs = self.headers.get('Sec-Fetch-Site', '')
+        if sfs and sfs != 'same-origin':
+            return self._json(403, {'ok': False, 'error': 'cross-origin request refused'})
         body = self._body()
         session_id = (body.get('session_id') or '').strip()
         if path == '/api/dismiss':
