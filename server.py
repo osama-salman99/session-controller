@@ -10132,6 +10132,20 @@ function slideFrom(before) {
   }
 }
 
+// Opens a dialog with the page behind it pinned in place. A modal <dialog>
+// still lets a swipe scroll the page underneath, and on a phone focusing the
+// name field scrolls it too, to make room for the keyboard. Fixing the body at
+// its current offset stops both; closing puts it back where it was.
+function openModal(dlg) {
+  const y = window.scrollY, b = document.body.style;
+  b.position = 'fixed'; b.top = -y + 'px'; b.left = '0'; b.right = '0';
+  dlg.addEventListener('close', () => {
+    b.position = b.top = b.left = b.right = '';
+    window.scrollTo(0, y);
+  }, {once: true});
+  dlg.showModal();
+}
+
 // Resolves true only if the user picked the confirming button. <dialog>
 // reports 'cancel' for Esc and backdrop dismissal too, so both land on false
 // without needing to be handled separately.
@@ -10142,7 +10156,7 @@ function confirmDialog(title, bodyHtml, okLabel, danger) {
   const ok = document.getElementById('cfOk');
   ok.textContent = okLabel;
   ok.className = danger ? 'danger' : 'go';
-  dlg.showModal();
+  openModal(dlg);
   return new Promise(res => {
     dlg.addEventListener('close', () => res(dlg.returnValue === 'ok'), {once: true});
   });
@@ -10152,8 +10166,8 @@ async function askNew() {
   const dlg = document.getElementById('newdlg');
   const input = document.getElementById('newname');
   input.value = '';
-  dlg.showModal();
-  input.focus();
+  openModal(dlg);
+  input.focus({preventScroll: true});
   const ok = await new Promise(res => {
     dlg.addEventListener('close', () => res(dlg.returnValue === 'ok'), {once: true});
   });
