@@ -8,11 +8,26 @@ on:
 permissions:
   contents: write
 
+# One build of this repo at a time: each takes the next release number, so two at once could take the same.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: [self-hosted, vps]
     steps:
       - uses: actions/checkout@v7
+
+      # The release number is the highest existing release + 1, so the numbers have no gaps: a build
+      # that fails or is deleted does not use one up.
+      - name: Pick the release number
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          last=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v" --paginate -q '.[].ref' \
+            | sed -n 's#^refs/tags/v\([0-9][0-9]*\)-.*#\1#p' | sort -n | tail -1)
+          echo "RELEASE_NUMBER=$(( ${last:-0} + 1 ))" >> "$GITHUB_ENV"
 
       # No build step: the deployable artifact is the script itself. The
       # deployer (vps-health) pulls server.py, drops it at
@@ -20,13 +35,13 @@ jobs:
       # launcher is embedded in server.py precisely so this stays one file.
       - name: Resolve tag
         id: art
-        run: echo "tag=v${GITHUB_RUN_NUMBER}-$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+        run: echo "tag=v${RELEASE_NUMBER}-$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Sanity-check the script parses
         run: python3 -c "import ast,sys; ast.parse(open('server.py').read())"
 
       - name: Bake version into the badge
-        run: sed -i "s/__OSMOSIS_VERSION__/v${GITHUB_RUN_NUMBER}/g" server.py
+        run: sed -i "s/__OSMOSIS_VERSION__/v${RELEASE_NUMBER}/g" server.py
 
       - name: Publish release
         env:
