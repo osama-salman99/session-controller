@@ -10438,7 +10438,6 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(500, {'ok': False, 'error': str(e)})
             return self._json(200, {
                 'ok': True,
-                'version': VERSION,
                 'sessions': sessions,
                 'available_mb': available_mem_mb(),
                 'headroom_mb': container_headroom_mb(droppable=True),
