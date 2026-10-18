@@ -9670,35 +9670,9 @@ dialog .actions button.danger:hover{background:var(--ember);
 </dialog>
 
 <div id="floats"><div id="msg"></div><div id="alerts"></div></div>
-<div id="osmosis-ver">__OSMOSIS_VERSION__</div>
+<div id="osmosis-ver" data-src="/version.json">__OSMOSIS_VERSION__</div>
+<script src="https://example.test/osmosis-badge.js"></script>
 <script>
-const BAKED = '__OSMOSIS_VERSION__';
-const verEl = document.getElementById('osmosis-ver');
-verEl.title = 'Version ' + BAKED;
-
-// Same wording the rest of the fleet uses. Driven by the session poll, which
-// already carries the running version, plus a slow /version.json check so the
-// chip still goes red on a tab that is backgrounded or logged out.
-function markStale(live) {
-  if (!live) return;
-  const stale = live !== BAKED;
-  verEl.classList.toggle('stale', stale);
-  verEl.title = stale
-    ? 'Running ' + live + '; this tab has cached ' + BAKED + '. Reload to update.'
-    : 'Version ' + BAKED + ' (latest)';
-}
-function checkVersion() {
-  fetch('/version.json?t=' + Date.now(), {cache: 'no-store'})
-    .then(r => r.ok ? r.json() : null)
-    .then(d => { if (d && d.version) markStale(d.version); })
-    .catch(() => {});
-}
-checkVersion();
-setInterval(checkVersion, 60000);
-// Also on coming back to the front (or out of the back-forward cache), so a reopened
-// home-screen app shows the right colour at once instead of up to a minute later.
-addEventListener('pageshow', checkVersion);
-document.addEventListener('visibilitychange', function () { if (!document.hidden) checkVersion(); });
 const list = document.getElementById('list');
 const msgEl = document.getElementById('msg');
 let busy = false, timer = null;
@@ -10340,7 +10314,6 @@ async function refresh() {
     document.getElementById('sub').textContent =
       nLive + ' live' +
       (j.retention ? ' · Retention: ' + j.retention : '');
-    markStale(j.version);
     renderAlerts(j.alerts || []);
   } catch (e) { /* a poll that fails is not worth interrupting anyone over */ }
 }
