@@ -10448,6 +10448,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlparse(self.path).path
+        # Reading is open on the loopback port (the deployer's probe, vps-health's name lookup),
+        # but changing anything always takes the login: otherwise any process on the VPS could
+        # start or stop sessions just by leaving out the forwarded headers.
+        if not self._proxied() and not self._authed():
+            return self._json(401, {'ok': False, 'error': 'not signed in'})
         if self._needs_auth():
             return
         # The login cookie covers every *.example.test site, so a page on any of them (two are
