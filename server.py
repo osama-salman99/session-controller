@@ -9200,12 +9200,13 @@ body{
 /* The list under the name is the only thing that scrolls. Full window width,
    so the scroll bar runs along the screen's edge rather than the column's, and
    cards fade out under the name instead of being cut off at a hard line. */
-#page{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;
+#page{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;
   margin:0 calc(50% - 50vw);
   padding:clamp(16px,2.6vw,26px) calc(50vw - 50%)
           calc(clamp(22px,4vw,40px) + env(safe-area-inset-bottom));
   -webkit-mask-image:linear-gradient(to bottom,transparent,#000 14px);
   mask-image:linear-gradient(to bottom,transparent,#000 14px)}
+#page::-webkit-scrollbar{display:none}
 
 /* ── header ───────────────────────────────────────────────────────────── */
 /* Above the list rather than over it. */
