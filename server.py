@@ -9142,14 +9142,14 @@ body{
   /* Touch: dvh, so hiding the iOS address bar doesn't leave the layout short
      by exactly the height of the address bar. env() keeps content clear of the
      notch and the home indicator under viewport-fit=cover. */
-  min-height:100vh;
-  min-height:100dvh;
+  /* The window itself never scrolls: the name stays put and only the list
+     under it moves. */
+  height:100vh;
+  height:100dvh;
+  overflow:hidden;
   display:flex;flex-direction:column;
-  padding:
-    calc(clamp(20px,4vw,44px) + env(safe-area-inset-top))
-    calc(clamp(14px,3.4vw,40px) + env(safe-area-inset-right))
-    calc(clamp(22px,4vw,40px) + env(safe-area-inset-bottom))
-    calc(clamp(14px,3.4vw,40px) + env(safe-area-inset-left));
+  padding:0 calc(clamp(14px,3.4vw,40px) + env(safe-area-inset-right))
+          0 calc(clamp(14px,3.4vw,40px) + env(safe-area-inset-left));
   -webkit-tap-highlight-color:transparent;
 }
 
@@ -9178,12 +9178,40 @@ body{
 /* Nothing should animate in a tab you are not looking at. */
 .field.rest{animation-play-state:paused}
 
-.wrap{position:relative;z-index:1;flex:1;
-  max-width:1180px;width:100%;margin:0 auto}
+.wrap{position:relative;z-index:1;flex:1;min-height:0;
+  max-width:1180px;width:100%;margin:0 auto;
+  display:flex;flex-direction:column}
+
+/* A home-screen app on iOS lays the page out 62pt short of the screen (812 of
+   874) and cuts off anything fixed or sized to the window there, which left a
+   dark band at the bottom. 100vh is the real height there, so the body, the
+   light, the page and the messages take that instead (as Care does), and the
+   badge is lowered by the same difference. */
+@media (display-mode:standalone){
+  html,body{overflow:hidden}
+  body{height:100vh}
+  .field,#floats{position:absolute}
+  .wrap{position:absolute;top:0;height:100vh;width:auto;
+    left:calc(clamp(14px,3.4vw,40px) + env(safe-area-inset-left));
+    right:calc(clamp(14px,3.4vw,40px) + env(safe-area-inset-right))}
+  html #osmosis-ver{position:absolute;bottom:calc(24px + 100% - 100vh)}
+}
+
+/* The list under the name is the only thing that scrolls. Full window width,
+   so the scroll bar runs along the screen's edge rather than the column's, and
+   cards fade out under the name instead of being cut off at a hard line. */
+#page{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;
+  margin:0 calc(50% - 50vw);
+  padding:clamp(16px,2.6vw,26px) calc(50vw - 50%)
+          calc(clamp(22px,4vw,40px) + env(safe-area-inset-bottom));
+  -webkit-mask-image:linear-gradient(to bottom,transparent,#000 14px);
+  mask-image:linear-gradient(to bottom,transparent,#000 14px)}
 
 /* ── header ───────────────────────────────────────────────────────────── */
-header{display:flex;align-items:flex-start;justify-content:space-between;
-  gap:14px;margin-bottom:clamp(16px,2.6vw,26px)}
+/* Above the list rather than over it. */
+header{flex:none;display:flex;align-items:flex-start;justify-content:space-between;
+  gap:14px;
+  padding:calc(clamp(20px,4vw,44px) + env(safe-area-inset-top)) 0 6px}
 .mark{font-size:clamp(26px,5vw,40px);font-weight:800;letter-spacing:-.035em;
   margin:0}
 /* The line under the wordmark carries the fleet summary the header used to
@@ -9628,7 +9656,7 @@ dialog .actions button.danger:hover{background:var(--ember);
     <button id="new" class="ghost add" title="Start a new session">+ New</button>
   </div>
 </header>
-<main>
+<main id="page">
   <div id="find">
     <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor"
          stroke-width="2" stroke-linecap="round">
@@ -10106,17 +10134,13 @@ function slideFrom(before) {
   }
 }
 
-// Opens a dialog with the page behind it pinned in place. A modal <dialog>
-// still lets a swipe scroll the page underneath, and on a phone focusing the
-// name field scrolls it too, to make room for the keyboard. Fixing the body at
-// its current offset stops both; closing puts it back where it was.
+// Opens a dialog with the list behind it held in place. A modal <dialog>
+// still lets a swipe scroll the list underneath; the window itself never
+// scrolls, so stopping the list is enough, and closing lets it move again.
 function openModal(dlg) {
-  const y = window.scrollY, b = document.body.style;
-  b.position = 'fixed'; b.top = -y + 'px'; b.left = '0'; b.right = '0';
-  dlg.addEventListener('close', () => {
-    b.position = b.top = b.left = b.right = '';
-    window.scrollTo(0, y);
-  }, {once: true});
+  const page = document.getElementById('page');
+  page.style.overflowY = 'hidden';
+  dlg.addEventListener('close', () => { page.style.overflowY = ''; }, {once: true});
   dlg.showModal();
 }
 
