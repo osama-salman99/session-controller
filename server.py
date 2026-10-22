@@ -9300,9 +9300,11 @@ main{padding-bottom:72px}
 /* ── plan usage ───────────────────────────────────────────────────────────
    The two bars from Health's Claude usage strip, in this page's own colours:
    how much of the plan is left before deciding what to start. The dot is the
-   account's state (green, amber when warned, red when over the limit). */
-.quota{display:flex;flex-wrap:wrap;align-items:center;gap:8px 30px;
-  margin:0 0 12px;padding:10px 14px;border-radius:14px;
+   account's state (green, amber when warned, red when over the limit).
+   It sits between the header and the list, outside the part that scrolls, so
+   it stays in view however far down the list you are. */
+.quota{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px 30px;
+  margin:12px 0 0;padding:10px 14px;border-radius:14px;
   background:var(--card);border:1px solid rgba(var(--lift),.12);
   color:var(--soft);text-decoration:none;font-size:12px;font-weight:500;
   transition:border-color .22s ease,background .22s ease}
@@ -9730,13 +9732,13 @@ dialog .actions button.danger:hover{background:var(--ember);
     <button id="new" class="ghost add" title="Start a new session">+ New</button>
   </div>
 </header>
+<a class="quota" id="quota" href="https://health.example.test/claude" hidden
+   title="Live plan usage, the same figures as /usage">
+  <span class="ql">Claude usage</span>
+  <span class="qw" id="q-5h">5-hour <b></b><span class="qbar"><i></i></span><span></span></span>
+  <span class="qw" id="q-7d">Weekly <b></b><span class="qbar"><i></i></span><span></span></span>
+</a>
 <main id="page">
-  <a class="quota" id="quota" href="https://health.example.test/claude" hidden
-     title="Live plan usage, the same figures as /usage">
-    <span class="ql">Claude usage</span>
-    <span class="qw" id="q-5h">5-hour <b></b><span class="qbar"><i></i></span><span></span></span>
-    <span class="qw" id="q-7d">Weekly <b></b><span class="qbar"><i></i></span><span></span></span>
-  </a>
   <div id="find">
     <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor"
          stroke-width="2" stroke-linecap="round">
