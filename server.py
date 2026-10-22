@@ -9332,8 +9332,9 @@ main{padding-bottom:72px}
 @media (prefers-reduced-motion:reduce){.quota .qbar i{transition:none}}
 
 /* ── search ───────────────────────────────────────────────────────────── */
-#find{position:relative;display:flex;align-items:center;gap:9px;
-  margin:0 0 14px;padding:0 8px 0 14px;height:46px;
+/* Pinned with the usage strip above the list, so it is always in reach. */
+#find{flex:none;position:relative;display:flex;align-items:center;gap:9px;
+  margin:12px 0 0;padding:0 8px 0 14px;height:46px;
   background:var(--card);
   border:1px solid rgba(var(--lift),.12);border-radius:14px;
   transition:border-color .22s ease,background .22s ease,box-shadow .22s ease}
@@ -9570,7 +9571,7 @@ dialog .actions button.danger:hover{background:var(--ember);
 @media (min-width:560px){
   /* Capped rather than full-bleed: a search field as wide as the whole grid
      reads as a page-wide input for something else entirely. */
-  #find{max-width:380px;margin-bottom:16px}
+  #find{max-width:380px}
   #list{gap:12px;grid-template-columns:repeat(auto-fill,minmax(232px,1fr))}
   .row{padding:15px 16px}
   .row .title{font-size:15px}
@@ -9738,19 +9739,19 @@ dialog .actions button.danger:hover{background:var(--ember);
   <span class="qw" id="q-5h">5-hour <b></b><span class="qbar"><i></i></span><span></span></span>
   <span class="qw" id="q-7d">Weekly <b></b><span class="qbar"><i></i></span><span></span></span>
 </a>
+<div id="find">
+  <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor"
+       stroke-width="2" stroke-linecap="round">
+    <circle cx="11" cy="11" r="7"/><path d="M16.5 16.5 21 21"/>
+  </svg>
+  <input id="q" type="search" autocomplete="off" spellcheck="false"
+         enterkeyhint="search" aria-label="Search sessions"
+         placeholder="Search sessions">
+  <span id="count" aria-live="polite"></span>
+  <button id="clear" type="button" hidden aria-label="Clear search"
+          title="Clear search">&times;</button>
+</div>
 <main id="page">
-  <div id="find">
-    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor"
-         stroke-width="2" stroke-linecap="round">
-      <circle cx="11" cy="11" r="7"/><path d="M16.5 16.5 21 21"/>
-    </svg>
-    <input id="q" type="search" autocomplete="off" spellcheck="false"
-           enterkeyhint="search" aria-label="Search sessions"
-           placeholder="Search sessions">
-    <span id="count" aria-live="polite"></span>
-    <button id="clear" type="button" hidden aria-label="Clear search"
-            title="Clear search">&times;</button>
-  </div>
   <div id="list"></div><div id="empty" hidden>No sessions yet.</div>
 </main>
 </div>
