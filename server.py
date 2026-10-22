@@ -38,6 +38,7 @@ plain 200 without any of that.
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import quote, urlparse
+import urllib.request
 import base64
 import hashlib
 import hmac
@@ -1481,6 +1482,46 @@ def new_session(title):
     with _LIST_LOCK:
         _LIST_CACHE['value'] = None
     return True, f'Starting “{title}”… it will appear in the Claude app shortly.'
+
+
+# ------------------------------------------------------------ plan usage --
+
+# How much of the Claude plan is used, for the strip above the list. vps-health
+# already reads this from Anthropic once a minute (the figures /usage shows), so
+# this asks it rather than reading the account a second way: one reader, one
+# set of numbers on both pages, and no second caller for Anthropic to throttle.
+# Health keeps it behind the same login as this page, so the viewer's own login
+# cookie is passed along; a request without one simply gets no strip.
+HEALTH_LIMITS_URL = os.environ.get('HEALTH_LIMITS_URL',
+                                   'http://127.0.0.1:8200/api/limits')
+_limits = {'at': 0.0, 'value': None}
+_LIMITS_LOCK = threading.Lock()
+
+
+def plan_limits(cookie):
+    """vps-health's quota reading, or None when it can't be had.
+
+    Cached 30 s: Health itself only refreshes once a minute, so asking more
+    often would only fetch the same numbers again.
+    """
+    with _LIMITS_LOCK:
+        if time.time() - _limits['at'] < 30 and _limits['value'] is not None:
+            return _limits['value']
+    if not cookie:
+        return None
+    req = urllib.request.Request(HEALTH_LIMITS_URL,
+                                 headers={'Cookie': f'{COOKIE_NAME}={cookie}'})
+    try:
+        with urllib.request.urlopen(req, timeout=5) as r:
+            value = json.loads(r.read(64_000).decode())
+    except Exception as e:
+        log(f'plan limits read failed: {e!r}')
+        return None
+    if not isinstance(value, dict):
+        return None
+    with _LIMITS_LOCK:
+        _limits.update(at=time.time(), value=value)
+    return value
 
 
 # -------------------------------------------------------------------- auth --
@@ -9256,6 +9297,38 @@ button{font-family:inherit}
 
 main{padding-bottom:72px}
 
+/* ── plan usage ───────────────────────────────────────────────────────────
+   The two bars from Health's Claude usage strip, in this page's own colours:
+   how much of the plan is left before deciding what to start. The dot is the
+   account's state (green, amber when warned, red when over the limit). */
+.quota{display:flex;flex-wrap:wrap;align-items:center;gap:8px 30px;
+  margin:0 0 12px;padding:10px 14px;border-radius:14px;
+  background:var(--card);border:1px solid rgba(var(--lift),.12);
+  color:var(--soft);text-decoration:none;font-size:12px;font-weight:500;
+  transition:border-color .22s ease,background .22s ease}
+.quota[hidden]{display:none}
+@media (hover:hover) and (pointer:fine){
+  .quota:hover{border-color:rgba(var(--lift),.22);background:var(--card-hi)}
+}
+.quota:active{background:var(--card-hi)}
+.quota .ql{font-weight:700;color:var(--text);display:flex;align-items:center;gap:7px;
+  white-space:nowrap}
+.quota .ql::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--live)}
+.quota.warn .ql::before{background:var(--amber)}
+.quota.bad .ql::before{background:var(--ember)}
+/* Fixed columns, so the two bars line up even when one reset reads "2h 50m"
+   and the other "5d 8h". */
+.quota .qw{display:grid;grid-template-columns:3.4em 5.4em minmax(36px,1fr) 7.6em;
+  align-items:center;gap:8px;flex:1 1 260px;min-width:0;white-space:nowrap}
+.quota .qw>span:last-child{text-align:right}
+.quota .qw b{font-weight:800;color:var(--text);font-variant-numeric:tabular-nums}
+.quota .qbar{height:6px;border-radius:3px;background:rgba(var(--lift),.10);overflow:hidden}
+.quota .qbar i{display:block;height:100%;width:0;border-radius:3px;background:var(--live);
+  transition:width .6s ease}
+.quota .qbar i.y{background:var(--amber)}
+.quota .qbar i.r{background:var(--ember)}
+@media (prefers-reduced-motion:reduce){.quota .qbar i{transition:none}}
+
 /* ── search ───────────────────────────────────────────────────────────── */
 #find{position:relative;display:flex;align-items:center;gap:9px;
   margin:0 0 14px;padding:0 8px 0 14px;height:46px;
@@ -9658,6 +9731,12 @@ dialog .actions button.danger:hover{background:var(--ember);
   </div>
 </header>
 <main id="page">
+  <a class="quota" id="quota" href="https://health.example.test/claude" hidden
+     title="Live plan usage, the same figures as /usage">
+    <span class="ql">Claude usage</span>
+    <span class="qw" id="q-5h">5-hour <b></b><span class="qbar"><i></i></span><span></span></span>
+    <span class="qw" id="q-7d">Weekly <b></b><span class="qbar"><i></i></span><span></span></span>
+  </a>
   <div id="find">
     <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor"
          stroke-width="2" stroke-linecap="round">
@@ -10354,6 +10433,48 @@ function schedule() {
 }
 document.addEventListener('visibilitychange', schedule);
 schedule();
+
+// Plan usage strip. Health re-reads the quota once a minute, so asking more
+// often would only fetch the same numbers again.
+(() => {
+  const box = document.getElementById('quota');
+  let qtimer;
+  const until = ts => {
+    const s = (ts || 0) - Date.now() / 1000;
+    if (s <= 0) return 'now';
+    const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+    return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`;
+  };
+  const fill = (el, w) => {
+    const [pct, bar, reset] = el.children;
+    const used = 100 * (w.utilization || 0);
+    pct.textContent = Math.round(100 - used) + '% left';
+    bar.firstChild.style.width = Math.min(100, used).toFixed(1) + '%';
+    bar.firstChild.className = used >= 85 ? 'r' : used >= 60 ? 'y' : '';
+    reset.textContent = 'resets in ' + until(w.reset);
+  };
+  const load = async () => {
+    try {
+      const r = await fetch('/api/limits', {cache: 'no-store'});
+      if (!r.ok) return;
+      const L = (await r.json()).limits;
+      if (!L || !(L.fetched > 0)) { box.hidden = true; return; }
+      fill(document.getElementById('q-5h'), L.five_h || {});
+      fill(document.getElementById('q-7d'), L.seven_d || {});
+      box.className = 'quota' + (L.status === 'rejected' ? ' bad'
+        : L.status === 'allowed_warning' ? ' warn' : '');
+      box.title = L.ok ? 'Live plan usage, the same figures as /usage'
+        : 'Last check failed, showing the previous reading';
+      box.hidden = false;
+    } catch (e) { /* no strip is better than a wrong one */ }
+  };
+  const go = () => {
+    clearInterval(qtimer);
+    if (!document.hidden) { load(); qtimer = setInterval(load, 60000); }
+  };
+  document.addEventListener('visibilitychange', go);
+  go();
+})();
 </script>
 """
 
@@ -10368,12 +10489,15 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     # -- helpers ------------------------------------------------------------
-    def _authed(self):
+    def _cookie(self):
         for part in self.headers.get('Cookie', '').split(';'):
             k, _, v = part.strip().partition('=')
             if k == COOKIE_NAME:
-                return cookie_valid(v)
-        return False
+                return v
+        return None
+
+    def _authed(self):
+        return cookie_valid(self._cookie())
 
     def _proxied(self):
         """Whether this arrived through Caddy rather than straight at the port.
@@ -10469,6 +10593,11 @@ class Handler(BaseHTTPRequestHandler):
                 'alerts': alerts(),
                 'retention': retention_text(),
             })
+        if path == '/api/limits':
+            # Only a valid login is passed on to Health, never whatever a
+            # caller on the loopback port happened to send.
+            cookie = self._cookie() if self._authed() else None
+            return self._json(200, {'ok': True, 'limits': plan_limits(cookie)})
         return self._send(404, 'not found', 'text/plain')
 
     def do_POST(self):
