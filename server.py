@@ -9274,9 +9274,10 @@ button{font-family:inherit}
   background:rgba(var(--lift),.04);
   border:1px solid rgba(var(--lift),.10);
   transition:color .22s ease,border-color .22s ease,background .22s ease}
+@media (hover:hover) and (pointer:fine){
 .ghost:hover,.ghost:focus-visible{color:var(--text);
   border-color:color-mix(in srgb,var(--rose) 50%,transparent);
-  background:rgba(var(--lift),.07)}
+  background:rgba(var(--lift),.07)}}
 
 /* Stop all wears the same ember as each card's Stop, so the two read as one
    action at two sizes. */
@@ -9284,16 +9285,18 @@ button{font-family:inherit}
 .ghost.add{color:#120E1A;font-weight:700;
   background:color-mix(in srgb,var(--rose) 88%,var(--deep));
   border-color:color-mix(in srgb,var(--rose) 70%,transparent)}
+@media (hover:hover) and (pointer:fine){
 .ghost.add:hover,.ghost.add:focus-visible{color:#120E1A;
   background:var(--rose);border-color:var(--rose);
-  box-shadow:0 0 26px color-mix(in srgb,var(--rose) 40%,transparent)}
+  box-shadow:0 0 26px color-mix(in srgb,var(--rose) 40%,transparent)}}
 .ghost[hidden]{display:none}
 .ghost.warn{color:color-mix(in srgb,var(--ember) 66%,var(--text));
   background:color-mix(in srgb,var(--ember) 13%,transparent);
   border-color:color-mix(in srgb,var(--ember) 34%,transparent)}
+@media (hover:hover) and (pointer:fine){
 .ghost.warn:hover,.ghost.warn:focus-visible{
   background:var(--ember);border-color:var(--ember);color:#120E1A;
-  box-shadow:0 0 26px color-mix(in srgb,var(--ember) 34%,transparent)}
+  box-shadow:0 0 26px color-mix(in srgb,var(--ember) 34%,transparent)}}
 
 main{padding-bottom:72px}
 
@@ -9363,8 +9366,9 @@ main{padding-bottom:72px}
   border:0;border-radius:9px;background:none;cursor:pointer;
   color:var(--soft);font-family:inherit;font-size:17px;line-height:1;
   transition:color .18s ease,background .18s ease}
+@media (hover:hover) and (pointer:fine){
 #clear:hover,#clear:focus-visible{color:var(--text);
-  background:rgba(var(--lift),.08)}
+  background:rgba(var(--lift),.08)}}
 #clear[hidden]{display:none}
 
 /* ── the cards ────────────────────────────────────────────────────────────
@@ -9477,10 +9481,11 @@ main{padding-bottom:72px}
 button.go{color:#120E1A;
   background:color-mix(in srgb,var(--rose) 88%,var(--deep));
   border-color:color-mix(in srgb,var(--rose) 70%,transparent)}
+@media (hover:hover) and (pointer:fine){
 button.go:hover:not(:disabled),button.go:focus-visible:not(:disabled){
   background:var(--rose);
   box-shadow:0 0 26px color-mix(in srgb,var(--rose) 40%,transparent);
-  transform:translateY(-1px)}
+  transform:translateY(-1px)}}
 /* Stop reads ember at rest — it is the button that takes a running thing away,
    and it should look like it before the pointer arrives. It is a lit outline
    rather than a fill because stopping keeps the session's history and can be
@@ -9490,9 +9495,10 @@ button.go:hover:not(:disabled),button.go:focus-visible:not(:disabled){
 button.stop{color:color-mix(in srgb,var(--ember) 66%,var(--text));
   background:color-mix(in srgb,var(--ember) 13%,transparent);
   border-color:color-mix(in srgb,var(--ember) 34%,transparent)}
+@media (hover:hover) and (pointer:fine){
 button.stop:hover:not(:disabled),button.stop:focus-visible:not(:disabled){
   background:var(--ember);border-color:var(--ember);color:#120E1A;
-  box-shadow:0 0 26px color-mix(in srgb,var(--ember) 34%,transparent)}
+  box-shadow:0 0 26px color-mix(in srgb,var(--ember) 34%,transparent)}}
 /* Touch: a finger has no hover, so the press carries the feedback. */
 button:active:not(:disabled){transform:scale(.985);transition-duration:90ms}
 /* Waiting is the resting state of a press that landed, not an error — so it
@@ -9546,7 +9552,8 @@ dialog .actions button{height:38px;padding:0 16px;border-radius:12px;
   border:1px solid rgba(var(--lift),.12);
   transition:background .22s ease,border-color .22s ease,color .22s ease,
              box-shadow .22s ease,transform .22s cubic-bezier(.2,.8,.3,1)}
-dialog .actions button:hover{color:var(--text);background:rgba(var(--lift),.09)}
+@media (hover:hover) and (pointer:fine){
+dialog .actions button:hover{color:var(--text);background:rgba(var(--lift),.09)}}
 dialog .actions button.go{color:#120E1A;
   background:color-mix(in srgb,var(--rose) 88%,var(--deep));
   border-color:color-mix(in srgb,var(--rose) 70%,transparent)}
@@ -9556,9 +9563,10 @@ dialog .actions button.go{color:#120E1A;
 dialog .actions button.danger{color:#120E1A;
   background:color-mix(in srgb,var(--ember) 90%,#3D1200);
   border-color:color-mix(in srgb,var(--ember) 70%,transparent)}
+@media (hover:hover) and (pointer:fine){
 dialog .actions button.danger:hover{background:var(--ember);
   box-shadow:0 0 26px color-mix(in srgb,var(--ember) 40%,transparent);
-  transform:translateY(-1px)}
+  transform:translateY(-1px)}}
 
 /* ── wider screens ────────────────────────────────────────────────────────
    Only sizes and column counts change from here down; the card's structure is
@@ -9679,8 +9687,9 @@ dialog .actions button.danger:hover{background:var(--ember);
   background:none;border:0;color:var(--soft);font-size:17px;line-height:1;
   cursor:pointer;border-radius:9px;
   transition:color .18s ease,background .18s ease}
+@media (hover:hover) and (pointer:fine){
 .alert button:hover{color:var(--ember);
-  background:color-mix(in srgb,var(--ember) 14%,transparent)}
+  background:color-mix(in srgb,var(--ember) 14%,transparent)}}
 
 /* The transient toast. Shrink-wrapped around its text and centred, so it reads
    as a passing message rather than another card — the pinned alerts below it
@@ -10223,7 +10232,12 @@ function slideFrom(before) {
 function openModal(dlg) {
   const page = document.getElementById('page');
   page.style.overflowY = 'hidden';
-  dlg.addEventListener('close', () => { page.style.overflowY = ''; }, {once: true});
+  // On a phone, closing hands focus back to the button that opened the dialog,
+  // which then shows as lit until the next tap somewhere else.
+  dlg.addEventListener('close', () => {
+    page.style.overflowY = '';
+    if (matchMedia('(hover:none)').matches) document.activeElement?.blur();
+  }, {once: true});
   dlg.showModal();
 }
 
