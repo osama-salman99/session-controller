@@ -40,6 +40,10 @@ jobs:
       - name: Sanity-check the script parses
         run: python3 -c "import ast,sys; ast.parse(open('server.py').read())"
 
+      # An unread request body must never be left for the next visitor's request.
+      - name: Test request bodies are always read
+        run: python3 tests/test_request_body.py
+
       - name: Bake version into the badge
         run: sed -i "s/__OSMOSIS_VERSION__/v${RELEASE_NUMBER}/g" server.py
 

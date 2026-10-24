@@ -10544,16 +10544,34 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
         return True
 
-    def _body(self):
+    def parse_request(self):
+        # Read the whole body before any route runs. Caddy reuses this connection for the next
+        # visitor, so a reply sent without reading the body (a refused login, a GET that carried
+        # one) left those bytes to be parsed as the start of *their* request - with their login
+        # cookie attached. An anonymous GET could plant /api/sessions, which then
+        # ran with the next visitor's login. A body too big to read, or chunked, ends the connection.
+        if not super().parse_request():
+            return False
+        self._raw_body = b''
         try:
-            n = int(self.headers.get('Content-Length', '0'))
+            n = int(self.headers.get('Content-Length', '0') or '0')
         except ValueError:
-            return {}
-        if n <= 0 or n > 64_000:
+            n = -1
+        if self.headers.get('Transfer-Encoding') or n < 0 or n > 64_000:
+            self.close_connection = True
+        elif n:
+            try:
+                self._raw_body = self.rfile.read(n)
+            except OSError:
+                self.close_connection = True
+        return True
+
+    def _body(self):
+        if not self._raw_body:
             return {}
         try:
-            return json.loads(self.rfile.read(n).decode())
-        except (ValueError, OSError):
+            return json.loads(self._raw_body.decode())
+        except ValueError:
             return {}
 
     # -- routes -------------------------------------------------------------
