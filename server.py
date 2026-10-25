@@ -1580,18 +1580,18 @@ def cookie_valid(value):
 # a small panel of things you set and reset. Each slider is a track with a gap cut around its
 # handle, so the handle never sits on its own colour and still reads at 16 pixels.
 #
-# The favicon draws it flat in pink on a dark tile of the same hue. The home-screen icons below
-# are the same logo drawn as lit glass on that tile, rendered to PNG once and pasted in.
+# The favicon draws it flat with no tile behind it: deep pink on a light tab bar, bright pink on a
+# dark one. The home-screen icons below are the same logo drawn as lit glass on a dark tile,
+# rendered to PNG once and pasted in.
 FAVICON = (
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64"><defs><linear'
-    'Gradient id="t" x1=".15" y1="0" x2=".85" y2="1"><stop offset="0" stop-color="#411726"/><stop off'
-    'set="1" stop-color="#210511"/></linearGradient></defs><rect width="64" height="64" rx="14" fill='
-    '"url(#t)"/><g transform="translate(32 32) scale(.74) translate(-50 -50)" fill="#FF8FC2" color="#'
-    'FF8FC2"><mask id="sessionfm" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><re'
-    'ct width="100" height="100" fill="#fff"/><circle cx="40" cy="36" r="13.5" fill="#000"/><circle c'
-    'x="60" cy="64" r="13.5" fill="#000"/></mask><path mask="url(#sessionfm)" d="M22 36H78M22 64H78" '
-    'stroke="currentColor" stroke-width="7.5" stroke-linecap="round" fill="none"/><circle cx="40" cy='
-    '"36" r="9"/><circle cx="60" cy="64" r="9"/></g></svg>')
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64"><style>.i{colo'
+    'r:#D84C7E}@media (prefers-color-scheme:dark){.i{color:#FF8FC2}}</style><defs></defs><g transform='
+    '"translate(32 32) scale(1.191) translate(-32 -32)"><g class="i" transform="translate(32 32) scale'
+    '(0.74) translate(-50 -50)" fill="currentColor"><mask id="sessionfm" maskUnits="userSpaceOnUse" x='
+    '"0" y="0" width="100" height="100"><rect width="100" height="100" fill="#fff"/><circle cx="40" cy'
+    '="36" r="13.5" fill="#000"/><circle cx="60" cy="64" r="13.5" fill="#000"/></mask><path mask="url('
+    '#sessionfm)" d="M22 36H78M22 64H78" stroke="currentColor" stroke-width="7.5" stroke-linecap="roun'
+    'd" fill="none"/><circle cx="40" cy="36" r="9"/><circle cx="60" cy="64" r="9"/></g></g></svg>')
 
 # The home-screen app, as PNGs because iPhone Safari ignores an SVG favicon and a phone's home
 # screen wants bitmaps. The release publishes only this file, so they are baked in rather than
@@ -1599,31 +1599,19 @@ FAVICON = (
 # maskable one (Android crops that to a circle), and a 32px transparent favicon.png.
 ICON_PNGS = {name: base64.b64decode(data) for name, data in {
   '/favicon.png': (
-    'iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAEzElEQVR42qWXXWxURRTHf7P3'
-    '7kdL201bbClQsMVClUhAWuNHJRWERFKISBAJihAffIAYH9QXEn0iUTQhMT6IaYKSiCEmvABB'
-    'AtFgItImqEg2FEoKhYalQAvtVrqf9/jQvXs/9rM4u7mZOzP3nDn/Oed/zihsbWVNyxxDZxfQ'
-    'JdCiwC/pOZGpnvlMvyLmiNjfrPXpfkyEflFy1OuRr8+O3Lxlzimz83JdyxYU+wVVidgEIaT/'
-    'lnrJPZfeg7Wp9GJLFoghEfEY752/P/QjgAbQWb9wM0r9AAQsgdO3uqBy82OFX8GGWb5gXzg2'
-    'HlIvzWxt0LRUH0KV2+psZXmUF1CczxARGdeS2iKtuaJ6N7AqH+RuxdOD3C7L6Rco/IYmSR2h'
-    'S5Rb2fQcTWyP6RyfIF26AS3kcSanlY9mdUGHFnlCB/EXgty0utxXRueTbdTOCHJx6Cp/Dl4q'
-    'jEheWfYRFdBLCa+5NbP4auvH1AdrM0d47O/f2HO0G0MsFPIqz4ngVEd3L66rrOH1tlX4dC9n'
-    'Lp/nr8E+Pnr1HYdygK6lKzh79QKnQz1s71hPdUWV3YFwBSixRILDvScZHht1HJ/uhun9NVvo'
-    'bG0H4J+b/SgUy+a3kqu1Pf4Up0M9tDcvpr1pMcVaY009Hx7e5/AxjyAWTAI3RoYzHwS8Pgwx'
-    'eBifzClwIjaJpNeV0gZHwjannTJZvTizWezOpFAsqJuLX/cxHBnlztgou155k7deWOsQlkgl'
-    '2bp/NwN3hmhtaELXtGwCsvlGNBnnyu1BxMWOupvRDAz6h284wuubX3+iwl/GumUr0DwadyP3'
-    '+ez4AQbuDAFwKTxQQqhmhy6Aer62SbKzV+7wKvcHCJZVEB4bwTCM/OElJZIXoBfLXvbw+jc2'
-    'yUR0sqTwcm8kH0/oxbJXdlxbmkpmxwK1gkfSAyKlMpqYPD71S0ePUorZ1XWU+8pyGCI2WZZs'
-    'EUEvNXsVKj46W9vYve5dHqusJmmkOHL+Fz4//h3xZKJoTtCzCwbFwrpGfLo3JwrmWCKV5NKt'
-    'AVrq5/Hl5g/QNX3KqTwab7SvJhqPsffEQeqraqivqiGWTNB3+3oabUuS7rZ658pNbO9YX5RU'
-    'Lty4wrbuT1i7pCOj3N5ee6aTvSe+57kFT7Nn404Avj1zhH0nDzlQ0N2ZcH5tQ0msFk3GQYSK'
-    'QFnO+Rn+chQeool4Zqxp5uys49PdEH9x4iDX74Xxe72uCggHx41MjCFAz0CITe2rs1b0XguR'
-    'khQjEw84+PtxYsk4h879nHZgG/MuDzbK/wkvpWDPxp2sW7oio3x4fJQd3Z9y/V44P0+YLrc8'
-    '2Cj5C808FVIORnu2aTFLGlu4G3nAqdA5ItGHRQrcNALLquZEFcr/qKRSqOQqxo6GSMwD9JtU'
-    'YZKKY6d5SYUMeTm+t0MsTvJy5wgF/R5Ejlk7txRYbGexlgMRsdklTrY0NyJZssRpiMgxtbx8'
-    'XkPSk7qMkspSspebpgs6bYGzFyTi17VFWjgxNtEQqBgU1AYEVSx75aTsYmV9NoKiYEd/bPQP'
-    'DeB2bOLiLG9lnyBrUAQK3nSLOVrR+6OMiVLbriXuH85cTgGGE5FQna/8AKi4CNUoCTqL1twe'
-    'X/jmNPVuQAzoE5FuEt63r6Xu9Zp6/wMlQGBHWwbekAAAAABJRU5ErkJggg=='
-  ),
+    'iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAACeElEQVR42u1WS0iUURg95/9n'
+    'srEHaaFBz0WE9rKgaJV7mVEjEGoRPRZCEEmrmHD60TF0FxFthKRdoptyxshdraIwKtKcojZJ'
+    'UGIGFjONM3NPC8dy8jEjxkQwZ3Xh/7jfuee795wfKKCAfwzmWjjY2Ohe83FDmac4NrG191os'
+    'bwTU0GNHYsMOYJoIrhUQB9RtJ60LOx+0TC6XgJWtIBJ9dZ1QgODaNOMigqeMy4TkONZyCbhm'
+    'FsO+5qO2eAnESoFDleHWkyP1znYkzbkFxKuODKZ8APoi3isBUMdy6ij8gIWOilDwXgYBG1YX'
+    'iJK0LG8BgEkdArngKSUcBtAnwhDcn/PQpS4A6zNGIGl0VlkRAFCKLr6XFQUAi1ixFNkFjs4Z'
+    'AWyrhimdSFFuSmMAsG6V9ehrVF/AabaZm8i4bN2dZqKnRvDn0twWE7J5J+dXEKkN1MOgB+Qf'
+    'p5S/IhzsyIsPvPE2VwlsErmDwCdJtyr7gwMFGy0gr2GU9bX4AjUAzwjYSOldytaN3X1tz/NC'
+    'YMQbuEzyaqZLKkELDTOWm5XA+1p/+ZRxHxflyU07De0KtYVfe509pHlJzGfZmijxWNvKe1u+'
+    'j3ids6IpoxhLWInufaH2zxlOOCXXAIkq5igKwVYAYcLUzd8cAFg6Hk1VA7hPqp5gHQi45ToN'
+    '4EBGFlDcvBTZjVE8zWT14tb763v8dy9smZMFtNgoY/zgrHzIkkTp1eOF01LGQE/S2REn8AJC'
+    '0shq/2uXUI5jRZ7pIYEj8xC4WdkfPL+sP6KsQrS0GDtJH4DbSsssaFJEa0Xx3qa8+QAAfGi4'
+    '6IlFPaXfNo2PHezsTBRstoD/Aj8Bmkvu8D76BR0AAAAASUVORK5CYII='),
   '/apple-touch-icon.png': (
     'iVBORw0KGgoAAAANSUhEUgAAALQAAAC0CAIAAACyr5FlAABsU0lEQVR42r29Waxt2XUdNudc'
     'e+/T3P6+vupV+6phJ7GTRFokRXWkG9iykgixf9LIyFeQAPFXfvKVjwABAgQBghgB4iYOEMeS'
