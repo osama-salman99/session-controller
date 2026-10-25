@@ -1583,6 +1583,13 @@ def cookie_valid(value):
 # The favicon draws it flat with no tile behind it: deep pink on a light tab bar, bright pink on a
 # dark one. The home-screen icons below are the same logo drawn as lit glass on a dark tile,
 # rendered to PNG once and pasted in.
+# The service's colour, written with its icons from the icon generator's one colour table and pasted in
+# like them: the page's --rose is this, and the launcher reads it from /brand.css.
+BRAND_CSS = '''/* session's colour, the same one its icons use. */
+:root { --brand: #FF4F9C; --brand-ink: #FF4F9C; --brand-deep: #6E1238; --session: #FF4F9C; --session-ink: #FF4F9C; }
+@media (prefers-color-scheme: light) { :root { --brand-ink: #BF3B75; --session-ink: #BF3B75; } }
+'''
+
 FAVICON = (
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64"><style>.i{colo'
     'r:#D84C7E}@media (prefers-color-scheme:dark){.i{color:#FF8FC2}}</style><defs></defs><g transform='
@@ -9094,6 +9101,7 @@ PAGE = r"""<!doctype html>
 <meta name="theme-color" content="#120E1A" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="/manifest.json">
+<link rel="stylesheet" href="/brand.css">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
@@ -9137,7 +9145,7 @@ PAGE = r"""<!doctype html>
    departure is marked "Touch:" below. */
 :root{
   --night:#120E1A; --text:#F1EDF7; --soft:#A79FBC;
-  --rose:#FF4D9D;    /* this service's colour on the launcher — interaction */
+  --rose:var(--brand);    /* this service's colour, from /brand.css (its icon's pink) — interaction */
   --violet:#7C5CFF;  /* launcher's Coder — the cold end of the family */
   --orchid:#C24BFF;  /* this page's own third hue, so the field is a family */
   --live:#55C157;    /* launcher's Home — a running session */
@@ -9165,7 +9173,7 @@ PAGE = r"""<!doctype html>
 @media (prefers-color-scheme:light){
   :root{
     --night:#F5F1FA; --text:#1E1729; --soft:#625A73;
-    --rose:#E0307F; --live:#2F9E3C; --ember:#E0402A;
+    --rose:var(--brand-ink); --live:#2F9E3C; --ember:#E0402A;
     --glass:rgba(255,255,255,.94);
     --lift:50,25,80;
     --card:rgba(255,255,255,.4);
@@ -10607,6 +10615,8 @@ class Handler(BaseHTTPRequestHandler):
         # There is nothing in it worth an auth check.
         if path == '/favicon.svg':
             return self._send(200, FAVICON, 'image/svg+xml')
+        if path == '/brand.css':
+            return self._send(200, BRAND_CSS, 'text/css; charset=utf-8')
         # Same for the home-screen app's manifest and icons: a phone fetches them without the
         # login cookie when the page is added to its home screen.
         if path in ICON_PNGS:
