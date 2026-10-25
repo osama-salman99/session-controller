@@ -1524,6 +1524,29 @@ def plan_limits(cookie):
     return value
 
 
+# The usage bar is defined once, in Health's usage.js, and every page that
+# shows the plan limits loads that one file. This page is on another host, so
+# it is passed through from Health here rather than copied. Kept 5 minutes, and
+# the last good copy is kept on when Health can't be reached.
+HEALTH_USAGE_JS_URL = HEALTH_LIMITS_URL.rsplit('/api/', 1)[0] + '/usage.js'
+_usage_js = {'at': 0.0, 'value': None}
+
+
+def usage_bar_js():
+    with _LIMITS_LOCK:
+        if time.time() - _usage_js['at'] < 300 and _usage_js['value']:
+            return _usage_js['value']
+    try:
+        with urllib.request.urlopen(HEALTH_USAGE_JS_URL, timeout=5) as r:
+            value = r.read(200_000)
+    except Exception as e:
+        log(f'usage bar script read failed: {e!r}')
+        return _usage_js['value']
+    with _LIMITS_LOCK:
+        _usage_js.update(at=time.time(), value=value)
+    return value
+
+
 # -------------------------------------------------------------------- auth --
 
 COOKIE_NAME = 'osmosis_sso'    # shared across every *.example.test admin surface
@@ -9090,6 +9113,7 @@ PAGE = r"""<!doctype html>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@300;500;800&display=swap" rel="stylesheet">
 <title>Sessions</title>
+<script src="/usage.js" defer></script>
 <style>
 /* ── Atmosphere ───────────────────────────────────────────────────────────
    The launcher at example.test is a field of coloured light with glass tiles
@@ -9327,12 +9351,10 @@ main{padding-bottom:72px}
   align-items:center;gap:8px;flex:1 1 260px;min-width:0;white-space:nowrap}
 .quota .qw>span:last-child{text-align:right}
 .quota .qw b{font-weight:800;color:var(--text);font-variant-numeric:tabular-nums}
-.quota .qbar{height:6px;border-radius:3px;background:rgba(var(--lift),.10);overflow:hidden}
-.quota .qbar i{display:block;height:100%;width:0;border-radius:3px;background:var(--live);
-  transition:width .6s ease}
-.quota .qbar i.y{background:var(--amber)}
-.quota .qbar i.r{background:var(--ember)}
-@media (prefers-reduced-motion:reduce){.quota .qbar i{transition:none}}
+/* The bar itself is Health's shared one (usage.js); this only gives it the
+   page's colours. */
+.quota usage-bar{--ub-track:rgba(var(--lift),.10);--ub-ok:var(--live);
+  --ub-warn:var(--amber);--ub-bad:var(--ember)}
 
 /* ── search ───────────────────────────────────────────────────────────── */
 /* Pinned with the usage strip above the list, so it is always in reach. */
@@ -9745,8 +9767,8 @@ dialog .actions button.danger:hover{background:var(--ember);
 <a class="quota" id="quota" href="https://health.example.test/claude" hidden
    title="Live plan usage, the same figures as /usage">
   <span class="ql">Claude usage</span>
-  <span class="qw" id="q-5h">5-hour <b></b><span class="qbar"><i></i></span><span></span></span>
-  <span class="qw" id="q-7d">Weekly <b></b><span class="qbar"><i></i></span><span></span></span>
+  <span class="qw" id="q-5h">5-hour <b></b><usage-bar span="18000"></usage-bar><span></span></span>
+  <span class="qw" id="q-7d">Weekly <b></b><usage-bar span="604800"></usage-bar><span></span></span>
 </a>
 <div id="find">
   <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor"
@@ -10456,19 +10478,11 @@ schedule();
 (() => {
   const box = document.getElementById('quota');
   let qtimer;
-  const until = ts => {
-    const s = (ts || 0) - Date.now() / 1000;
-    if (s <= 0) return 'now';
-    const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
-    return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`;
-  };
   const fill = (el, w) => {
     const [pct, bar, reset] = el.children;
-    const used = 100 * (w.utilization || 0);
-    pct.textContent = Math.round(100 - used) + '% left';
-    bar.firstChild.style.width = Math.min(100, used).toFixed(1) + '%';
-    bar.firstChild.className = used >= 85 ? 'r' : used >= 60 ? 'y' : '';
-    reset.textContent = 'resets in ' + until(w.reset);
+    pct.textContent = Math.round(100 - 100 * (w.utilization || 0)) + '% left';
+    bar.update(w);
+    reset.textContent = 'resets in ' + customElements.get('usage-bar').until(w.reset);
   };
   const load = async () => {
     try {
@@ -10476,6 +10490,7 @@ schedule();
       if (!r.ok) return;
       const L = (await r.json()).limits;
       if (!L || !(L.fetched > 0)) { box.hidden = true; return; }
+      await customElements.whenDefined('usage-bar');
       fill(document.getElementById('q-5h'), L.five_h || {});
       fill(document.getElementById('q-7d'), L.seven_d || {});
       box.className = 'quota' + (L.status === 'rejected' ? ' bad'
@@ -10633,6 +10648,11 @@ class Handler(BaseHTTPRequestHandler):
             # caller on the loopback port happened to send.
             cookie = self._cookie() if self._authed() else None
             return self._json(200, {'ok': True, 'limits': plan_limits(cookie)})
+        if path == '/usage.js':
+            js = usage_bar_js()
+            if not js:
+                return self._send(503, 'usage bar unavailable', 'text/plain')
+            return self._send(200, js, 'application/javascript; charset=utf-8')
         return self._send(404, 'not found', 'text/plain')
 
     def do_POST(self):
