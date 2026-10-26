@@ -9787,7 +9787,7 @@ dialog .actions button.danger:hover{background:var(--ember);
     <div class="body">
       <h2>New session</h2>
       <p>Starts a fresh Claude session on the VPS, bridged to the app.</p>
-      <input id="newname" maxlength="60" placeholder="Name, e.g. Cart"
+      <input id="newtitle" maxlength="60" placeholder="What it’s for, e.g. Cart fixes"
              autocomplete="off" autocapitalize="words" spellcheck="false">
     </div>
     <div class="actions">
@@ -10305,7 +10305,7 @@ function confirmDialog(title, bodyHtml, okLabel, danger) {
 
 async function askNew() {
   const dlg = document.getElementById('newdlg');
-  const input = document.getElementById('newname');
+  const input = document.getElementById('newtitle');
   input.value = '';
   openModal(dlg);
   input.focus({preventScroll: true});
@@ -10334,7 +10334,7 @@ async function askNew() {
 document.getElementById('new').onclick = askNew;
 // Enter in the name field means Start. Left to the form, it presses the first
 // button in it — Cancel — so typing a name and hitting Enter threw it away.
-document.getElementById('newname').onkeydown = e => {
+document.getElementById('newtitle').onkeydown = e => {
   if (e.key !== 'Enter' || e.isComposing) return;
   e.preventDefault();
   document.getElementById('newdlg').close('ok');
