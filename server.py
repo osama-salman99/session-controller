@@ -9315,6 +9315,9 @@ header{flex:none;display:flex;align-items:flex-start;justify-content:space-betwe
 .tagline{margin:5px 0 0;font-size:clamp(12.5px,2vw,15px);font-weight:300;
   color:var(--soft);font-variant-numeric:tabular-nums;
   min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* Two facts side by side, told apart by weight and space instead of a dot. */
+#sub span+span{margin-left:14px}
+#sub span:first-child{color:var(--text);font-weight:500}
 .head{min-width:0}
 
 /* + New is a glass chip in shape; .add lights it in Resume's pink, since
@@ -9486,8 +9489,33 @@ main{padding-bottom:72px}
   overflow:hidden}
 .facts{grid-area:facts;align-self:start;color:var(--soft);
   font-size:11.5px;font-weight:300;margin-top:9px;line-height:1.45;
-  font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.facts .err{color:color-mix(in srgb,var(--ember) 62%,var(--text));font-weight:500}
+  font-variant-numeric:tabular-nums;overflow-wrap:anywhere;
+  display:flex;flex-wrap:wrap;align-items:center;gap:5px 9px}
+.facts .err{flex-basis:100%;
+  color:color-mix(in srgb,var(--ember) 62%,var(--text));font-weight:500}
+
+/* What a live session is doing, coloured by what it asks of you: green is
+   working, grey is resting, amber is waiting on you, violet is a shell. */
+.state{--s:var(--soft);padding:2px 8px;border-radius:999px;
+  background:color-mix(in srgb,var(--s) 15%,transparent);
+  border:1px solid color-mix(in srgb,var(--s) 32%,transparent);
+  color:color-mix(in srgb,var(--s) 72%,var(--text));
+  font-size:10.5px;font-weight:600;letter-spacing:.01em;line-height:1.35}
+.state.busy{--s:var(--live)}
+.state.wait{--s:var(--amber)}
+.state.shell{--s:var(--violet)}
+.state.starting{--s:var(--rose)}
+
+/* Memory: on a phone card there is no room beside the hero, so it joins the
+   line under the gauge. From 560px it shares the hero's line at the far end:
+   both say how heavy the session is, and there it lines up down a column. */
+.mem.beside{display:none}
+@media (min-width:560px){
+  .mem.inline{display:none}
+  .mem.beside{display:block;grid-area:num;justify-self:end;align-self:end;
+    margin-bottom:1px;color:var(--soft);font-weight:300;
+    font-variant-numeric:tabular-nums}
+}
 
 /* The card's hero: the one number anyone opens this page to read. */
 .ctxbig{grid-area:num;margin-top:11px;
@@ -9639,6 +9667,7 @@ dialog .actions button.danger:hover{background:var(--ember);
   .row .ctxbig.compacted{font-size:17px}
   .row .ctxbig .unit{font-size:11px}
   .row .facts{font-size:12px;margin-top:11px}
+  .row .mem.beside{font-size:12px}
 }
 
 @media (min-width:860px){
@@ -9675,6 +9704,7 @@ dialog .actions button.danger:hover{background:var(--ember);
 
   .row .gauge{margin-top:12px;height:5px}
   .row .facts{font-size:12.5px;margin-top:12px}
+  .row .mem.beside{font-size:12.5px;margin-bottom:3px}
   .row>button{margin-top:16px;height:38px;font-size:13px}
 }
 
@@ -10200,17 +10230,16 @@ function render(sessions) {
     // question is always "which of these do I stop", and that is the number
     // that answers it. The context reading is not repeated here — it is the
     // card's hero number.
-    const facts = [ago(s.mtime),
-                   s.live && s.status ? s.status : '',
-                   s.live && s.rss_mb ? s.rss_mb + 'MB' : '']
-      .filter(Boolean).join(' · ') +
-      (s.error ? ' · <span class="err">' + esc(s.error) + '</span>' : '');
+    const mem = where => s.live && s.rss_mb
+      ? '<span class="mem ' + where + '" title="Memory in use">' + s.rss_mb + ' MB</span>' : '';
+    const facts = statePill(s) + '<span>' + ago(s.mtime) + '</span>' + mem('inline') +
+      (s.error ? '<span class="err">' + esc(s.error) + '</span>' : '');
     const dot = s.live ? (s.status === 'busy' ? ' busy' : ' on')
                        : (s.starting ? ' starting' : '');
     row.innerHTML =
       '<span class="dot' + dot + '"></span>' +
       '<div class="meta"><div class="title"></div>' +
-      ctxHero(s.ctx) + ctxGauge(s.ctx) +
+      ctxHero(s.ctx) + mem('beside') + ctxGauge(s.ctx) +
       '<div class="facts">' + facts + '</div></div>';
     if (s.helper) {
       const tag = document.createElement('span');
@@ -10243,6 +10272,26 @@ function render(sessions) {
     list.appendChild(row);
   }
   slideFrom(before);
+}
+
+// The pill naming what a live (or starting) session is doing. Claude has a few
+// words for "waiting on you"; they all get the one amber pill.
+const STATES = {
+  busy:            ['busy',  'Busy',    'Working on a reply'],
+  idle:            ['',      'Idle',    'Waiting for your next message'],
+  shell:           ['shell', 'Shell',   ''],
+  waiting:         ['wait',  'Waiting', 'Needs your answer or permission'],
+  needs_input:     ['wait',  'Waiting', 'Needs your answer or permission'],
+  requires_action: ['wait',  'Waiting', 'Needs your answer or permission'],
+  blocked:         ['wait',  'Waiting', 'Needs your answer or permission'],
+};
+function statePill(s) {
+  if (s.starting && !s.live) return '<span class="state starting">Starting</span>';
+  if (!s.live || !s.status) return '';
+  const [cls, label, hint] = STATES[s.status] ||
+    ['', s.status.charAt(0).toUpperCase() + s.status.slice(1).replace(/_/g, ' '), ''];
+  return '<span class="state ' + cls + '"' + (hint ? ' title="' + hint + '"' : '') +
+         '>' + esc(label) + '</span>';
 }
 
 function slideFrom(before) {
@@ -10492,9 +10541,9 @@ async function refresh() {
     render(lastSessions);
     const nLive = (j.sessions || []).filter(s => s.live).length;
     document.getElementById('stopall').hidden = !nLive;
-    document.getElementById('sub').textContent =
-      nLive + ' live' +
-      (j.retention ? ' · Retention: ' + j.retention : '');
+    document.getElementById('sub').innerHTML =
+      '<span>' + nLive + ' live</span>' +
+      (j.retention ? '<span>History kept ' + esc(j.retention) + '</span>' : '');
     renderAlerts(j.alerts || []);
   } catch (e) { /* a poll that fails is not worth interrupting anyone over */ }
 }
