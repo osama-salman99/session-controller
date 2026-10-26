@@ -9431,7 +9431,10 @@ main{padding-bottom:72px}
    same DOM the list used, so there is still only one markup path. The rows are
    auto/auto/auto/1fr/auto: cards stretch to the tallest in their grid row and
    the slack collects above the button, so every button in a row lines up. */
-#list{display:grid;gap:10px;grid-template-columns:repeat(2,minmax(0,1fr))}
+/* Every card the height of the tallest, so the grid stays an even grid
+   whatever a card holds (a wrapped line, an error); buttons sit on one line. */
+#list{display:grid;gap:10px;grid-template-columns:repeat(2,minmax(0,1fr));
+  grid-auto-rows:1fr}
 
 .row{
   position:relative;isolation:isolate;overflow:hidden;
