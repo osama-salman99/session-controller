@@ -9493,13 +9493,15 @@ main{padding-bottom:72px}
 .facts{grid-area:facts;align-self:start;color:var(--soft);
   font-size:11.5px;font-weight:300;margin-top:9px;line-height:1.45;
   font-variant-numeric:tabular-nums;overflow-wrap:anywhere;
-  display:flex;flex-wrap:wrap;align-items:center;gap:5px 9px}
-.facts .err{flex-basis:100%;
+  display:flex;align-items:center;gap:9px;white-space:nowrap;min-width:0}
+/* An error takes the time's place on the same line, cut short rather than
+   wrapped, so a failed card stays the size of every other card. */
+.facts .err{min-width:0;overflow:hidden;text-overflow:ellipsis;
   color:color-mix(in srgb,var(--ember) 62%,var(--text));font-weight:500}
 
 /* What a live session is doing: orange is working, green is ready for you,
    red is waiting on your answer, violet is a shell, pink is starting. */
-.state{--s:var(--soft);padding:2px 8px;border-radius:999px;
+.state{--s:var(--soft);flex:none;padding:2px 8px;border-radius:999px;
   background:color-mix(in srgb,var(--s) 15%,transparent);
   border:1px solid color-mix(in srgb,var(--s) 32%,transparent);
   color:color-mix(in srgb,var(--s) 72%,var(--text));
@@ -9510,13 +9512,13 @@ main{padding-bottom:72px}
 .state.shell{--s:var(--violet)}
 .state.starting{--s:var(--rose)}
 
-/* Memory: on a phone card there is no room beside the hero, so it joins the
-   line under the gauge. From 560px it shares the hero's line at the far end:
+/* Memory: a phone card has room for neither it beside the hero nor a third
+   item under the gauge, and a wrapped line would make that card taller than
+   the rest, so it shows only from 560px, at the far end of the hero's line:
    both say how heavy the session is, and there it lines up down a column. */
-.mem.beside{display:none}
+.mem{display:none}
 @media (min-width:560px){
-  .mem.inline{display:none}
-  .mem.beside{display:block;grid-area:num;justify-self:end;align-self:end;
+  .mem{display:block;grid-area:num;justify-self:end;align-self:end;
     margin-bottom:1px;color:var(--soft);font-weight:300;
     font-variant-numeric:tabular-nums}
 }
@@ -9671,7 +9673,7 @@ dialog .actions button.danger:hover{background:var(--ember);
   .row .ctxbig.compacted{font-size:17px}
   .row .ctxbig .unit{font-size:11px}
   .row .facts{font-size:12px;margin-top:11px}
-  .row .mem.beside{font-size:12px}
+  .row .mem{font-size:12px}
 }
 
 @media (min-width:860px){
@@ -9708,7 +9710,7 @@ dialog .actions button.danger:hover{background:var(--ember);
 
   .row .gauge{margin-top:12px;height:5px}
   .row .facts{font-size:12.5px;margin-top:12px}
-  .row .mem.beside{font-size:12.5px;margin-bottom:3px}
+  .row .mem{font-size:12.5px;margin-bottom:3px}
   .row>button{margin-top:16px;height:38px;font-size:13px}
 }
 
@@ -10234,16 +10236,17 @@ function render(sessions) {
     // question is always "which of these do I stop", and that is the number
     // that answers it. The context reading is not repeated here — it is the
     // card's hero number.
-    const mem = where => s.live && s.rss_mb
-      ? '<span class="mem ' + where + '" title="Memory in use">' + s.rss_mb + ' MB</span>' : '';
-    const facts = statePill(s) + '<span>' + ago(s.mtime) + '</span>' + mem('inline') +
-      (s.error ? '<span class="err">' + esc(s.error) + '</span>' : '');
+    const mem = s.live && s.rss_mb
+      ? '<span class="mem" title="Memory in use">' + s.rss_mb + ' MB</span>' : '';
+    const facts = statePill(s) + (s.error
+      ? '<span class="err" title="' + esc(s.error).replace(/"/g, '&quot;') + '">' + esc(s.error) + '</span>'
+      : '<span>' + ago(s.mtime) + '</span>');
     const dot = s.live ? (s.status === 'busy' ? ' busy' : ' on')
                        : (s.starting ? ' starting' : '');
     row.innerHTML =
       '<span class="dot' + dot + '"></span>' +
       '<div class="meta"><div class="title"></div>' +
-      ctxHero(s.ctx) + mem('beside') + ctxGauge(s.ctx) +
+      ctxHero(s.ctx) + mem + ctxGauge(s.ctx) +
       '<div class="facts">' + facts + '</div></div>';
     if (s.helper) {
       const tag = document.createElement('span');
