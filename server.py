@@ -9474,9 +9474,9 @@ main{padding-bottom:72px}
   background:color-mix(in srgb,var(--soft) 38%,transparent);
   align-self:start;margin:7px 9px 0 0}
 .dot.on{background:var(--live);box-shadow:0 0 8px var(--live)}
-/* Busy is the same green as idle, pulsing. It is one thing in two states, so
-   it gets one colour and the movement says which state. */
-.dot.busy{background:var(--live);box-shadow:0 0 8px var(--live);
+/* Busy matches its pill: orange and pulsing while a reply is being written;
+   idle settles back to green. */
+.dot.busy{background:var(--amber);box-shadow:0 0 8px var(--amber);
   animation:pulse 1.6s ease-in-out infinite}
 .dot.starting{background:var(--rose);box-shadow:0 0 8px var(--rose);
   animation:pulse 1.6s ease-in-out infinite}
@@ -9497,15 +9497,16 @@ main{padding-bottom:72px}
 .facts .err{flex-basis:100%;
   color:color-mix(in srgb,var(--ember) 62%,var(--text));font-weight:500}
 
-/* What a live session is doing, coloured by what it asks of you: green is
-   working, grey is resting, amber is waiting on you, violet is a shell. */
+/* What a live session is doing: orange is working, green is ready for you,
+   red is waiting on your answer, violet is a shell, pink is starting. */
 .state{--s:var(--soft);padding:2px 8px;border-radius:999px;
   background:color-mix(in srgb,var(--s) 15%,transparent);
   border:1px solid color-mix(in srgb,var(--s) 32%,transparent);
   color:color-mix(in srgb,var(--s) 72%,var(--text));
   font-size:10.5px;font-weight:600;letter-spacing:.01em;line-height:1.35}
-.state.busy{--s:var(--live)}
-.state.wait{--s:var(--amber)}
+.state.busy{--s:var(--amber)}
+.state.idle{--s:var(--live)}
+.state.wait{--s:var(--ember)}
 .state.shell{--s:var(--violet)}
 .state.starting{--s:var(--rose)}
 
@@ -10281,7 +10282,7 @@ function render(sessions) {
 // words for "waiting on you"; they all get the one amber pill.
 const STATES = {
   busy:            ['busy',  'Busy',    'Working on a reply'],
-  idle:            ['',      'Idle',    'Waiting for your next message'],
+  idle:            ['idle',  'Idle',    'Waiting for your next message'],
   shell:           ['shell', 'Shell',   ''],
   waiting:         ['wait',  'Waiting', 'Needs your answer or permission'],
   needs_input:     ['wait',  'Waiting', 'Needs your answer or permission'],
