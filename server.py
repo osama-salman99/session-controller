@@ -10262,14 +10262,19 @@ function openModal(dlg) {
 }
 
 // A phone keyboard covers the bottom of the screen without shrinking the
-// page, so a dialog centred on the page ends up with its buttons under the
-// keyboard. Centre it in the part still visible instead; with no keyboard
-// that is the whole screen, the same place it sat before.
+// page, and iOS ignores the viewport settings that would make it shrink, so
+// a dialog centred on the page ends up with its buttons under the keyboard.
+// While the keyboard is up, rest the dialog just above it; otherwise leave it
+// centred where the stylesheet puts it.
 function fitAboveKeyboard(dlg) {
   const vv = window.visualViewport;
   if (!vv) return () => {};
   const place = () => {
-    const top = vv.offsetTop + Math.max(12, (vv.height - dlg.offsetHeight) / 2);
+    if (vv.height > innerHeight - 100) {
+      Object.assign(dlg.style, {margin: '', top: '', bottom: ''});
+      return;
+    }
+    const top = vv.offsetTop + Math.max(12, vv.height - dlg.offsetHeight - 12);
     Object.assign(dlg.style, {margin: '0 auto', top: top + 'px', bottom: 'auto'});
   };
   vv.addEventListener('resize', place);
