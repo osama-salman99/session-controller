@@ -256,8 +256,27 @@ def fleet_pin():
         log('fleet_pin: settings.json is not valid JSON; launching without a pin')
         d = {}
     model, effort = d.get('model'), d.get('effortLevel')
+    effort = plan_effort() or effort
     return (model if isinstance(model, str) and model else None,
             effort if isinstance(effort, str) and effort else None)
+
+
+def plan_effort():
+    """Effort for the plan the account is on: high on Max, medium on Pro.
+
+    Max has the room for high effort on every session; Pro runs out of quota
+    too fast for it. The plan comes from the login Claude itself keeps, read
+    per launch so a change of plan applies to the very next one. None when it
+    cannot be read, which leaves settings.json's effortLevel in charge.
+    """
+    r = docker_exec('cat', '/home/coder/.claude/.credentials.json', timeout=15)
+    try:
+        plan = json.loads(r.stdout)['claudeAiOauth']['subscriptionType']
+    except (ValueError, KeyError, TypeError):
+        return None
+    if not isinstance(plan, str):
+        return None
+    return 'high' if 'max' in plan.lower() else 'medium'
 
 
 _retention = {'at': 0.0, 'text': None}
