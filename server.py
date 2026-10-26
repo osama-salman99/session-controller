@@ -10250,13 +10250,36 @@ function slideFrom(before) {
 function openModal(dlg) {
   const page = document.getElementById('page');
   page.style.overflowY = 'hidden';
+  const unfit = fitAboveKeyboard(dlg);
   // On a phone, closing hands focus back to the button that opened the dialog,
   // which then shows as lit until the next tap somewhere else.
   dlg.addEventListener('close', () => {
     page.style.overflowY = '';
+    unfit();
     if (matchMedia('(hover:none)').matches) document.activeElement?.blur();
   }, {once: true});
   dlg.showModal();
+}
+
+// A phone keyboard covers the bottom of the screen without shrinking the
+// page, so a dialog centred on the page ends up with its buttons under the
+// keyboard. Centre it in the part still visible instead; with no keyboard
+// that is the whole screen, the same place it sat before.
+function fitAboveKeyboard(dlg) {
+  const vv = window.visualViewport;
+  if (!vv) return () => {};
+  const place = () => {
+    const top = vv.offsetTop + Math.max(12, (vv.height - dlg.offsetHeight) / 2);
+    Object.assign(dlg.style, {margin: '0 auto', top: top + 'px', bottom: 'auto'});
+  };
+  vv.addEventListener('resize', place);
+  vv.addEventListener('scroll', place);
+  requestAnimationFrame(place);
+  return () => {
+    vv.removeEventListener('resize', place);
+    vv.removeEventListener('scroll', place);
+    Object.assign(dlg.style, {margin: '', top: '', bottom: ''});
+  };
 }
 
 // Resolves true only if the user picked the confirming button. <dialog>
