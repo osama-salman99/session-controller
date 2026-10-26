@@ -265,15 +265,29 @@ def plan_effort():
     """Effort for the plan the account is on: high on Max, medium on Pro.
 
     Max has the room for high effort on every session; Pro runs out of quota
-    too fast for it. The plan comes from the login Claude itself keeps, read
-    per launch so a change of plan applies to the very next one. None when it
-    cannot be read, which leaves settings.json's effortLevel in charge.
+    too fast for it. The plan is asked of Anthropic on every launch: the copy
+    in the saved login is only written at sign-in, so it goes stale when the
+    account changes plan. That saved copy is the fallback when the
+    live answer can't be had. None when neither can be read, which leaves
+    settings.json's effortLevel in charge.
     """
     r = docker_exec('cat', '/home/coder/.claude/.credentials.json', timeout=15)
     try:
-        plan = json.loads(r.stdout)['claudeAiOauth']['subscriptionType']
+        oauth = json.loads(r.stdout)['claudeAiOauth']
     except (ValueError, KeyError, TypeError):
         return None
+    try:
+        req = urllib.request.Request(
+            'https://api.anthropic.com/api/oauth/profile',
+            headers={'Authorization': 'Bearer ' + oauth['accessToken'],
+                     'anthropic-beta': 'oauth-2025-04-20'})
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            account = json.load(resp).get('account') or {}
+        if isinstance(account.get('has_claude_max'), bool):
+            return 'high' if account['has_claude_max'] else 'medium'
+    except Exception as e:
+        log(f'plan_effort: live plan unavailable ({type(e).__name__}); using the saved one')
+    plan = oauth.get('subscriptionType')
     if not isinstance(plan, str):
         return None
     return 'high' if 'max' in plan.lower() else 'medium'
