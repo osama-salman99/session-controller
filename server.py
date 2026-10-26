@@ -9307,6 +9307,13 @@ body{
 header{flex:none;display:flex;align-items:flex-start;justify-content:space-between;
   gap:14px;
   padding:calc(clamp(20px,4vw,44px) + env(safe-area-inset-top)) 0 6px}
+/* As an iPhone home-screen app, iOS 27 lays its own frosted blur over the top
+   ~98pt of the screen, whatever the page draws there, and it blurred the name.
+   Nothing on the page turns it off, so there the header starts 1.75rem lower and
+   the blur only covers plain background (as Transport does). Portrait only. */
+@media (display-mode:standalone) and (orientation:portrait){
+  header{padding-top:calc(clamp(20px,4vw,44px) + env(safe-area-inset-top) + 1.75rem)}
+}
 .mark{font-size:clamp(26px,5vw,40px);font-weight:800;letter-spacing:-.035em;
   margin:0}
 /* The line under the wordmark carries the fleet summary the header used to
