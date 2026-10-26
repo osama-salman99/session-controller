@@ -40,6 +40,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import quote, urlparse
 import urllib.request
 import base64
+import calendar
 import hashlib
 import hmac
 import json
@@ -334,7 +335,7 @@ def launch_key(session_id, title):
     return 'new-' + re.sub(r'[^A-Za-z0-9_-]', '_', title)[:60]
 
 
-def launch(session_id, title, fork=False):
+def launch(session_id, title, fork=False, prompt=None):
     """Start `claude --resume <session_id> --remote-control <title>`, detached.
 
     `docker exec -d` returns immediately and leaves the process parented to the
@@ -397,6 +398,11 @@ def launch(session_id, title, fork=False):
     # --remote-control's name argument is optional; with no title, leaving it
     # off lets claude pick its own rather than inventing a placeholder.
     args += ['--remote-control'] + ([title] if title else [])
+    # A message for the session to send as soon as it is up. After `--` so it
+    # can never be read as --remote-control's optional name, which is what it
+    # would become on a launch with no title.
+    if prompt:
+        args += ['--', prompt]
     try:
         r = subprocess.run(args, capture_output=True, text=True, timeout=30)
     except (subprocess.TimeoutExpired, OSError) as e:
@@ -988,6 +994,7 @@ def list_sessions(limit=30):
     for s in out:
         s['ctx'] = ctx.get(s['session_id'], 0)
         s['error'] = launch_error(s['session_id'])
+        s['limit_until'] = _LIMIT_WAITS.get(s['session_id'])
     return out
 
 
@@ -1401,8 +1408,11 @@ def _record_refusal(key, title, message):
     log(f'refused {key}: {message}')
 
 
-def resume(session_id, title):
-    """Bring a session up, bridged to the Claude app. Returns (ok, message)."""
+def resume(session_id, title, prompt=None):
+    """Bring a session up, bridged to the Claude app. Returns (ok, message).
+
+    `prompt`, if given, is sent as the session's first message once it is up.
+    """
     if not SESSION_ID_RE.match(session_id or ''):
         return False, 'Not a session id.'
     if session_id in live_sessions():
@@ -1425,7 +1435,7 @@ def resume(session_id, title):
         # got. The guard exists to stop a loop inside a single attempt.
         _RECOVERED.pop(session_id, None)
     log(f'resuming {session_id} ({title!r})')
-    err = launch(session_id, title or session_id[:8])
+    err = launch(session_id, title or session_id[:8], prompt=prompt)
     if err:
         with _LAUNCH_LOCK:
             _LAUNCHES[session_id]['error'] = err
@@ -1515,6 +1525,157 @@ def new_session(title):
     with _LIST_LOCK:
         _LIST_CACHE['value'] = None
     return True, f'Starting “{title}”… it will appear in the Claude app shortly.'
+
+
+# ------------------------------------------------------- limit auto-resume --
+
+# A session that hits the plan's usage limit stops mid-task and sits idle until
+# someone types into it after the limit resets — which at 3am is nobody. This
+# picks those sessions up by itself: once the reset time has passed, a live
+# session whose last turn is still the limit error is restarted with "continue"
+# as its opening message. A restart, not typing into it, because typing into a
+# running TUI is the scraping this server gave up (see the top of the file);
+# `claude --resume <id> -- continue` sends the message itself the moment the
+# session is back, still bridged to the Claude app under the same name.
+#
+# Only sessions that are still running. One that was stopped after hitting the
+# limit was stopped by someone, and bringing it back is theirs to decide.
+LIMIT_CHECK_EVERY = 60
+LIMIT_GRACE = 60            # past the reset before trying; clocks are not exact
+LIMIT_RETRY = 3600          # when the error gives no usable reset time
+LIMIT_COMMAND_WAIT = 1800   # how long running commands may hold a restart back
+LIMIT_TAIL_BYTES = 300_000
+LIMIT_PROMPT = 'continue'
+_LIMIT_WAITS = {}           # session_id -> when it will be continued
+_LIMIT_DONE = {}            # session_id -> uuid of the limit error acted on
+_LIMIT_CACHE = {}           # transcript path -> (mtime, (uuid, resets_at) or None)
+
+
+def limit_stop(lines):
+    """(uuid, resets_at) if the last turn in these transcript lines is a
+    usage-limit error, else None.
+
+    The error is a placeholder assistant record claude writes in place of a
+    reply, flagged `isApiErrorMessage` with error `rate_limit`, and its
+    `quotaLimits.resetsAt` is the exact reset time — the same moment the text
+    ("resets 3pm (UTC)") rounds for display. Meta and side-chain records are
+    skipped: they are written around a turn, not by one, and anything real the
+    session did after the error (a message typed in, a compaction) is a user or
+    assistant record that ends the match.
+    """
+    last = None
+    for line in lines:
+        if '"type":"user"' not in line and '"type":"assistant"' not in line:
+            continue
+        try:
+            d = json.loads(line)
+        except ValueError:
+            continue           # the first line of a tail is usually cut short
+        if d.get('type') in ('user', 'assistant') and not d.get('isMeta') \
+                and not d.get('isSidechain'):
+            last = d
+    if not last or not last.get('isApiErrorMessage') or last.get('error') != 'rate_limit':
+        return None
+    resets_at = (last.get('quotaLimits') or {}).get('resetsAt')
+    try:
+        stamp = calendar.timegm(time.strptime(last['timestamp'][:19], '%Y-%m-%dT%H:%M:%S'))
+    except (KeyError, TypeError, ValueError):
+        stamp = time.time()
+    # A reset time that is missing, or not after the error itself, would have
+    # the session restarted straight back into the same error every minute.
+    if not isinstance(resets_at, (int, float)) or resets_at <= stamp:
+        resets_at = stamp + LIMIT_RETRY
+    return last.get('uuid') or last['timestamp'], float(resets_at)
+
+
+def _limit_stops(live):
+    """session_id -> (uuid, resets_at) for every running session stuck on the limit."""
+    paths = {f'{PROJECT_DIR}/{sid}.jsonl': sid for sid, e in live.items()
+             if not e.get('helper')}
+    if not paths:
+        return {}
+    mtimes = {p: mt for p, mt in jsonl_mtimes().items() if p in paths}
+    stale = [p for p, mt in mtimes.items() if _LIMIT_CACHE.get(p, (None,))[0] != mt]
+    if stale:
+        script = '; '.join(
+            f'echo "@@{p}"; tail -c {LIMIT_TAIL_BYTES} "{p}" 2>/dev/null'
+            f' | grep -a \'"type":"\\(user\\|assistant\\)"\''
+            for p in stale)
+        r = docker_exec('sh', '-c', script, timeout=60)
+        if r.returncode == 0 or r.stdout:
+            chunks, cur = {}, None
+            for line in r.stdout.splitlines():
+                if line.startswith('@@'):
+                    cur = line[2:]
+                    chunks[cur] = []
+                elif cur:
+                    chunks[cur].append(line)
+            for p in stale:
+                _LIMIT_CACHE[p] = (mtimes[p], limit_stop(chunks.get(p, [])))
+    for p in [p for p in _LIMIT_CACHE if p not in mtimes]:
+        del _LIMIT_CACHE[p]
+    return {paths[p]: hit for p, (_, hit) in _LIMIT_CACHE.items() if hit}
+
+
+def _continue_after_limit(session_id, title):
+    """Stop the session, wait for it to be gone, and bring it back saying "continue"."""
+    # The registry has no name for a session that was never renamed in this
+    # run; the transcript's title is the one to keep, or the resume renames it.
+    title = title or next((r['title'] for r in list_sessions_cached()
+                           if r['session_id'] == session_id), '')
+    log(f'limit reset: continuing {session_id} ({title!r})')
+    ok, message = stop(session_id)
+    if not ok:
+        log(f'limit reset: could not stop {session_id}: {message}')
+        return
+    deadline = time.time() + 30
+    while session_id in live_sessions():
+        if time.time() > deadline:
+            log(f'limit reset: {session_id} did not stop; leaving it')
+            return
+        time.sleep(1.5)
+    ok, message = resume(session_id, title, prompt=LIMIT_PROMPT)
+    if not ok:
+        log(f'limit reset: resume of {session_id} refused: {message}')
+    with _LIST_LOCK:
+        _LIST_CACHE['value'] = None
+
+
+def limit_check(now=None):
+    """One pass: note who is waiting on the limit, and continue whoever is due."""
+    global _LIMIT_WAITS
+    now = now or time.time()
+    live = live_sessions()
+    stops = _limit_stops(live)
+    waits = {}
+    for session_id, (uuid, resets_at) in stops.items():
+        if _LIMIT_DONE.get(session_id) == uuid:
+            continue           # already restarted for this one; a repeat is a new error
+        entry = live[session_id]
+        due = resets_at + LIMIT_GRACE
+        waits[session_id] = due
+        if now < due or entry.get('status') == 'busy':
+            continue
+        # A command still running (a deploy waiter, a build) would be killed by
+        # the restart. Give it a while to finish; past that, the session has
+        # been stuck long enough that carrying on matters more.
+        if entry.get('commands') and now < due + LIMIT_COMMAND_WAIT:
+            continue
+        _LIMIT_DONE[session_id] = uuid
+        waits.pop(session_id)
+        threading.Thread(target=_continue_after_limit,
+                         args=(session_id, entry.get('name') or ''),
+                         daemon=True).start()
+    _LIMIT_WAITS = waits
+
+
+def _limit_loop():
+    while True:
+        try:
+            limit_check()
+        except Exception as e:     # one bad pass must not end the watcher
+            log(f'limit check failed: {e!r}')
+        time.sleep(LIMIT_CHECK_EVERY)
 
 
 # ------------------------------------------------------------ plan usage --
@@ -9518,6 +9679,7 @@ main{padding-bottom:72px}
 .state.wait{--s:var(--ember)}
 .state.shell{--s:var(--violet)}
 .state.starting{--s:var(--rose)}
+.state.limit{--s:var(--soft)}
 
 /* Memory: a phone card has room for neither it beside the hero nor a third
    item under the gauge, and a wrapped line would make that card taller than
@@ -10247,7 +10409,9 @@ function render(sessions) {
       ? '<span class="mem" title="Memory in use">' + s.rss_mb + ' MB</span>' : '';
     const facts = statePill(s) + (s.error
       ? '<span class="err" title="' + esc(s.error).replace(/"/g, '&quot;') + '">' + esc(s.error) + '</span>'
-      : '<span>' + ago(s.mtime) + '</span>');
+      // A session waiting out the limit says when it resumes; when it last
+      // wrote is beside the point then, and both do not fit on a phone.
+      : (s.live && s.limit_until ? '' : '<span>' + ago(s.mtime) + '</span>'));
     const dot = s.live ? (s.status === 'busy' ? ' busy' : ' on')
                        : (s.starting ? ' starting' : '');
     row.innerHTML =
@@ -10301,6 +10465,15 @@ const STATES = {
 };
 function statePill(s) {
   if (s.starting && !s.live) return '<span class="state starting">Starting</span>';
+  if (s.live && s.limit_until) {
+    // Hit the usage limit; the server continues it by itself at this time.
+    const at = new Date(s.limit_until * 1000);
+    const hm = at.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', hour12: false});
+    const when = at - Date.now() > 20 * 3600e3
+      ? at.toLocaleDateString([], {weekday: 'short'}) + ' ' + hm : hm;
+    return '<span class="state limit" title="Usage limit reached. It continues by itself then.">Resumes ' +
+           esc(when) + '</span>';
+  }
   if (!s.live || !s.status) return '';
   const [cls, label, hint] = STATES[s.status] ||
     ['', s.status.charAt(0).toUpperCase() + s.status.slice(1).replace(/_/g, ' '), ''];
@@ -10820,6 +10993,7 @@ class Server(ThreadingHTTPServer):
 def main():
     log(f'session-controller {VERSION} listening on :{PORT}')
     _load_alerts()
+    threading.Thread(target=_limit_loop, daemon=True).start()
     Server(('127.0.0.1', PORT), Handler).serve_forever()
 
 
