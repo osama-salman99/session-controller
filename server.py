@@ -698,6 +698,7 @@ def stop(session_id):
     if r.returncode != 0:
         forget_stopped(session_id, name)
         return False, (r.stderr or 'kill failed').strip()[:200]
+    forget_limit_wait(session_id)
     log(f'stopped {session_id} (pid {entry["pid"]})')
     return True, 'Stopping…'
 
@@ -1538,8 +1539,12 @@ def new_session(title):
 # `claude --resume <id> -- continue` sends the message itself the moment the
 # session is back, still bridged to the Claude app under the same name.
 #
-# Only sessions that are still running. One that was stopped after hitting the
-# limit was stopped by someone, and bringing it back is theirs to decide.
+# A restart of the VPS or the workspace does not lose them. Every session seen
+# waiting is written down with the time it was last seen running, and one that
+# is gone when the workspace comes back up — the container started after that
+# time — is resumed the same way at the reset. One that went away while the
+# workspace stayed up was stopped by someone (Stop, or /exit from inside), and
+# bringing it back is theirs to decide.
 LIMIT_CHECK_EVERY = 60
 LIMIT_GRACE = 60            # past the reset before trying; clocks are not exact
 LIMIT_RETRY = 3600          # when the error gives no usable reset time
@@ -1549,6 +1554,57 @@ LIMIT_PROMPT = 'continue'
 _LIMIT_WAITS = {}           # session_id -> when it will be continued
 _LIMIT_DONE = {}            # session_id -> uuid of the limit error acted on
 _LIMIT_CACHE = {}           # transcript path -> (mtime, (uuid, resets_at) or None)
+LIMIT_FILE = os.environ.get('LIMIT_FILE', '/opt/session-controller/limit-waits.json')
+LIMIT_GONE = 120            # gone this long with the workspace up = stopped on purpose
+LIMIT_GIVE_UP = 24 * 3600   # past the reset; a session not back by then is left
+# session_id -> {uuid, due, title, seen[, gone]}. On disk, because a reboot is
+# exactly when the memory of who was waiting would otherwise go.
+_LIMIT_SAVED = {}
+_LIMIT_LOCK = threading.Lock()
+_FORGOTTEN = set()          # stopped during the current pass
+
+
+def _save_limit_waits():
+    try:
+        tmp = LIMIT_FILE + '.tmp'
+        with open(tmp, 'w') as f:
+            json.dump(_LIMIT_SAVED, f)
+        os.replace(tmp, LIMIT_FILE)
+    except OSError as e:
+        log(f'could not save {LIMIT_FILE}: {e!r}')
+
+
+def _load_limit_waits():
+    try:
+        with open(LIMIT_FILE) as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        return
+    if isinstance(d, dict):
+        _LIMIT_SAVED.update({k: v for k, v in d.items() if isinstance(v, dict)})
+
+
+def forget_limit_wait(session_id):
+    """A session someone stopped stays stopped, limit or not."""
+    with _LIMIT_LOCK:
+        _FORGOTTEN.add(session_id)
+        _LIMIT_WAITS.pop(session_id, None)
+        if _LIMIT_SAVED.pop(session_id, None) is not None:
+            _save_limit_waits()
+
+
+def container_started():
+    """When the workspace container last started; None while it is not running."""
+    try:
+        r = subprocess.run(['docker', 'inspect', '-f',
+                            '{{.State.Running}} {{.State.StartedAt}}', CONTAINER],
+                           capture_output=True, text=True, timeout=15)
+        running, _, started = r.stdout.strip().partition(' ')
+        if r.returncode != 0 or running != 'true':
+            return None
+        return calendar.timegm(time.strptime(started[:19], '%Y-%m-%dT%H:%M:%S'))
+    except (subprocess.TimeoutExpired, OSError, ValueError):
+        return None
 
 
 def limit_stop(lines):
@@ -1588,13 +1644,17 @@ def limit_stop(lines):
     return last.get('uuid') or last['timestamp'], float(resets_at)
 
 
-def _limit_stops(live):
-    """session_id -> (uuid, resets_at) for every running session stuck on the limit."""
-    paths = {f'{PROJECT_DIR}/{sid}.jsonl': sid for sid, e in live.items()
-             if not e.get('helper')}
+def _limit_stops(ids):
+    """session_id -> (uuid, resets_at) for each of these sessions stuck on the
+    limit. None when the transcripts could not be read — not the same as
+    nobody waiting, and taking it for that would forget who was."""
+    paths = {f'{PROJECT_DIR}/{sid}.jsonl': sid for sid in ids}
     if not paths:
         return {}
-    mtimes = {p: mt for p, mt in jsonl_mtimes().items() if p in paths}
+    every = jsonl_mtimes()
+    if not every:
+        return None            # there are hundreds; none means the read failed
+    mtimes = {p: mt for p, mt in every.items() if p in paths}
     stale = [p for p, mt in mtimes.items() if _LIMIT_CACHE.get(p, (None,))[0] != mt]
     if stale:
         script = '; '.join(
@@ -1602,16 +1662,17 @@ def _limit_stops(live):
             f' | grep -a \'"type":"\\(user\\|assistant\\)"\''
             for p in stale)
         r = docker_exec('sh', '-c', script, timeout=60)
-        if r.returncode == 0 or r.stdout:
-            chunks, cur = {}, None
-            for line in r.stdout.splitlines():
-                if line.startswith('@@'):
-                    cur = line[2:]
-                    chunks[cur] = []
-                elif cur:
-                    chunks[cur].append(line)
-            for p in stale:
-                _LIMIT_CACHE[p] = (mtimes[p], limit_stop(chunks.get(p, [])))
+        if r.returncode != 0 and not r.stdout:
+            return None
+        chunks, cur = {}, None
+        for line in r.stdout.splitlines():
+            if line.startswith('@@'):
+                cur = line[2:]
+                chunks[cur] = []
+            elif cur:
+                chunks[cur].append(line)
+        for p in stale:
+            _LIMIT_CACHE[p] = (mtimes[p], limit_stop(chunks.get(p, [])))
     for p in [p for p in _LIMIT_CACHE if p not in mtimes]:
         del _LIMIT_CACHE[p]
     return {paths[p]: hit for p, (_, hit) in _LIMIT_CACHE.items() if hit}
@@ -1645,28 +1706,76 @@ def limit_check(now=None):
     """One pass: note who is waiting on the limit, and continue whoever is due."""
     global _LIMIT_WAITS
     now = now or time.time()
+    booted = container_started()
+    if booted is None:
+        return      # workspace down: nothing can be read or started, nor forgotten
     live = live_sessions()
-    stops = _limit_stops(live)
+    with _LIMIT_LOCK:
+        saved = {k: dict(v) for k, v in _LIMIT_SAVED.items()}
+    ids = {sid for sid, e in live.items() if not e.get('helper')} | set(saved)
+    stops = _limit_stops(ids)
+    if stops is None:
+        return
     waits = {}
-    for session_id, (uuid, resets_at) in stops.items():
-        if _LIMIT_DONE.get(session_id) == uuid:
-            continue           # already restarted for this one; a repeat is a new error
-        entry = live[session_id]
+    for session_id in ids:
+        rec, entry = saved.get(session_id), live.get(session_id)
+        hit = stops.get(session_id)
+        if not hit or _LIMIT_DONE.get(session_id) == hit[0]:
+            # Moving again (continued, by hand or by this), or never stuck.
+            saved.pop(session_id, None)
+            continue
+        uuid, resets_at = hit
         due = resets_at + LIMIT_GRACE
+        if entry:
+            saved[session_id] = {'uuid': uuid, 'due': due, 'seen': now,
+                                 'title': entry.get('name') or (rec or {}).get('title', '')}
+            waits[session_id] = due
+            if now < due or entry.get('status') == 'busy':
+                continue
+            # A command still running (a deploy waiter, a build) would be killed
+            # by the restart. Give it a while to finish; past that, the session
+            # has been stuck long enough that carrying on matters more.
+            if entry.get('commands') and now < due + LIMIT_COMMAND_WAIT:
+                continue
+            _LIMIT_DONE[session_id] = uuid
+            saved.pop(session_id)
+            waits.pop(session_id)
+            threading.Thread(target=_continue_after_limit,
+                             args=(session_id,
+                                   entry.get('name') or (rec or {}).get('title', '')),
+                             daemon=True).start()
+            continue
+        # Not running. Brought back only if a restart of the workspace is what
+        # took it: the container has started since it was last seen waiting.
+        if rec.get('uuid') != uuid or now > due + LIMIT_GIVE_UP:
+            saved.pop(session_id)
+            continue
+        if booted <= rec.get('seen', 0):
+            # Gone with the workspace still up. Not decided on one look: while
+            # the VPS shuts down, sessions die a moment before the container
+            # stops, and that moment must not read as someone stopping them.
+            rec.setdefault('gone', now)
+            if now - rec['gone'] > LIMIT_GONE:
+                saved.pop(session_id)
+            continue
         waits[session_id] = due
-        if now < due or entry.get('status') == 'busy':
+        if now < due or starting(session_id):
             continue
-        # A command still running (a deploy waiter, a build) would be killed by
-        # the restart. Give it a while to finish; past that, the session has
-        # been stuck long enough that carrying on matters more.
-        if entry.get('commands') and now < due + LIMIT_COMMAND_WAIT:
-            continue
-        _LIMIT_DONE[session_id] = uuid
-        waits.pop(session_id)
-        threading.Thread(target=_continue_after_limit,
-                         args=(session_id, entry.get('name') or ''),
-                         daemon=True).start()
-    _LIMIT_WAITS = waits
+        log(f'limit reset: bringing back {session_id} after a restart')
+        ok, message = resume(session_id, rec.get('title') or '', prompt=LIMIT_PROMPT)
+        if ok:
+            _LIMIT_DONE[session_id] = uuid
+            saved.pop(session_id)
+            waits.pop(session_id)
+        else:
+            log(f'limit reset: resume of {session_id} refused, will retry: {message}')
+    with _LIMIT_LOCK:
+        # A Stop pressed during this pass wins over this pass's older copy.
+        _LIMIT_SAVED.clear()
+        _LIMIT_SAVED.update({k: v for k, v in saved.items() if k not in _FORGOTTEN})
+        _LIMIT_WAITS = {k: v for k, v in waits.items() if k not in _FORGOTTEN}
+        _FORGOTTEN.clear()
+        _save_limit_waits()
 
 
 def _limit_loop():
@@ -10411,7 +10520,7 @@ function render(sessions) {
       ? '<span class="err" title="' + esc(s.error).replace(/"/g, '&quot;') + '">' + esc(s.error) + '</span>'
       // A session waiting out the limit says when it resumes; when it last
       // wrote is beside the point then, and both do not fit on a phone.
-      : (s.live && s.limit_until ? '' : '<span>' + ago(s.mtime) + '</span>'));
+      : (s.limit_until ? '' : '<span>' + ago(s.mtime) + '</span>'));
     const dot = s.live ? (s.status === 'busy' ? ' busy' : ' on')
                        : (s.starting ? ' starting' : '');
     row.innerHTML =
@@ -10465,7 +10574,7 @@ const STATES = {
 };
 function statePill(s) {
   if (s.starting && !s.live) return '<span class="state starting">Starting</span>';
-  if (s.live && s.limit_until) {
+  if (s.limit_until) {
     // Hit the usage limit; the server continues it by itself at this time.
     const at = new Date(s.limit_until * 1000);
     const hm = at.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', hour12: false});
@@ -10993,6 +11102,7 @@ class Server(ThreadingHTTPServer):
 def main():
     log(f'session-controller {VERSION} listening on :{PORT}')
     _load_alerts()
+    _load_limit_waits()
     threading.Thread(target=_limit_loop, daemon=True).start()
     Server(('127.0.0.1', PORT), Handler).serve_forever()
 
