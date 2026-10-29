@@ -9795,6 +9795,12 @@ main{padding-bottom:72px}
 .state.shell{--s:var(--violet)}
 .state.starting{--s:var(--rose)}
 .state.limit{--s:var(--soft)}
+/* When the session last wrote: a quiet chip the same size as the state chip,
+   so the time sits in the row as one of its facts instead of loose text. */
+.when{flex:none;display:inline-flex;align-items:center;gap:4px;padding:2px 8px;
+  border-radius:999px;border:1px solid color-mix(in srgb,var(--soft) 30%,transparent);
+  color:var(--soft);font-size:10.5px;font-weight:500;line-height:1.35}
+.when svg{width:10px;height:10px;flex:none;opacity:.8}
 
 /* Memory: a phone card has room for neither it beside the hero nor a third
    item under the gauge, and a wrapped line would make that card taller than
@@ -10160,9 +10166,13 @@ function toast(text, bad) {
   msgEl._t = setTimeout(() => { msgEl.style.display = 'none'; }, 6000);
 }
 
+const CLOCK = '<svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="4.9" fill="none" stroke="currentColor" stroke-width="1.3"/>' +
+  '<path d="M6 3.4V6l1.8 1.2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>';
+
 function ago(ts) {
   if (!ts) return '';
   const m = Math.max(0, (Date.now() / 1000 - ts) / 60);
+  if (m < 1) return 'just now';
   if (m < 60) return Math.round(m) + 'm ago';
   if (m < 60 * 48) return Math.round(m / 60) + 'h ago';
   return Math.round(m / 1440) + 'd ago';
@@ -10526,7 +10536,7 @@ function render(sessions) {
       ? '<span class="err" title="' + esc(s.error).replace(/"/g, '&quot;') + '">' + esc(s.error) + '</span>'
       // A session waiting out the limit says when it resumes; when it last
       // wrote is beside the point then, and both do not fit on a phone.
-      : (s.limit_until ? '' : '<span>' + ago(s.mtime) + '</span>'));
+      : (s.limit_until || !s.mtime ? '' : '<span class="when" title="Last activity">' + CLOCK + ago(s.mtime) + '</span>'));
     const dot = s.live ? (s.status === 'busy' ? ' busy' : ' on')
                        : (s.starting ? ' starting' : '');
     row.innerHTML =
