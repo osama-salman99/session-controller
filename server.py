@@ -641,6 +641,10 @@ def live_sessions():
             'name': obj.get('name') or '',
             'status': obj.get('status') or '',
             'bridged': bool(obj.get('bridgeSessionId')),
+            # The id in the session's claude.ai link, which is also what a commit's
+            # Claude-Session line names — Health matches it to say which session
+            # started a deploy.
+            'bridge_id': obj.get('bridgeSessionId') or '',
             # When the process started, which is the only thing about a live
             # session that does NOT change while it runs — so it is what the
             # list is ordered by. See the sort in sessions().
@@ -910,6 +914,7 @@ def list_sessions(limit=30):
             'live': entry is not None,
             'status': (entry or {}).get('status', ''),
             'bridged': (entry or {}).get('bridged', False),
+            'bridge_id': (entry or {}).get('bridge_id', ''),
             'started': (entry or {}).get('started', 0),
             'rss_mb': (entry or {}).get('rss_mb', 0),
             'helper': (entry or {}).get('helper', False),
@@ -930,6 +935,7 @@ def list_sessions(limit=30):
             'live': True,
             'status': entry.get('status', ''),
             'bridged': entry.get('bridged', False),
+            'bridge_id': entry.get('bridge_id', ''),
             'started': entry.get('started', 0),
             'rss_mb': entry.get('rss_mb', 0),
             'helper': entry.get('helper', False),
