@@ -41,6 +41,7 @@ from urllib.parse import quote, urlparse
 import urllib.request
 import base64
 import calendar
+import shlex
 import hashlib
 import hmac
 import json
@@ -732,22 +733,28 @@ def stop_all():
 
 # ------------------------------------------------------------- transcripts --
 
-def jsonl_mtimes():
-    """transcript path -> mtime, for every session on disk."""
+def jsonl_stats():
+    """transcript path -> (mtime, size), for every session on disk."""
     r = docker_exec(
         'sh', '-c',
-        f"find {PROJECT_DIR} -maxdepth 1 -name '*.jsonl' -printf '%T@ %p\\n'",
+        f"find {PROJECT_DIR} -maxdepth 1 -name '*.jsonl' -printf '%T@ %s %p\\n'",
     )
-    mtimes = {}
+    stats = {}
     for line in r.stdout.splitlines():
         if not line.strip():
             continue
-        mtime_str, _, path = line.partition(' ')
+        mtime_str, _, rest = line.partition(' ')
+        size_str, _, path = rest.partition(' ')
         try:
-            mtimes[path] = float(mtime_str)
+            stats[path] = (float(mtime_str), int(size_str))
         except ValueError:
             pass
-    return mtimes
+    return stats
+
+
+def jsonl_mtimes():
+    """transcript path -> mtime, for every session on disk."""
+    return {p: st[0] for p, st in jsonl_stats().items()}
 
 
 _CTX_CACHE = {}          # transcript path -> (mtime, tokens)
@@ -858,22 +865,68 @@ def list_sessions_cached():
         return _LIST_CACHE['value']
 
 
+_TITLE_CACHE = {}        # transcript path -> ((mtime, size), [(title, session_id), ...])
+TITLE_BATCH = 40         # files named per grep; more than that and it globs them all
+
+
+def transcript_titles(stats):
+    """(path, title, session_id) for every custom-title record, in file order.
+
+    Grepping every transcript took 0.4-1.3 s per page refresh, and 5-30 s when
+    the VPS was busy: over a gigabyte read to find a few hundred short lines. A title
+    only changes when its transcript is written, so each file's titles are
+    kept against its mtime and size, and only files that changed since the
+    last look are read again. A read that fails keeps what was known rather
+    than emptying the list.
+    """
+    stale = [p for p, st in stats.items() if _TITLE_CACHE.get(p, (None,))[0] != st]
+    if stale:
+        if len(stale) > TITLE_BATCH:
+            targets = f'{PROJECT_DIR}/*.jsonl'
+        else:
+            targets = ' '.join(shlex.quote(p) for p in stale)
+        r = docker_exec(
+            'sh', '-c',
+            # -H even for a single file, so every line says which file it is from
+            f"grep -H '\"type\":\"custom-title\"' {targets} 2>/dev/null",
+            timeout=60,
+        )
+        # grep's own complaints go to /dev/null, so anything on stderr is the
+        # exec failing (docker_exec reports a timeout as exit 1, like "no match").
+        # 1 is "no match" and 2 an unreadable file; neither is a failed read.
+        if r.returncode in (0, 1, 2) and not r.stderr:
+            rows = {}
+            for row in r.stdout.splitlines():
+                path, sep, line = row.partition(':')
+                if not sep or '"type":"custom-title"' not in line:
+                    continue
+                try:
+                    obj = json.loads(line)
+                except ValueError:
+                    continue
+                title, session_id = obj.get('customTitle'), obj.get('sessionId')
+                if title and session_id:
+                    rows.setdefault(path, []).append((title, session_id))
+            for p in stale:
+                _TITLE_CACHE[p] = (stats[p], rows.get(p, []))
+    for p in [p for p in _TITLE_CACHE if p not in stats]:
+        del _TITLE_CACHE[p]
+    return [(p, title, sid) for p, (_, rows) in _TITLE_CACHE.items()
+            for title, sid in rows]
+
+
 def list_sessions(limit=30):
     """Every session that has been /rename'd, newest first, plus anything
     running that never was.
 
     The titles come from the `custom-title` record each renamed session writes
     into its own transcript — which is also the only name->id index there is,
-    now that nothing drives the TUI's own session picker. One `grep -H` pulls
-    just those lines out of every transcript in a single round trip; the file
-    bodies (tens of MB each) never leave the container.
+    now that nothing drives the TUI's own session picker. See transcript_titles
+    for how they are read without going through every transcript each time.
     """
-    r = docker_exec(
-        'sh', '-c',
-        f"grep -H '\"type\":\"custom-title\"' {PROJECT_DIR}/*.jsonl 2>/dev/null",
-        timeout=60,
-    )
-    mtimes = jsonl_mtimes()
+    stats = jsonl_stats()
+    mtimes = {p: st[0] for p, st in stats.items()}
+    found = transcript_titles(stats)
     live = live_sessions()
 
     # Dedupe by session id, keyed to the newest file carrying it: the last
@@ -882,17 +935,7 @@ def list_sessions(limit=30):
     # transcript shares the same sessionId and would show as a phantom row.
     titles = {}      # session_id -> (title, path)
     best_mtime = {}  # session_id -> mtime of the file the title came from
-    for row in r.stdout.splitlines():
-        path, sep, line = row.partition(':')
-        if not sep or '"type":"custom-title"' not in line:
-            continue
-        try:
-            obj = json.loads(line)
-        except ValueError:
-            continue
-        title, session_id = obj.get('customTitle'), obj.get('sessionId')
-        if not title or not session_id:
-            continue
+    for path, title, session_id in found:
         mt = mtimes.get(path, 0)
         if session_id not in best_mtime or mt >= best_mtime[session_id]:
             best_mtime[session_id] = mt
