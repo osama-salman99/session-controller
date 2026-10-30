@@ -428,20 +428,32 @@ def available_mem_mb():
     return None
 
 
+_SCOPE = {'path': None}
+
+
 def container_scope():
     """cgroup path of the workspace container, or None.
 
-    Resolved fresh every time: the container is recreated whenever the Coder
-    workspace restarts and its id — and so this path — changes with it. A
-    hard-coded path goes stale silently and the guard below then falls open.
+    The container is recreated whenever the Coder workspace restarts and its
+    id — and so this path — changes with it. A hard-coded path goes stale
+    silently and the guard below then falls open. So the path is kept only
+    while it exists: the old container's directory goes away with it, and the
+    next call asks docker again. Asking on every call cost a docker inspect
+    per page load, 0.15-0.35 s of it while builds kept the VPS busy.
     """
+    path = _SCOPE['path']
+    if path and os.path.isdir(path):
+        return path
     try:
         r = subprocess.run(['docker', 'inspect', '-f', '{{.Id}}', CONTAINER],
                            capture_output=True, text=True, timeout=10)
         if r.returncode != 0:
             return None
         path = f'/sys/fs/cgroup/system.slice/docker-{r.stdout.strip()}.scope'
-        return path if os.path.isdir(path) else None
+        if not os.path.isdir(path):
+            return None
+        _SCOPE['path'] = path
+        return path
     except Exception:
         return None
 
