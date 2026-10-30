@@ -860,26 +860,62 @@ def context_tokens(states):
     store_context(states, ''.join(out).splitlines())
 
 
-_LIST_CACHE = {'at': 0.0, 'value': None}
-_LIST_LOCK = threading.Lock()
-LIST_TTL = 2.0          # comfortably under the page's 5s poll
+_LIST_CACHE = {'at': 0.0, 'value': None, 'viewed': 0.0}
+_LIST_LOCK = threading.Lock()   # held for the whole of a list_sessions() run
+_LIST_WAKE = threading.Event()
+LIST_EVERY = 1.0        # how old the list may be while someone has the page open
+LIST_IDLE_EVERY = 10.0  # ...and while nobody does
+LIST_WATCHED = 30.0     # the page polls every 5s, so this means "still open"
 
 
 def list_sessions_cached():
-    """list_sessions() with a short TTL, computed once per burst.
+    """The session list, answered at once from the copy _list_loop keeps fresh.
 
-    Every call costs several `docker exec`s, and there is more than one caller
-    per tick: an open page polls every 5s, a phone and a laptop both count, and
-    each in-flight launch polls too. Serialising them behind one lock also stops
-    a slow scan from being started three times over while the first is still
-    running, which is what fills the accept queue.
+    A refresh takes ~0.1 s when the VPS is quiet, but every part of it runs
+    through docker exec into a container that is often busy building: with
+    two builds going, an empty docker exec alone took 0.7 s and the page took
+    1-2.7 s to load. Answering from a copy kept at most a second old makes the
+    page fast however busy the VPS is. The copy is only computed here when
+    there is none: at start-up, and after a launch drops it so the new row
+    shows on the very next poll.
     """
+    _LIST_CACHE['viewed'] = time.time()
+    if not _LIST_WAKE.is_set():
+        _LIST_WAKE.set()            # the loop may be in its idle 10s wait
+    value = _LIST_CACHE['value']
+    if value is not None:
+        return value
     with _LIST_LOCK:
-        now = time.time()
-        if _LIST_CACHE['value'] is None or now - _LIST_CACHE['at'] > LIST_TTL:
+        if _LIST_CACHE['value'] is None:
             _LIST_CACHE['value'] = list_sessions()
             _LIST_CACHE['at'] = time.time()
         return _LIST_CACHE['value']
+
+
+def _list_loop():
+    """Keep the list's copy fresh: every second while the page is open, every
+    ten seconds otherwise. Each refresh costs ~0.1 s of CPU, so refreshing
+    every second around the clock would keep 2.5% of the VPS busy for nobody;
+    a request wakes the loop at once, and the page asks again a second after
+    it opens to pick up the fresh copy."""
+    while True:
+        started = time.time()
+        try:
+            with _LIST_LOCK:
+                _LIST_CACHE['value'] = list_sessions()
+                _LIST_CACHE['at'] = time.time()
+        except Exception as e:
+            log(f'list refresh failed: {e!r}')
+        # Cleared before "watched" is decided, so a request arriving from here
+        # on either counts as watching or wakes the wait below.
+        _LIST_WAKE.clear()
+        watched = time.time() - _LIST_CACHE['viewed'] < LIST_WATCHED
+        wait = (LIST_EVERY if watched else LIST_IDLE_EVERY) - (time.time() - started)
+        if wait > 0:
+            if watched:
+                time.sleep(wait)
+            else:
+                _LIST_WAKE.wait(wait)
 
 
 _TITLE_CACHE = {}        # transcript path -> (state, [(title, session_id), ...])
@@ -11005,7 +11041,14 @@ async function refresh() {
 function schedule() {
   clearInterval(timer);
   document.getElementById('field').classList.toggle('rest', document.hidden);
-  if (!document.hidden) { refresh(); timer = setInterval(refresh, 5000); }
+  if (!document.hidden) {
+    refresh(); timer = setInterval(refresh, 5000);
+    // The server keeps its list a second old only while a page is open, and
+    // this first answer may be the copy from before; the fresh one is ready
+    // within the second.
+    clearTimeout(window._freshT);
+    window._freshT = setTimeout(refresh, 1200);
+  }
 }
 document.addEventListener('visibilitychange', schedule);
 schedule();
@@ -11258,6 +11301,7 @@ def main():
     _load_alerts()
     _load_limit_waits()
     threading.Thread(target=_limit_loop, daemon=True).start()
+    threading.Thread(target=_list_loop, daemon=True).start()
     Server(('127.0.0.1', PORT), Handler).serve_forever()
 
 
