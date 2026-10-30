@@ -10287,6 +10287,7 @@ dialog .actions button.danger:hover{background:var(--ember);
 <div id="floats"><div id="msg"></div><div id="alerts"></div></div>
 <div id="osmosis-ver" data-src="/version.json">__OSMOSIS_VERSION__</div>
 <script src="https://example.test/osmosis-badge.js"></script>
+<script src="https://example.test/osmosis-fit.js" defer></script>
 <script>
 const list = document.getElementById('list');
 const msgEl = document.getElementById('msg');
