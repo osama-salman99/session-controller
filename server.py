@@ -9672,6 +9672,18 @@ button{font-family:inherit}
   background:var(--rose);border-color:var(--rose);
   box-shadow:0 0 26px color-mix(in srgb,var(--rose) 40%,transparent)}}
 .ghost[hidden]{display:none}
+/* Opens the Claude app (its Code tab on the phone), where these sessions are
+   driven from. claude:// is the app's own link scheme on iOS, Android, macOS
+   and Windows. The mark in Claude's own clay colour, so it reads as theirs. */
+.ghost.app{width:34px;padding:0;justify-content:center;color:#D97757;
+  text-decoration:none;-webkit-tap-highlight-color:transparent}
+.ghost.app svg{width:19px;height:19px;transition:transform .35s ease}
+.ghost.app:active{background:rgba(var(--lift),.10)}
+@media (hover:hover) and (pointer:fine){
+.ghost.app:hover,.ghost.app:focus-visible{color:#E5896A;
+  border-color:color-mix(in srgb,#D97757 50%,transparent)}
+.ghost.app:hover svg{transform:rotate(30deg)}}
+@media (prefers-reduced-motion:reduce){.ghost.app svg{transition:none}}
 .ghost.warn{color:color-mix(in srgb,var(--ember) 66%,var(--text));
   background:color-mix(in srgb,var(--ember) 13%,transparent);
   border-color:color-mix(in srgb,var(--ember) 34%,transparent)}
@@ -10138,6 +10150,8 @@ dialog .actions button.danger:hover{background:var(--ember);
     <p class="tagline" id="sub"></p>
   </div>
   <div class="tools">
+    <a class="ghost app" href="claude://code" title="Open the Claude app"
+       aria-label="Open the Claude app"><svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><circle cx="12" cy="12" r="1.9"/><path d="M11.55 11.00L10.80 2.60A1.2 1.2 0 0 1 13.20 2.60L12.45 11.00Z" transform="rotate(7 12 12)"/><path d="M11.55 11.00L10.80 4.80A1.2 1.2 0 0 1 13.20 4.80L12.45 11.00Z" transform="rotate(37 12 12)"/><path d="M11.55 11.00L10.80 3.40A1.2 1.2 0 0 1 13.20 3.40L12.45 11.00Z" transform="rotate(67 12 12)"/><path d="M11.55 11.00L10.80 5.20A1.2 1.2 0 0 1 13.20 5.20L12.45 11.00Z" transform="rotate(97 12 12)"/><path d="M11.55 11.00L10.80 3.00A1.2 1.2 0 0 1 13.20 3.00L12.45 11.00Z" transform="rotate(127 12 12)"/><path d="M11.55 11.00L10.80 4.60A1.2 1.2 0 0 1 13.20 4.60L12.45 11.00Z" transform="rotate(157 12 12)"/><path d="M11.55 11.00L10.80 2.40A1.2 1.2 0 0 1 13.20 2.40L12.45 11.00Z" transform="rotate(187 12 12)"/><path d="M11.55 11.00L10.80 5.30A1.2 1.2 0 0 1 13.20 5.30L12.45 11.00Z" transform="rotate(217 12 12)"/><path d="M11.55 11.00L10.80 3.60A1.2 1.2 0 0 1 13.20 3.60L12.45 11.00Z" transform="rotate(247 12 12)"/><path d="M11.55 11.00L10.80 4.90A1.2 1.2 0 0 1 13.20 4.90L12.45 11.00Z" transform="rotate(277 12 12)"/><path d="M11.55 11.00L10.80 2.80A1.2 1.2 0 0 1 13.20 2.80L12.45 11.00Z" transform="rotate(307 12 12)"/><path d="M11.55 11.00L10.80 5.10A1.2 1.2 0 0 1 13.20 5.10L12.45 11.00Z" transform="rotate(337 12 12)"/></svg></a>
     <button id="stopall" class="ghost warn" hidden
             title="Stop every running session">Stop all</button>
     <button id="new" class="ghost add" title="Start a new session">+ New</button>
