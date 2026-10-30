@@ -113,14 +113,15 @@ def log(msg):
 
 # ---------------------------------------------------------------- container --
 
-def docker_exec(*args, timeout=20):
+def docker_exec(*args, timeout=20, input=None):
     """A timeout here is an expected event, not an error: every call competes
     with whatever claude is booting on a small server. Report it as a failed
     result and let callers — all of which poll — try again."""
     try:
         return subprocess.run(
-            ['docker', 'exec', '-u', 'coder', CONTAINER, *args],
-            capture_output=True, text=True, timeout=timeout,
+            ['docker', 'exec', '-u', 'coder', *(['-i'] if input is not None else []),
+             CONTAINER, *args],
+            input=input, capture_output=True, text=True, timeout=timeout,
         )
     except subprocess.TimeoutExpired:
         log(f'docker exec timed out after {timeout}s: {" ".join(args)[:80]}')
@@ -562,26 +563,36 @@ def live_sessions():
     is removed on clean exit, so a leftover means the process was killed, and
     that stale entry is exactly what puts a green dot on a dead row.
     """
-    script = (
-        'echo ===REG; '
-        f'for f in {SESSIONS_DIR}/*.json; do [ -f "$f" ] || continue; '
-        'echo "--$f"; cat "$f" 2>/dev/null; echo; done; '
-        'echo ===PROC; '
-        'for d in /proc/[0-9]*; do [ -r "$d/cmdline" ] || continue; '
-        'printf "%s " "${d#/proc/}"; '
-        # field 2 of statm is resident pages; 4KB each. Cheap, and it is the
-        # number that decides what is worth stopping when the container is full.
-        'printf "%s " "$(cut -d" " -f2 "$d/statm" 2>/dev/null)"; '
-        # The parent pid, so a session's running commands can be found: each
-        # Bash tool call, foreground or background, is a shell under it.
-        'printf "%s " "$(sed -n "s/^PPid:\\t*//p" "$d/status" 2>/dev/null)"; '
-        'tr "\\0" " " < "$d/cmdline" 2>/dev/null; '
-        'echo; done'
-    )
-    r = docker_exec('sh', '-c', script, timeout=25)
+    r = docker_exec('sh', '-c', LIVE_SCRIPT, timeout=25)
     if r.returncode != 0:
         return {}
+    return parse_live(r.stdout.splitlines())
 
+
+LIVE_SCRIPT = (
+    'echo ===REG; '
+    f'for f in {SESSIONS_DIR}/*.json; do [ -f "$f" ] || continue; '
+    'echo "--$f"; cat "$f" 2>/dev/null; echo; done; '
+    'echo ===PROC; '
+    # read is the shell's own, so these cost no new process each; this loop
+    # runs for every process in the container on every refresh, and starting
+    # cut and sed for each one was most of what the refresh spent here.
+    'for d in /proc/[0-9]*; do [ -r "$d/cmdline" ] || continue; '
+    'rss=; pp=; '
+    # field 2 of statm is resident pages; 4KB each. Cheap, and it is the
+    # number that decides what is worth stopping when the container is full.
+    '{ read -r _ rss _ < "$d/statm"; } 2>/dev/null; '
+    # The parent pid, so a session's running commands can be found: each
+    # Bash tool call, foreground or background, is a shell under it.
+    '{ while read -r k v; do [ "$k" = PPid: ] && { pp=$v; break; }; done < "$d/status"; } 2>/dev/null; '
+    'printf "%s %s %s " "${d#/proc/}" "$rss" "$pp"; '
+    'tr "\\0" " " < "$d/cmdline" 2>/dev/null; '
+    'echo; done'
+)
+
+
+def parse_live(lines):
+    """live_sessions() from the output of LIVE_SCRIPT."""
     section = None
     reg_raw = []      # (pid, parsed json)
     procs = {}        # pid -> argv string
@@ -601,7 +612,7 @@ def live_sessions():
         except ValueError:
             pass
 
-    for line in r.stdout.splitlines():
+    for line in lines:
         if line == '===REG':
             section = 'reg'
             continue
@@ -769,78 +780,84 @@ CTX_COMPACTED = -1       # compacted since its last measurable turn
 CTX_WARN = 200_000       # the point past which compacting pays for itself
 
 
-def context_tokens(mtimes):
-    """session_id -> tokens of context it is carrying.
+# A compaction writes its summary but NO new usage record, so the last usage
+# line still reports the pre-compaction size. Reporting that shows a
+# freshly-compacted session as untouched — exactly when someone is looking at
+# it. If the summary is newer than the last usage, say COMPACTED and let the
+# next real turn supply a number.
+# ...and an all-zero usage block is not a measurement either. claude writes a
+# placeholder assistant record for an interrupted turn or an API error — model
+# "<synthetic>", every counter 0. It matches /"usage"/ like a real turn, so
+# taking the last match reported a session as carrying 0 tokens. Worse, it
+# sticks: nothing later overwrites it, so the row reads 0 forever. In one
+# measurement a session showed 0 against a real 800,000. Require a non-zero
+# digit somewhere in the block, so only a turn that actually cost tokens counts
+# as the latest measurement.
+_CTX_KEYS_RE = '|'.join(CTX_KEYS)
+CTX_AWK = (f'/"type":"assistant"/ && /"usage"/ && /"({_CTX_KEYS_RE})":[1-9]/ '
+           '{ u=$0; un=NR } '
+           f'/{COMPACT_RECORD}/ {{ sn=NR }} '
+           'END { if (sn > un) { print "COMPACTED"; exit } '
+           f'while (match(u, /"({_CTX_KEYS_RE})":[0-9]+/)) '
+           '{ print substr(u, RSTART, RLENGTH); u = substr(u, RSTART+RLENGTH) } }')
+
+
+def store_context(states, lines):
+    """Fill _CTX_CACHE from CTX_AWK's output: "@@<path>" then that file's lines.
+
+    Every path named in the output is stored against its state in `states`.
+    """
+    found = {}       # path -> {token key: count}, or None once compacted
+    cur = None
+    for line in lines:
+        if line.startswith('@@'):
+            cur = line[2:]
+            found.setdefault(cur, {})
+        elif cur is None or found.get(cur) is None:
+            continue
+        elif line == 'COMPACTED':
+            found[cur] = None
+        elif ':' in line:
+            key, _, val = line.rpartition(':')
+            key = key.strip('"')
+            # An assistant line carries its usage object TWICE. Summing
+            # every match double-counts the whole context, so first wins.
+            if key in found[cur]:
+                continue
+            try:
+                found[cur][key] = int(val)
+            except ValueError:
+                pass
+    for p, got in found.items():
+        if p in states:
+            _CTX_CACHE[p] = (states[p],
+                             CTX_COMPACTED if got is None else sum(got.values()))
+
+
+def context_tokens(states):
+    """Read the context size of every transcript in `states` (path -> state)
+    whose state moved since it was last read, into _CTX_CACHE.
 
     Read off the LAST assistant turn's usage: prompt tokens (fresh + cached)
     plus its own output is what the next turn has to carry, which is the number
     that decides whether compacting is worth it.
 
-    Only the tail of each transcript is read, and only for files whose mtime
-    moved since last time — these run to tens of MB and the page polls. In the
-    steady state that is one file, not forty.
+    Only the tail of each transcript is read — these run to tens of MB. The
+    page scan already does this for the rows it was shown last time; this is
+    for a row that has just come into the list.
     """
-    stale = [p for p, mt in mtimes.items() if _CTX_CACHE.get(p, (None,))[0] != mt]
-    if stale:
-        keys = '|'.join(CTX_KEYS)
-        # A compaction writes its summary but NO new usage record, so the last
-        # usage line still reports the pre-compaction size. Reporting that shows
-        # a freshly-compacted session as untouched — exactly when someone is
-        # looking at it. If the summary is newer than the last usage, say
-        # COMPACTED and let the next real turn supply a number.
-        # ...and an all-zero usage block is not a measurement either. claude
-        # writes a placeholder assistant record for an interrupted turn or an
-        # API error — model "<synthetic>", every counter 0. It matches
-        # /"usage"/ like a real turn, so taking the last match reported a
-        # session as carrying 0 tokens. Worse, it sticks: nothing later
-        # overwrites it, so the row reads 0 forever. Measured, one
-        # session showed 0 against a real 800,000. Require a non-zero digit
-        # somewhere in the block, so only a turn that actually cost tokens
-        # counts as the latest measurement.
-        awk = (f'/"type":"assistant"/ && /"usage"/ && /"({keys})":[1-9]/ '
-               '{ u=$0; un=NR } '
-               f'/{COMPACT_RECORD}/ {{ sn=NR }} '
-               'END { if (sn > un) { print "COMPACTED"; exit } '
-               f'while (match(u, /"({keys})":[0-9]+/)) '
-               '{ print substr(u, RSTART, RLENGTH); u = substr(u, RSTART+RLENGTH) } }')
-        # Batched: one command per file, and Linux caps a single argv entry at
-        # 128KB — a few hundred transcripts is enough to blow it, and the call
-        # then dies with "Argument list too long" rather than degrading.
-        out = []
-        for i in range(0, len(stale), CTX_BATCH):
-            script = '; '.join(
-                f'echo "@@{p}"; tail -c {CTX_TAIL_BYTES} "{p}" 2>/dev/null | awk \'{awk}\''
-                for p in stale[i:i + CTX_BATCH]
-            )
-            out.append(docker_exec('sh', '-c', script, timeout=60).stdout)
-        found = {}       # path -> {token key: count}, or None once compacted
-        cur = None
-        for line in ''.join(out).splitlines():
-            if line.startswith('@@'):
-                cur = line[2:]
-                found.setdefault(cur, {})
-            elif cur is None or found.get(cur) is None:
-                continue
-            elif line == 'COMPACTED':
-                found[cur] = None
-            elif ':' in line:
-                key, _, val = line.rpartition(':')
-                key = key.strip('"')
-                # An assistant line carries its usage object TWICE. Summing
-                # every match double-counts the whole context, so first wins.
-                if key in found[cur]:
-                    continue
-                try:
-                    found[cur][key] = int(val)
-                except ValueError:
-                    pass
-        for p in stale:
-            got = found.get(p, {})
-            _CTX_CACHE[p] = (mtimes[p],
-                             CTX_COMPACTED if got is None else sum(got.values()))
-    for p in [p for p in _CTX_CACHE if p not in mtimes]:   # transcript went away
-        del _CTX_CACHE[p]
-    return {os.path.basename(p)[:-6]: tok for p, (_, tok) in _CTX_CACHE.items()}
+    stale = [p for p, st in states.items() if _CTX_CACHE.get(p, (None,))[0] != st]
+    # Batched: one command per file, and Linux caps a single argv entry at
+    # 128KB — a few hundred transcripts is enough to blow it, and the call
+    # then dies with "Argument list too long" rather than degrading.
+    out = []
+    for i in range(0, len(stale), CTX_BATCH):
+        script = '; '.join(
+            f'echo "@@{p}"; tail -c {CTX_TAIL_BYTES} "{p}" 2>/dev/null | awk \'{CTX_AWK}\''
+            for p in stale[i:i + CTX_BATCH]
+        )
+        out.append(docker_exec('sh', '-c', script, timeout=60).stdout)
+    store_context(states, ''.join(out).splitlines())
 
 
 _LIST_CACHE = {'at': 0.0, 'value': None}
@@ -865,54 +882,112 @@ def list_sessions_cached():
         return _LIST_CACHE['value']
 
 
-_TITLE_CACHE = {}        # transcript path -> ((mtime, size), [(title, session_id), ...])
-TITLE_BATCH = 40         # files named per grep; more than that and it globs them all
+_TITLE_CACHE = {}        # transcript path -> (state, [(title, session_id), ...])
+_CTX_WANTED = set()      # transcripts of the rows the last list showed
+
+# The page scan's awk. Its input is what the server already knows, then the
+# transcript listing: "K <state> <path>" for each file whose titles are held,
+# "X <state> <path>" for each context size held, "W <path>" for each row whose
+# context is wanted, then "=FIND" and find's "<mtime> <size> <path>" lines, the
+# first two fields being a file's state. It passes the listing on as "L" lines
+# and names what has to be read again: "T" titles, "C" context sizes.
+SCAN_AWK = (
+    '/^=FIND$/ { f = 1; next } '
+    '!f { t = substr($0, 1, 1); r = substr($0, 3); '
+    'if (t == "K") k[r] = 1; else if (t == "X") x[r] = 1; else if (t == "W") w[r] = 1; '
+    'next } '
+    '{ print "L " $0; p = $0; sub(/^[^ ]+ [^ ]+ /, "", p); '
+    'if (!($0 in k)) print "T " p; '
+    'if ((p in w) && !($0 in x)) print "C " p }'
+)
 
 
-def transcript_titles(stats):
-    """(path, title, session_id) for every custom-title record, in file order.
+def scan():
+    """Everything one page refresh needs from the container, in ONE docker exec:
+    the transcript listing, the titles and context sizes of the transcripts
+    that changed, and what is running. Returns ({path: (mtime, state)}, live),
+    with the titles and context sizes left in _TITLE_CACHE and _CTX_CACHE.
 
-    Grepping every transcript took 0.4-1.3 s per page refresh, and 5-30 s when
-    the VPS was busy: over a gigabyte read to find a few hundred short lines. A title
-    only changes when its transcript is written, so each file's titles are
-    kept against its mtime and size, and only files that changed since the
-    last look are read again. A read that fails keeps what was known rather
-    than emptying the list.
+    Each docker exec costs ~0.07 s before it does anything, and a refresh used
+    to make three or four of them. The listing decides what needs reading, so
+    the comparison against what is already held happens in the container too:
+    the server sends what it knows on stdin and gets back only what changed.
+
+    Titles: grepping every transcript took 0.4-1.3 s per refresh, and 5-30 s
+    when the VPS was busy: over a gigabyte read to find a few hundred short lines. A
+    title only changes when its transcript is written, so each file's titles
+    are kept against its mtime and size (its state) and only files whose state
+    moved are read again. Context: only the tail of each transcript is read,
+    and only for the rows the list showed last time (there are hundreds of
+    transcripts but ~30 rows) — list_sessions reads any row new to the list.
+    A scan that does not run to the end updates nothing it held, so a failed
+    read keeps what was known rather than emptying the list.
     """
-    stale = [p for p, st in stats.items() if _TITLE_CACHE.get(p, (None,))[0] != st]
-    if stale:
-        if len(stale) > TITLE_BATCH:
-            targets = f'{PROJECT_DIR}/*.jsonl'
-        else:
-            targets = ' '.join(shlex.quote(p) for p in stale)
-        r = docker_exec(
-            'sh', '-c',
-            # -H even for a single file, so every line says which file it is from
-            f"grep -H '\"type\":\"custom-title\"' {targets} 2>/dev/null",
-            timeout=60,
-        )
-        # grep's own complaints go to /dev/null, so anything on stderr is the
-        # exec failing (docker_exec reports a timeout as exit 1, like "no match").
-        # 1 is "no match" and 2 an unreadable file; neither is a failed read.
-        if r.returncode in (0, 1, 2) and not r.stderr:
-            rows = {}
-            for row in r.stdout.splitlines():
-                path, sep, line = row.partition(':')
-                if not sep or '"type":"custom-title"' not in line:
-                    continue
-                try:
-                    obj = json.loads(line)
-                except ValueError:
-                    continue
-                title, session_id = obj.get('customTitle'), obj.get('sessionId')
-                if title and session_id:
-                    rows.setdefault(path, []).append((title, session_id))
-            for p in stale:
-                _TITLE_CACHE[p] = (stats[p], rows.get(p, []))
-    for p in [p for p in _TITLE_CACHE if p not in stats]:
-        del _TITLE_CACHE[p]
-    return [(p, title, sid) for p, (_, rows) in _TITLE_CACHE.items()
-            for title, sid in rows]
+    feed = ''.join(
+        [f'K {st} {p}\n' for p, (st, _) in _TITLE_CACHE.items()]
+        + [f'X {st} {p}\n' for p, (st, _) in _CTX_CACHE.items()]
+        + [f'W {p}\n' for p in _CTX_WANTED])
+    script = (
+        '{ cat; echo =FIND; '
+        f"find {PROJECT_DIR} -maxdepth 1 -name '*.jsonl' -printf '%T@ %s %p\\n'; }} "
+        f"| awk '{SCAN_AWK}' > \"$T\"; "
+        "echo ===LS; sed -n 's/^L //p' \"$T\"; "
+        # -H even for a single file, so every line says which file it is from
+        "echo ===TITLES; sed -n 's/^T //p' \"$T\" | tr '\\n' '\\0' "
+        "| xargs -0 -r grep -H '\"type\":\"custom-title\"' 2>/dev/null; "
+        "echo ===CTX; sed -n 's/^C //p' \"$T\" | while IFS= read -r p; do "
+        f'echo "@@$p"; tail -c {CTX_TAIL_BYTES} "$p" 2>/dev/null | awk \'{CTX_AWK}\'; done; '
+        f'{LIVE_SCRIPT}; echo ===DONE'
+    )
+    r = docker_exec('sh', '-c', f'T=$(mktemp) || exit 1; trap \'rm -f "$T"\' EXIT; {script}',
+                    timeout=60, input=feed)
+    parts = {'LS': [], 'TITLES': [], 'CTX': [], 'LIVE': []}
+    sec, done = None, False
+    for line in r.stdout.splitlines():
+        if line in ('===LS', '===TITLES', '===CTX'):
+            sec = line[3:]
+            continue
+        if line == '===REG':
+            sec = 'LIVE'
+        elif line == '===DONE':
+            sec, done = None, True
+            continue
+        if sec:
+            parts[sec].append(line)
+
+    stats = {}
+    for line in parts['LS']:
+        mtime_str, _, rest = line.partition(' ')
+        size_str, _, path = rest.partition(' ')
+        try:
+            stats[path] = (float(mtime_str), f'{mtime_str} {size_str}')
+        except ValueError:
+            pass
+    if not done:
+        log(f'page scan did not finish: {(r.stderr or "no end marker").strip()[:120]}')
+        return stats, {}
+
+    states = {p: st for p, (_, st) in stats.items()}
+    rows = {}
+    for row in parts['TITLES']:
+        path, sep, line = row.partition(':')
+        if not sep or '"type":"custom-title"' not in line:
+            continue
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        title, session_id = obj.get('customTitle'), obj.get('sessionId')
+        if title and session_id:
+            rows.setdefault(path, []).append((title, session_id))
+    for p, st in states.items():
+        if _TITLE_CACHE.get(p, (None,))[0] != st:
+            _TITLE_CACHE[p] = (st, rows.get(p, []))
+    store_context(states, parts['CTX'])
+    for cache in (_TITLE_CACHE, _CTX_CACHE):
+        for p in [p for p in cache if p not in states]:   # transcript went away
+            del cache[p]
+    return stats, parse_live(parts['LIVE'])
 
 
 def list_sessions(limit=30):
@@ -921,13 +996,14 @@ def list_sessions(limit=30):
 
     The titles come from the `custom-title` record each renamed session writes
     into its own transcript — which is also the only name->id index there is,
-    now that nothing drives the TUI's own session picker. See transcript_titles
+    now that nothing drives the TUI's own session picker. See scan()
     for how they are read without going through every transcript each time.
     """
-    stats = jsonl_stats()
+    global _CTX_WANTED
+    stats, live = scan()
     mtimes = {p: st[0] for p, st in stats.items()}
-    found = transcript_titles(stats)
-    live = live_sessions()
+    found = [(p, title, sid) for p, (_, rows) in _TITLE_CACHE.items()
+             for title, sid in rows]
 
     # Dedupe by session id, keyed to the newest file carrying it: the last
     # custom-title line wins within a file (a session can be renamed more than
@@ -1034,15 +1110,18 @@ def list_sessions(limit=30):
                             s['session_id']))
     out = out[:limit]
 
-    # Context LAST, and only for the rows that survived: there are hundreds of
+    # Context only for the rows that survived: there are hundreds of
     # transcripts here but only ~30 rows, and each read tails a multi-MB file.
-    ctx = context_tokens({
-        f'{PROJECT_DIR}/{s["session_id"]}.jsonl':
-            mtimes.get(f'{PROJECT_DIR}/{s["session_id"]}.jsonl', 0)
-        for s in out
-    })
+    # scan() read the ones the last list showed; a row new to the list (a new
+    # session, or one moved up) is read here, in a second exec.
+    paths = {s['session_id']: f'{PROJECT_DIR}/{s["session_id"]}.jsonl' for s in out}
+    _CTX_WANTED = set(paths.values())
+    new_rows = {p: stats[p][1] for p in _CTX_WANTED
+                if p in stats and _CTX_CACHE.get(p, (None,))[0] != stats[p][1]}
+    if new_rows:
+        context_tokens(new_rows)
     for s in out:
-        s['ctx'] = ctx.get(s['session_id'], 0)
+        s['ctx'] = _CTX_CACHE.get(paths[s['session_id']], (None, 0))[1]
         s['error'] = launch_error(s['session_id'])
         s['limit_until'] = _LIMIT_WAITS.get(s['session_id'])
     return out
