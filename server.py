@@ -20746,8 +20746,8 @@ main{padding-bottom:72px}
   border-radius:999px;border:1px solid color-mix(in srgb,var(--soft) 30%,transparent);
   color:var(--soft);font-size:10.5px;font-weight:500;line-height:1.35}
 .when svg{width:10px;height:10px;flex:none;opacity:.8}
-/* Which model a running session answers with, and how hard it thinks: five
-   rising bars lit up to its effort (low to max), then the name. It hangs under
+/* Which model a running session answers with, and how hard it thinks: a dial
+   whose needle swings right with its effort (low to max), then the name. It hangs under
    the title like a maker's badge under a name, so the line at the bottom keeps
    to what the session is doing; filled rather than outlined, so it does not
    read as one more of those facts. */
@@ -20756,9 +20756,13 @@ main{padding-bottom:72px}
   border-radius:999px;background:rgba(var(--lift),.07);
   color:color-mix(in srgb,var(--soft) 70%,var(--text));font-size:10.5px;font-weight:500;line-height:1.35;
   font-variant-numeric:tabular-nums;white-space:nowrap}
-.model svg{width:13px;height:9px;flex:none}
-.model svg rect{fill:currentColor;opacity:.25}
-.model svg rect.lit{opacity:.9}
+.model svg{width:15px;height:10px;flex:none;overflow:visible;
+  fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round}
+.model svg .track{opacity:.25}
+.model svg circle{fill:currentColor;stroke:none}
+/* Past high the dial runs into the red: reddish at xhigh, full red at max. */
+.model svg.hot{color:color-mix(in srgb,var(--ember) 60%,currentColor)}
+.model svg.max{color:var(--ember)}
 
 /* Memory: a phone card has room for neither it beside the hero nor a third
    item under the gauge, and a wrapped line would make that card taller than
@@ -21604,18 +21608,20 @@ function modelChip(s) {
   if (!s.live || !s.model || s.model === '<synthetic>') return '';
   const name = modelName(s.model);
   const level = EFFORTS.indexOf(s.effort) + 1;
-  let bars = '';
+  let dial = '';
   if (level) {
-    bars = '<svg viewBox="0 0 13 9" aria-hidden="true">';
-    for (let i = 0; i < 5; i++) {
-      const h = 1 + i * 2;
-      bars += '<rect x="' + (i * 2.75) + '" y="' + (9 - h) + '" width="2" height="' + h +
-              '" rx=".5"' + (i < level ? ' class="lit"' : '') + '/>';
-    }
-    bars += '</svg>';
+    // A half circle from the left (low) to the right (max); the lit arc and
+    // the needle stop at the effort's place on it.
+    const t = Math.PI * (1 - (level - 1) / 4);
+    const at = r => (7 + r * Math.cos(t)).toFixed(2) + ' ' + (8 - r * Math.sin(t)).toFixed(2);
+    dial = '<svg viewBox="0 0 14 9.5" aria-hidden="true"' +
+           (level === 5 ? ' class="max"' : level === 4 ? ' class="hot"' : '') + '>' +
+           '<path class="track" d="M1.5 8A5.5 5.5 0 0 1 12.5 8"/>' +
+           (level > 1 ? '<path d="M1.5 8A5.5 5.5 0 0 1 ' + at(5.5) + '"/>' : '') +
+           '<path d="M7 8L' + at(4.3) + '" stroke-width="1.3"/><circle cx="7" cy="8" r="1.3"/></svg>';
   }
   const hint = name + (level ? ' at ' + s.effort + ' effort' : '');
-  return '<span class="model" title="' + esc(hint) + '">' + bars + esc(name) + '</span>';
+  return '<span class="model" title="' + esc(hint) + '">' + dial + esc(name) + '</span>';
 }
 
 function statePill(s) {
