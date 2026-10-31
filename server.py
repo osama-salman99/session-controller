@@ -21400,11 +21400,31 @@ function withPromoted(sessions) {
 // for a few seconds after), every card keeps its place and only what it says
 // changes; the list re-sorts once the hands have gone quiet, with the cards
 // visibly sliding to their new places.
-const HOLD_MS = 3000;
+// A new order from the server waits the same time before it is drawn: a
+// session that has just gone idle (or busy again a moment later) does not
+// send its card jumping straight away. Each newer order starts the wait
+// again, and the cards then move once, straight to the latest one.
+const HOLD_MS = 2000;
 let lastTouch = 0;
 let drawnOrder = [];      // session ids, in the order last put on screen
 let reorderedAt = 0;      // when a card last changed place
 let settleT = null;
+let serverOrder = '';     // the server's order of the cards already on screen
+let orderSince = 0;       // ...and when it last changed
+let orderT = null;
+function newOrder(sessions) {
+  if (!drawnOrder.length) {   // the first list: nothing on screen to hold
+    serverOrder = sessions.map(s => s.session_id).join();
+    return;
+  }
+  const shown = new Set(drawnOrder);
+  const order = sessions.map(s => s.session_id).filter(id => shown.has(id)).join();
+  if (order === serverOrder) return;
+  serverOrder = order;
+  orderSince = performance.now();
+  clearTimeout(orderT);
+  orderT = setTimeout(() => render(lastSessions), HOLD_MS + 50);
+}
 function touched() {
   lastTouch = performance.now();
   clearTimeout(settleT);
@@ -21416,6 +21436,7 @@ for (const ev of ['pointerdown', 'pointermove', 'wheel', 'touchstart',
 
 function holding() {
   return busy || pending.size > 0 || performance.now() - lastTouch < HOLD_MS ||
+    performance.now() - orderSince < HOLD_MS ||
     !!document.querySelector('dialog[open]');
 }
 
@@ -21437,7 +21458,9 @@ function heldOrder(sessions) {
 function justMoved() { return performance.now() - reorderedAt < 500; }
 
 function render(sessions) {
-  sessions = heldOrder(withPromoted(sessions));
+  sessions = withPromoted(sessions);
+  newOrder(sessions);
+  sessions = heldOrder(sessions);
   const order = sessions.map(s => s.session_id);
   if (drawnOrder.length && order.join() !== drawnOrder.join())
     reorderedAt = performance.now();
