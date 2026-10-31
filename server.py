@@ -9746,8 +9746,10 @@ body{
     right:calc(clamp(14px,3.4vw,40px) + env(safe-area-inset-right))}
   html #osmosis-ver{position:absolute;bottom:calc(24px + 100% - 100vh)}
   /* Measured from the screen's real edge, not above the home bar, so the
-     tile's outer curve runs alongside the screen's corner. */
-  #app{bottom:14px}
+     tile's outer curve runs alongside the screen's corner. The html in front
+     makes it outrank the tile's own rule further down, which would win
+     otherwise and leave it 34pt too high. */
+  html #app{bottom:14px}
 }
 
 /* The list under the name is the only thing that scrolls. Full window width,
