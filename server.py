@@ -20673,7 +20673,7 @@ main{padding-bottom:72px}
   grid-template-rows:auto auto auto 1fr auto auto auto auto;
   grid-template-areas:
     "dot   title"
-    ".     model"
+    "model model"
     "tag   tag"
     ".     ."
     "num   num"
@@ -20750,8 +20750,9 @@ main{padding-bottom:72px}
    whose needle swings right with its effort (low to max), then the name. It hangs under
    the title like a maker's badge under a name, so the line at the bottom keeps
    to what the session is doing; filled rather than outlined, so it does not
-   read as one more of those facts. */
-.model{grid-area:model;justify-self:start;margin-top:6px;
+   read as one more of those facts. It starts at the card's edge, with the
+   number, the gauge and the chips below, not indented to the title's text. */
+.model{grid-area:model;justify-self:start;margin-top:8px;
   display:inline-flex;align-items:center;gap:6px;padding:2px 8px 2px 7px;
   border-radius:999px;background:rgba(var(--lift),.07);
   color:color-mix(in srgb,var(--soft) 70%,var(--text));font-size:10.5px;font-weight:500;line-height:1.35;
@@ -20947,7 +20948,7 @@ dialog .actions button.danger:hover{background:var(--ember);
     grid-template-rows:auto auto 1fr auto auto auto auto;
     grid-template-areas:
       "dot   title tag"
-      ".     model model"
+      "model model model"
       ".     .     ."
       "num   num   num"
       "gauge gauge gauge"
