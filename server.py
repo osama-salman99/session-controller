@@ -1153,7 +1153,17 @@ def list_sessions(limit=30):
     # (the obvious choice) reshuffled the list under the pointer every few
     # seconds, because a running session rewrites its transcript constantly,
     # and a click could land on whichever row had just slid into place.
-    out.sort(key=lambda s: (not s['starting'], not s['live'],
+    #
+    # The one exception: among the live, the idle ones (waiting for your next
+    # message) go below the rest, since the ones still working or asking you
+    # something are the ones worth looking at. A session waiting out the usage
+    # limit says idle too but is not, so it stays up with the busy ones. A card
+    # does move when its session goes idle, but the page holds every card
+    # still while it is being touched, so it never slides under a finger.
+    def idle(s):
+        return (s['live'] and s['status'] == 'idle'
+                and not _LIMIT_WAITS.get(s['session_id']))
+    out.sort(key=lambda s: (not s['starting'], not s['live'], idle(s),
                             -(s['started'] if s['live'] else s['mtime']),
                             s['session_id']))
     out = out[:limit]
