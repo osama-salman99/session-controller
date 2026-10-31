@@ -21012,12 +21012,15 @@ dialog .actions button.danger:hover{background:var(--ember);
 /* ── Faint shapes where the content will appear, until the first answer, with a soft shine sweeping across ──
    The same block as every other osmosis app (named skel here: .ghost is this page's outline button); the shapes sit in the page's real classes, so nothing moves when the content arrives. */
 .skel { display: contents; pointer-events: none; }
-i.g { display: block; width: var(--w, 100%); height: var(--h, 14px); border-radius: 7px;
-    --g: color-mix(in srgb, currentColor 9%, transparent);
-    background: linear-gradient(100deg, var(--g) 30%, color-mix(in srgb, currentColor 17%, transparent) 50%, var(--g) 70%) var(--g);
-    background-size: 300% 100%; animation: ghost 1.6s linear infinite; }
-@keyframes ghost { from { background-position: 100% 0; } to { background-position: 0 0; } }
-@media (prefers-reduced-motion: reduce) { i.g { animation: none; } }
+i.g { display: block; position: relative; overflow: hidden; width: var(--w, 100%); height: var(--h, 14px); border-radius: 7px;
+    background: color-mix(in srgb, currentColor 9%, transparent); }
+/* The shine is a sheet three bars wide slid across by a transform, so it runs on the graphics chip
+   and keeps gliding while the page is busy loading. */
+i.g::after { content: ""; position: absolute; top: 0; bottom: 0; left: -200%; width: 300%;
+    background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, currentColor 9%, transparent) 50%, transparent 70%);
+    animation: ghost 1.6s linear infinite; }
+@keyframes ghost { to { transform: translateX(66.667%); } }
+@media (prefers-reduced-motion: reduce) { i.g::after { animation: none; } }
 </style>
 <div class="field" id="field"></div>
 <div class="wrap">
