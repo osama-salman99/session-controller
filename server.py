@@ -9745,6 +9745,9 @@ body{
     left:calc(clamp(14px,3.4vw,40px) + env(safe-area-inset-left));
     right:calc(clamp(14px,3.4vw,40px) + env(safe-area-inset-right))}
   html #osmosis-ver{position:absolute;bottom:calc(24px + 100% - 100vh)}
+  /* Measured from the screen's real edge, not above the home bar, so the
+     tile's outer curve runs alongside the screen's corner. */
+  #app{bottom:14px}
 }
 
 /* The list under the name is the only thing that scrolls. Full window width,
@@ -9753,7 +9756,7 @@ body{
 #page{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;
   margin:0 calc(50% - 50vw);
   padding:clamp(16px,2.6vw,26px) calc(50vw - 50%)
-          calc(24px + 64px + 16px + env(safe-area-inset-bottom)); /* clears the Claude button */
+          calc(14px + 76px + 16px + env(safe-area-inset-bottom)); /* clears the Claude button */
   -webkit-mask-image:linear-gradient(to bottom,transparent,#000 14px);
   mask-image:linear-gradient(to bottom,transparent,#000 14px)}
 #page::-webkit-scrollbar{display:none}
@@ -9814,11 +9817,15 @@ button{font-family:inherit}
    and Windows. Claude's own logo (the same drawing as Health's Claude tab),
    lit in this page's pink the way Health lights it in its green. It floats in
    the bottom-right corner, under the thumb, across from the version badge, so
-   nothing appearing in the header can push it around. */
+   nothing appearing in the header can push it around.
+   It is a tile tucked into that corner, and its outer corner follows the
+   screen's own curve: a phone's corners have a radius of 62pt, and
+   a curve sitting 14pt inside one runs alongside it when its radius is the
+   other 48. The three inner corners are ordinary small ones. */
 #app{position:fixed;z-index:31;
-  right:calc(clamp(14px,3.4vw,40px) + env(safe-area-inset-right));
-  bottom:calc(24px + env(safe-area-inset-bottom));
-  width:64px;height:64px;border-radius:50%;
+  right:calc(14px + env(safe-area-inset-right));
+  bottom:calc(14px + env(safe-area-inset-bottom));
+  width:76px;height:76px;border-radius:22px 22px 48px 22px;
   display:flex;align-items:center;justify-content:center;
   color:var(--rose);text-decoration:none;-webkit-tap-highlight-color:transparent;
   touch-action:manipulation;
@@ -9828,9 +9835,9 @@ button{font-family:inherit}
   border:1px solid color-mix(in srgb,var(--rose) 30%,transparent);
   box-shadow:0 14px 40px var(--shadow);
   transition:border-color .22s ease,box-shadow .22s ease,transform .15s ease}
-/* The logo fills just over half the circle, the share an app mark takes in its
-   tile, and its frame is the drawing's own 24 units so no ray tip is cut off. */
-#app svg{width:34px;height:34px;transition:transform .35s ease}
+/* The logo fills just over half the tile, the share an app mark takes in its
+   icon, and its frame is the drawing's own 24 units so no ray tip is cut off. */
+#app svg{width:40px;height:40px;transition:transform .35s ease}
 #app:active{transform:scale(.94)}
 @media (hover:hover) and (pointer:fine){
 #app:hover,#app:focus-visible{border-color:color-mix(in srgb,var(--rose) 60%,transparent);
@@ -9838,7 +9845,7 @@ button{font-family:inherit}
 #app:hover svg{transform:rotate(30deg)}}
 @media (prefers-reduced-motion:reduce){#app,#app svg{transition:none}}
 /* Messages lift above it wherever the two would meet. */
-@media (max-width:920px){#floats{bottom:calc(24px + 64px + 12px + env(safe-area-inset-bottom))}}
+@media (max-width:920px){#floats{bottom:calc(14px + 76px + 12px + env(safe-area-inset-bottom))}}
 .ghost.warn{color:color-mix(in srgb,var(--ember) 66%,var(--text));
   background:color-mix(in srgb,var(--ember) 13%,transparent);
   border-color:color-mix(in srgb,var(--ember) 34%,transparent)}
