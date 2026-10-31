@@ -781,6 +781,7 @@ def jsonl_mtimes():
 
 
 _CTX_CACHE = {}          # transcript path -> (mtime, tokens)
+_MODEL_CACHE = {}        # transcript path -> (model, effort) of its last real turn
 CTX_TAIL_BYTES = 1_000_000
 CTX_BATCH = 40           # files per shell invocation; see the argv cap below
 CTX_KEYS = ('input_tokens', 'cache_read_input_tokens',
@@ -805,11 +806,20 @@ CTX_WARN = 200_000       # the point past which compacting pays for itself
 # measurement a session showed 0 against a real 800,000. Require a non-zero
 # digit somewhere in the block, so only a turn that actually cost tokens counts
 # as the latest measurement.
+# The same turn says which model answered and at what effort, so the card can
+# show both: the first "model" on the line is the message's own (it comes before
+# the content), and the last "effort" is the turn's (it comes after) — a tool
+# call in between can name either, an agent's model or effort among them.
+# Printed before COMPACTED: a compaction changes the size, not the model.
 _CTX_KEYS_RE = '|'.join(CTX_KEYS)
 CTX_AWK = (f'/"type":"assistant"/ && /"usage"/ && /"({_CTX_KEYS_RE})":[1-9]/ '
            '{ u=$0; un=NR } '
            f'/{COMPACT_RECORD}/ {{ sn=NR }} '
-           'END { if (sn > un) { print "COMPACTED"; exit } '
+           'END { if (match(u, /"model":"[^"]+"/)) print "MODEL " substr(u, RSTART+9, RLENGTH-10); '
+           'v=u; e=""; while (match(v, /"effort":"[a-z]+"/)) '
+           '{ e=substr(v, RSTART+10, RLENGTH-11); v=substr(v, RSTART+RLENGTH) } '
+           'if (e != "") print "EFFORT " e; '
+           'if (sn > un) { print "COMPACTED"; exit } '
            f'while (match(u, /"({_CTX_KEYS_RE})":[0-9]+/)) '
            '{ print substr(u, RSTART, RLENGTH); u = substr(u, RSTART+RLENGTH) } }')
 
@@ -820,11 +830,16 @@ def store_context(states, lines):
     Every path named in the output is stored against its state in `states`.
     """
     found = {}       # path -> {token key: count}, or None once compacted
+    models = {}      # path -> [model, effort]
     cur = None
     for line in lines:
         if line.startswith('@@'):
             cur = line[2:]
             found.setdefault(cur, {})
+            models.setdefault(cur, [None, None])
+        elif cur is not None and line.startswith(('MODEL ', 'EFFORT ')):
+            kind, _, val = line.partition(' ')
+            models[cur][kind == 'EFFORT'] = val
         elif cur is None or found.get(cur) is None:
             continue
         elif line == 'COMPACTED':
@@ -844,6 +859,7 @@ def store_context(states, lines):
         if p in states:
             _CTX_CACHE[p] = (states[p],
                              CTX_COMPACTED if got is None else sum(got.values()))
+            _MODEL_CACHE[p] = tuple(models[p])
 
 
 def context_tokens(states):
@@ -1032,7 +1048,7 @@ def scan():
         if _TITLE_CACHE.get(p, (None,))[0] != st:
             _TITLE_CACHE[p] = (st, rows.get(p, []))
     store_context(states, parts['CTX'])
-    for cache in (_TITLE_CACHE, _CTX_CACHE):
+    for cache in (_TITLE_CACHE, _CTX_CACHE, _MODEL_CACHE):
         for p in [p for p in cache if p not in states]:   # transcript went away
             del cache[p]
     return stats, parse_live(parts['LIVE'])
@@ -1180,6 +1196,7 @@ def list_sessions(limit=30):
         context_tokens(new_rows)
     for s in out:
         s['ctx'] = _CTX_CACHE.get(paths[s['session_id']], (None, 0))[1]
+        s['model'], s['effort'] = _MODEL_CACHE.get(paths[s['session_id']], (None, None))
         s['error'] = launch_error(s['session_id'])
         s['limit_until'] = _LIMIT_WAITS.get(s['session_id'])
     return out
@@ -20698,7 +20715,8 @@ main{padding-bottom:72px}
 .facts{grid-area:facts;align-self:start;color:var(--soft);
   font-size:11.5px;font-weight:300;margin-top:9px;line-height:1.45;
   font-variant-numeric:tabular-nums;overflow-wrap:anywhere;
-  display:flex;align-items:center;gap:9px;white-space:nowrap;min-width:0}
+  display:flex;align-items:center;gap:9px;white-space:nowrap;min-width:0;
+  flex-wrap:wrap;row-gap:6px}
 /* An error takes the time's place on the same line, cut short rather than
    wrapped, so a failed card stays the size of every other card. */
 .facts .err{min-width:0;overflow:hidden;text-overflow:ellipsis;
@@ -20723,6 +20741,14 @@ main{padding-bottom:72px}
   border-radius:999px;border:1px solid color-mix(in srgb,var(--soft) 30%,transparent);
   color:var(--soft);font-size:10.5px;font-weight:500;line-height:1.35}
 .when svg{width:10px;height:10px;flex:none;opacity:.8}
+/* Which model a running session answers with, and how hard it thinks: the
+   name, then five rising bars lit up to its effort (low to max). */
+.model{flex:none;display:inline-flex;align-items:center;gap:5px;padding:2px 8px;
+  border-radius:999px;border:1px solid color-mix(in srgb,var(--soft) 30%,transparent);
+  color:color-mix(in srgb,var(--soft) 70%,var(--text));font-size:10.5px;font-weight:500;line-height:1.35}
+.model svg{width:13px;height:9px;flex:none}
+.model svg rect{fill:currentColor;opacity:.25}
+.model svg rect.lit{opacity:.9}
 
 /* Memory: a phone card has room for neither it beside the hero nor a third
    item under the gauge, and a wrapped line would make that card taller than
@@ -21471,11 +21497,14 @@ function render(sessions) {
     // card's hero number.
     const mem = s.live && s.rss_mb
       ? '<span class="mem" title="Memory in use">' + s.rss_mb + ' MB</span>' : '';
+    // The model comes last: on a phone's narrow card it is the one that drops
+    // to a second line, leaving the state and the time together on the first.
     const facts = statePill(s) + (s.error
       ? '<span class="err" title="' + esc(s.error).replace(/"/g, '&quot;') + '">' + esc(s.error) + '</span>'
       // A session waiting out the limit says when it resumes; when it last
       // wrote is beside the point then, and both do not fit on a phone.
-      : (s.limit_until || !s.mtime ? '' : '<span class="when" title="Last activity">' + CLOCK + ago(s.mtime) + '</span>'));
+      : (s.limit_until || !s.mtime ? '' : '<span class="when" title="Last activity">' + CLOCK + ago(s.mtime) + '</span>')) +
+      modelChip(s);
     const dot = s.live ? (s.status === 'busy' ? ' busy' : ' on')
                        : (s.starting ? ' starting' : '');
     row.innerHTML =
@@ -21527,6 +21556,36 @@ const STATES = {
   requires_action: ['wait',  'Waiting', 'Needs your answer or permission'],
   blocked:         ['wait',  'Waiting', 'Needs your answer or permission'],
 };
+const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+
+// "claude-opus-5-5" reads as "Opus 5.5", "claude-haiku-4-5-20251001" as
+// "Haiku 4.5"; an id of any other shape is shown as it is.
+function modelName(id) {
+  const m = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/.exec(id);
+  if (!m) return id;
+  return m[1].charAt(0).toUpperCase() + m[1].slice(1) + ' ' + m[2] + (m[3] ? '.' + m[3] : '');
+}
+
+// Only on running cards: a stopped session comes back on whatever /session
+// starts it with, so what it last ran on would only mislead.
+function modelChip(s) {
+  if (!s.live || !s.model || s.model === '<synthetic>') return '';
+  const name = modelName(s.model);
+  const level = EFFORTS.indexOf(s.effort) + 1;
+  let bars = '';
+  if (level) {
+    bars = '<svg viewBox="0 0 13 9" aria-hidden="true">';
+    for (let i = 0; i < 5; i++) {
+      const h = 1 + i * 2;
+      bars += '<rect x="' + (i * 2.75) + '" y="' + (9 - h) + '" width="2" height="' + h +
+              '" rx=".5"' + (i < level ? ' class="lit"' : '') + '/>';
+    }
+    bars += '</svg>';
+  }
+  const hint = name + (level ? ' at ' + s.effort + ' effort' : '');
+  return '<span class="model" title="' + esc(hint) + '">' + esc(name) + bars + '</span>';
+}
+
 function statePill(s) {
   if (s.starting && !s.live) return '<span class="state starting">Starting</span>';
   if (s.limit_until) {

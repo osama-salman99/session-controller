@@ -44,6 +44,10 @@ jobs:
       - name: Test request bodies are always read
         run: python3 tests/test_request_body.py
 
+      # The card's model and effort come from the session's own turn, never from a tool call in it.
+      - name: Test the model and effort read from transcripts
+        run: python3 tests/test_model_effort.py
+
       - name: Bake version into the badge
         run: sed -i "s/__OSMOSIS_VERSION__/v${RELEASE_NUMBER}/g" server.py
 
