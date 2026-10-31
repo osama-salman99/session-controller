@@ -20667,11 +20667,15 @@ main{padding-bottom:72px}
   -webkit-backdrop-filter:blur(18px) saturate(160%);
   backdrop-filter:blur(18px) saturate(160%);
   display:grid;grid-template-columns:auto 1fr;
-  grid-template-rows:auto auto auto auto auto 1fr auto;
+  /* The spare height goes above the number, so the number, the gauge, the
+     facts and the button sit at the same height on every card in a row,
+     whether a title runs to one line or two and whether a model is shown. */
+  grid-template-rows:auto auto auto 1fr auto auto auto auto;
   grid-template-areas:
     "dot   title"
     ".     model"
     "tag   tag"
+    ".     ."
     "num   num"
     "gauge gauge"
     "facts facts"
@@ -20936,10 +20940,11 @@ dialog .actions button.danger:hover{background:var(--ember);
   /* Wide enough for the tag to sit beside the title again instead of taking a
      line of its own. */
   .row{grid-template-columns:auto 1fr auto;
-    grid-template-rows:auto auto auto auto 1fr auto;
+    grid-template-rows:auto auto 1fr auto auto auto auto;
     grid-template-areas:
       "dot   title tag"
       ".     model model"
+      ".     .     ."
       "num   num   num"
       "gauge gauge gauge"
       "facts facts facts"
