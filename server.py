@@ -20667,9 +20667,10 @@ main{padding-bottom:72px}
   -webkit-backdrop-filter:blur(18px) saturate(160%);
   backdrop-filter:blur(18px) saturate(160%);
   display:grid;grid-template-columns:auto 1fr;
-  grid-template-rows:auto auto auto auto 1fr auto;
+  grid-template-rows:auto auto auto auto auto 1fr auto;
   grid-template-areas:
     "dot   title"
+    ".     model"
     "tag   tag"
     "num   num"
     "gauge gauge"
@@ -20741,11 +20742,16 @@ main{padding-bottom:72px}
   border-radius:999px;border:1px solid color-mix(in srgb,var(--soft) 30%,transparent);
   color:var(--soft);font-size:10.5px;font-weight:500;line-height:1.35}
 .when svg{width:10px;height:10px;flex:none;opacity:.8}
-/* Which model a running session answers with, and how hard it thinks: the
-   name, then five rising bars lit up to its effort (low to max). */
-.model{flex:none;display:inline-flex;align-items:center;gap:5px;padding:2px 8px;
-  border-radius:999px;border:1px solid color-mix(in srgb,var(--soft) 30%,transparent);
-  color:color-mix(in srgb,var(--soft) 70%,var(--text));font-size:10.5px;font-weight:500;line-height:1.35}
+/* Which model a running session answers with, and how hard it thinks: five
+   rising bars lit up to its effort (low to max), then the name. It hangs under
+   the title like a maker's badge under a name, so the line at the bottom keeps
+   to what the session is doing; filled rather than outlined, so it does not
+   read as one more of those facts. */
+.model{grid-area:model;justify-self:start;margin-top:6px;
+  display:inline-flex;align-items:center;gap:6px;padding:2px 8px 2px 7px;
+  border-radius:999px;background:rgba(var(--lift),.07);
+  color:color-mix(in srgb,var(--soft) 70%,var(--text));font-size:10.5px;font-weight:500;line-height:1.35;
+  font-variant-numeric:tabular-nums;white-space:nowrap}
 .model svg{width:13px;height:9px;flex:none}
 .model svg rect{fill:currentColor;opacity:.25}
 .model svg rect.lit{opacity:.9}
@@ -20930,9 +20936,10 @@ dialog .actions button.danger:hover{background:var(--ember);
   /* Wide enough for the tag to sit beside the title again instead of taking a
      line of its own. */
   .row{grid-template-columns:auto 1fr auto;
-    grid-template-rows:auto auto auto 1fr auto;
+    grid-template-rows:auto auto auto auto 1fr auto;
     grid-template-areas:
       "dot   title tag"
+      ".     model model"
       "num   num   num"
       "gauge gauge gauge"
       "facts facts facts"
@@ -21520,19 +21527,16 @@ function render(sessions) {
     // card's hero number.
     const mem = s.live && s.rss_mb
       ? '<span class="mem" title="Memory in use">' + s.rss_mb + ' MB</span>' : '';
-    // The model comes last: on a phone's narrow card it is the one that drops
-    // to a second line, leaving the state and the time together on the first.
     const facts = statePill(s) + (s.error
       ? '<span class="err" title="' + esc(s.error).replace(/"/g, '&quot;') + '">' + esc(s.error) + '</span>'
       // A session waiting out the limit says when it resumes; when it last
       // wrote is beside the point then, and both do not fit on a phone.
-      : (s.limit_until || !s.mtime ? '' : '<span class="when" title="Last activity">' + CLOCK + ago(s.mtime) + '</span>')) +
-      modelChip(s);
+      : (s.limit_until || !s.mtime ? '' : '<span class="when" title="Last activity">' + CLOCK + ago(s.mtime) + '</span>'));
     const dot = s.live ? (s.status === 'busy' ? ' busy' : ' on')
                        : (s.starting ? ' starting' : '');
     row.innerHTML =
       '<span class="dot' + dot + '"></span>' +
-      '<div class="meta"><div class="title"></div>' +
+      '<div class="meta"><div class="title"></div>' + modelChip(s) +
       ctxHero(s.ctx) + mem + ctxGauge(s.ctx) +
       '<div class="facts">' + facts + '</div></div>';
     if (s.helper) {
@@ -21606,7 +21610,7 @@ function modelChip(s) {
     bars += '</svg>';
   }
   const hint = name + (level ? ' at ' + s.effort + ' effort' : '');
-  return '<span class="model" title="' + esc(hint) + '">' + esc(name) + bars + '</span>';
+  return '<span class="model" title="' + esc(hint) + '">' + bars + esc(name) + '</span>';
 }
 
 function statePill(s) {
