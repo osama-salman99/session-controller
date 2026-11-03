@@ -20710,6 +20710,10 @@ header{flex:none;display:flex;align-items:flex-start;justify-content:space-betwe
 @media (display-mode:standalone) and (orientation:portrait){
   header{padding-top:calc(clamp(20px,4vw,44px) + env(safe-area-inset-top) + 1.75rem)}
 }
+/* The title also shows and hides the sign-in card; a press dips it slightly. */
+#mark{cursor:pointer;user-select:none;-webkit-user-select:none;
+  -webkit-tap-highlight-color:transparent;transition:opacity .15s ease}
+#mark:active{opacity:.6}
 .mark{font-size:clamp(26px,5vw,40px);font-weight:800;letter-spacing:-.035em;
   margin:0}
 /* The line under the wordmark carries the fleet summary the header used to
@@ -21325,7 +21329,7 @@ i.g::after { content: ""; position: absolute; top: 0; bottom: 0; left: -200%; wi
 <div class="wrap">
 <header>
   <div class="head">
-    <h1 class="mark">Sessions</h1>
+    <h1 class="mark" id="mark">Sessions</h1>
     <p class="tagline" id="sub"><span class="skel" aria-hidden="true"><i class="g" style="display:inline-block;vertical-align:middle;--w:150px;--h:10px"></i></span></p>
   </div>
   <div class="tools">
@@ -21498,7 +21502,9 @@ function renderAlerts(items) {
 // wiped by a repaint.
 const KEY_ICON = '<svg class="key" viewBox="0 0 18 18" aria-hidden="true">' +
   '<circle cx="6" cy="9" r="3.4"/><path d="M9.4 9h6.6M13.6 9v2.6M15.9 9v1.8"/></svg>';
-let signinNow = null, signinOpen = false, signinWanted = false;
+// signinPick is a choice made on this page: true shows the card, false hides it
+// even while the server warns, null follows the server.
+let signinNow = null, signinOpen = false, signinPick = null;
 
 function signinWhen(ends) {
   const h = (ends * 1000 - Date.now()) / 3600000;
@@ -21513,8 +21519,9 @@ function renderSignin(si) {
   if (signinOpen) return;
   const box = document.getElementById('signin');
   const st = signinNow && signinNow.state;
-  const show = st === 'out' || st === 'soon' || signinWanted || location.hash === '#signin';
-  const sig = show ? signinWanted + ':' + st + ':' + (signinNow && signinNow.ends) + ':' +
+  const show = signinPick !== null ? signinPick
+    : st === 'out' || st === 'soon' || location.hash === '#signin';
+  const sig = show ? signinPick + ':' + st + ':' + (signinNow && signinNow.ends) + ':' +
     (st === 'soon' ? signinWhen(signinNow.ends) : '') : '';
   if (sig === box._sig) return;
   box._sig = sig;
@@ -21545,7 +21552,7 @@ async function signinPost(path, body) {
 }
 
 async function startSignin(btn) {
-  signinWanted = true;
+  signinPick = true;
   btn.disabled = true;
   btn.textContent = 'Starting…';
   let j;
@@ -21582,7 +21589,7 @@ function showSigninSteps(url) {
     '</div></div>' +
     '<button class="x" type="button" title="Cancel" aria-label="Cancel">×</button>';
   card.querySelector('a').href = url;
-  card.querySelector('.x').onclick = () => { signinWanted = false; closeSignin(); };
+  card.querySelector('.x').onclick = () => { signinPick = null; closeSignin(); };
   const form = card.querySelector('form');
   const input = form.querySelector('input');
   const done = form.querySelector('button');
@@ -21597,7 +21604,7 @@ function showSigninSteps(url) {
     catch (err) { j = {ok: false, message: 'Request failed: ' + err}; }
     if (j.ok) {
       signinNow = {state: 'ok', ends: null};
-      signinWanted = false;
+      signinPick = null;
       if (location.hash === '#signin') history.replaceState(null, '', location.pathname);
       closeSignin();
       toast('Signed in. Claude is good for another month.');
@@ -21610,7 +21617,20 @@ function showSigninSteps(url) {
   };
   box.appendChild(card);
 }
-window.addEventListener('hashchange', () => renderSignin());
+window.addEventListener('hashchange', () => { signinPick = null; renderSignin(); });
+// The page's title shows and hides the card, to sign in again by choice (a new
+// key before the old one runs out) or to put a warning away for now.
+{
+  const mark = document.getElementById('mark');
+  mark.onclick = () => {
+    const shown = document.getElementById('signin').childElementCount > 0;
+    signinPick = !shown;
+    signinOpen = false;
+    document.getElementById('signin')._sig = null;
+    renderSignin();
+  };
+  mark.addEventListener('touchstart', () => {}, {passive: true});
+}
 
 // Every row the user has pressed Resume on and the server has not yet
 // reported as starting. The server puts a starting session
