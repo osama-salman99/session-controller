@@ -20841,8 +20841,6 @@ button{font-family:inherit}
   box-shadow:0 14px 40px var(--shadow),0 0 26px color-mix(in srgb,var(--rose) 30%,transparent)}
 #app:hover svg{transform:rotate(30deg)}}
 @media (prefers-reduced-motion:reduce){#app,#app svg{transition:none}}
-/* Messages lift above it wherever the two would meet. */
-@media (max-width:920px){#floats{bottom:calc(14px + 76px + 12px + env(safe-area-inset-bottom))}}
 .ghost.warn{color:color-mix(in srgb,var(--ember) 66%,var(--text));
   background:color-mix(in srgb,var(--ember) 13%,transparent);
   border-color:color-mix(in srgb,var(--ember) 34%,transparent)}
@@ -21276,10 +21274,19 @@ dialog .actions button.danger:hover{background:var(--ember);
   display:flex;flex-direction:column;gap:8px;align-items:center;
   padding:0 14px;pointer-events:none}
 /* The Claude app tile owns the bottom-right corner (76px, 14px in). Where the
-   stack is wide enough to reach it, the stack sits just above it, or the tile
-   covers an alert's buttons: a sign-in card's Sign in went under it. */
+   stack is wide enough to reach it, the stack sits beside it, in the room left
+   of the tile and level with it, so nothing covers an alert's buttons (a
+   sign-in card's Sign in once went under it). Lifting the stack above the tile
+   instead left the card floating halfway up a phone screen. A single card is
+   centred on the tile's height; more than one grow upward from its bottom. */
 @media (max-width:940px){
-#floats{bottom:calc(14px + 76px + 10px + env(safe-area-inset-bottom))}}
+#floats{bottom:calc(14px + env(safe-area-inset-bottom));min-height:76px;justify-content:center;
+  padding-right:calc(14px + 76px + 10px + env(safe-area-inset-right))}}
+@media (display-mode:standalone) and (max-width:940px){html #floats{bottom:14px}}
+/* Beside the tile the lowest card is its twin: the same height, and the same
+   outer curve mirrored, so the pair run along the bottom of the screen. */
+@media (max-width:940px){
+#signin:has(+ #alerts:empty) .alert,#alerts .alert:last-child{min-height:76px;border-bottom-left-radius:48px}}
 
 /* Launch failures are pinned, not toasted. A resume can take a minute and a
    half to be declared dead, by which point the phone that started it is in a
@@ -21292,6 +21299,7 @@ dialog .actions button.danger:hover{background:var(--ember);
    The lit left edge is the shape media.example.test gives a message that is
    telling you something went wrong. */
 #alerts{width:100%;display:flex;flex-direction:column;gap:8px;align-items:stretch}
+#alerts:empty{display:none}
 .alert{pointer-events:auto;width:100%;
   display:flex;gap:12px;align-items:center;
   padding:12px 12px 12px 14px;border-radius:14px;
@@ -21325,6 +21333,10 @@ dialog .actions button.danger:hover{background:var(--ember);
 .alert>.key{flex:none;width:18px;height:18px;align-self:center;
   fill:none;stroke:var(--ember);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .alert:has(.steps)>.key{align-self:flex-start;margin-top:1px}
+/* With the steps open the × sits up beside the title, so the code field gets
+   the whole width (beside the Claude tile on a phone there is little to spare). */
+.alert:has(.steps){position:relative}
+.alert:has(.steps)>.x{position:absolute;top:8px;right:8px}
 .alert.soon>.key{stroke:color-mix(in srgb,var(--ember) 55%,var(--soft))}
 .alert button.go,.alert a.go{flex:none;width:auto;height:34px;padding:0 14px;
   display:inline-flex;align-items:center;justify-content:center;
@@ -21639,7 +21651,7 @@ function showSigninSteps(url) {
     '<div class="body"><span class="who">Sign in to Claude</span>' +
     '<div class="steps">' +
       '<div class="step"><b>1</b><a class="go out" target="_blank" rel="noopener noreferrer">Open the sign-in page</a></div>' +
-      '<form class="step"><b>2</b><input name="code" placeholder="Paste the code" ' +
+      '<form class="step"><b>2</b><input name="code" placeholder="Paste code" ' +
         'autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done">' +
         '<button class="go" type="submit">Done</button></form>' +
     '</div></div>' +
