@@ -20693,7 +20693,11 @@ body{
 #page{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;
   margin:0 calc(50% - 50vw);
   padding:clamp(16px,2.6vw,26px) calc(50vw - 50%)
-          calc(14px + 76px + 16px + env(safe-area-inset-bottom)); /* clears the Claude button */
+          max(calc(14px + 76px + 16px + env(safe-area-inset-bottom)), /* clears the Claude button */
+              calc(var(--pinned-room,0px) + 16px));
+  /* --pinned-room is how far up the screen the pinned cards (sign-in, launch
+     failures) reach, measured by the page, so the last session can always be
+     scrolled clear of them. */
   -webkit-mask-image:linear-gradient(to bottom,transparent,#000 14px);
   mask-image:linear-gradient(to bottom,transparent,#000 14px)}
 #page::-webkit-scrollbar{display:none}
@@ -21618,6 +21622,20 @@ function showSigninSteps(url) {
   box.appendChild(card);
 }
 window.addEventListener('hashchange', () => { signinPick = null; renderSignin(); });
+// Room below the list for the pinned cards, kept in step with their size. A
+// passing toast is left out, so the list doesn't jump each time one shows.
+{
+  const pinned = ['signin', 'alerts'].map(id => document.getElementById(id));
+  const fit = () => {
+    const tops = pinned.filter(e => e.childElementCount > 0)
+      .map(e => e.getBoundingClientRect().top);
+    const room = tops.length ? Math.max(0, Math.round(innerHeight - Math.min(...tops))) : 0;
+    document.documentElement.style.setProperty('--pinned-room', room + 'px');
+  };
+  const ro = new ResizeObserver(fit);
+  pinned.forEach(e => ro.observe(e));
+  addEventListener('resize', fit);
+}
 // The page's title shows and hides the card, to sign in again by choice (a new
 // key before the old one runs out) or to put a warning away for now.
 {
