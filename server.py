@@ -296,6 +296,221 @@ def plan_effort():
     return 'high' if 'max' in plan.lower() else 'medium'
 
 
+# ------------------------------------------------------------------ sign-in --
+#
+# Claude's sign-in has a fixed life of about 30 days (refreshTokenExpiresAt in
+# the credentials file), and renewing the hourly token does not extend it. When
+# it ends every session and scheduled Claude job fails with "OAuth session
+# expired and could not be refreshed" until someone signs in again.
+# Signing in used to mean opening a Coder workspace; this page now
+# does it itself: `claude auth login` prints a link, the user opens it, and the
+# code that page shows is pasted back here and handed to the waiting command.
+# Health sends the warning three days ahead (vps-health otel/signin.go).
+#
+# Only times ever leave this server: the tokens stay in the container's file.
+
+CREDENTIALS = '/home/coder/.claude/.credentials.json'
+SIGNIN_WARN_AHEAD = 3 * 86400   # the card shows from this long before the end
+SIGNIN_TTL = 600                # a started sign-in is dropped after ten minutes
+SIGNIN_LINK = re.compile(rb'(https://\S+/oauth/authorize\?\S+)\s')
+SIGNIN_CODE = re.compile(r'[A-Za-z0-9#_.~\-]{8,512}')
+
+_SIGNIN_LOCK = threading.Lock()
+_signin = {'proc': None, 'buf': b'', 'url': None, 'started': 0.0, 'ends_before': None}
+_signin_cache = {'at': 0.0, 'value': None}
+
+
+def _signin_read_ends():
+    """(signed_in, ends) from the credentials file; None when it can't be read."""
+    r = docker_exec('cat', CREDENTIALS, timeout=15)
+    try:
+        oauth = json.loads(r.stdout)['claudeAiOauth']
+    except (ValueError, KeyError, TypeError):
+        return None
+    try:
+        ends = float(oauth.get('refreshTokenExpiresAt') or 0) / 1000
+    except (TypeError, ValueError):
+        ends = 0.0
+    return bool(oauth.get('accessToken')), ends
+
+
+def _signin_refresh():
+    """Read the sign-in and keep the answer. None when the file can't be read."""
+    read = _signin_read_ends()
+    if read is None:
+        return None
+    signed_in, ends = read
+    now = time.time()
+    if not signed_in or (ends and now >= ends):
+        state = 'out'
+    elif ends and ends - now <= SIGNIN_WARN_AHEAD:
+        state = 'soon'
+    else:
+        state = 'ok'
+    value = {'state': state, 'ends': int(ends) or None}
+    with _SIGNIN_LOCK:
+        _signin_cache.update(at=now, value=value)
+    return value
+
+
+def signin_status(fresh=False):
+    """How Claude's sign-in stands, for the page: {'state', 'ends'}.
+
+    state is 'out' (no sign-in, or it has ended), 'soon' (ends within
+    SIGNIN_WARN_AHEAD) or 'ok'. The page polls every few seconds and the answer
+    changes about once a month, so a poll gets the last answer and, once that
+    is a minute old, starts a re-read in the background: a busy container must
+    never hold up the session list. None until the first read lands.
+    """
+    if fresh:
+        return _signin_refresh()
+    with _SIGNIN_LOCK:
+        value = _signin_cache['value']
+        stale = time.time() - _signin_cache['at'] >= 60
+        if stale and not _signin_cache.get('reading'):
+            _signin_cache['reading'] = True
+        else:
+            stale = False
+    if stale:
+        def read():
+            try:
+                _signin_refresh()
+            finally:
+                with _SIGNIN_LOCK:
+                    _signin_cache['reading'] = False
+        threading.Thread(target=read, daemon=True).start()
+    return value
+
+
+def _signin_argv():
+    """The sign-in command, run as the user every session runs as."""
+    return ['docker', 'exec', '-i', '-u', 'coder',
+            '-e', 'HOME=/home/coder', '-e', 'BROWSER=/bin/false',
+            '-e', 'DISABLE_AUTOUPDATER=1',
+            CONTAINER, claude_binary(), 'auth', 'login']
+
+
+def _signin_drop_locked():
+    p = _signin['proc']
+    _signin.update(proc=None, buf=b'', url=None)
+    if p and p.poll() is None:
+        try:
+            p.kill()
+        except OSError:
+            pass
+
+
+def _signin_pump(p):
+    """Collect the command's output; it prints its prompt without a newline."""
+    fd = p.stdout.fileno()
+    while True:
+        try:
+            chunk = os.read(fd, 4096)
+        except OSError:
+            break
+        if not chunk:
+            break
+        with _SIGNIN_LOCK:
+            if _signin['proc'] is not p:
+                continue
+            _signin['buf'] += chunk
+            if not _signin['url']:
+                m = SIGNIN_LINK.search(_signin['buf'])
+                if m:
+                    _signin['url'] = m.group(1).decode()
+
+
+def _signin_expire(p):
+    with _SIGNIN_LOCK:
+        if _signin['proc'] is p:
+            _signin_drop_locked()
+            log('sign-in: dropped one left unfinished for ten minutes')
+
+
+def signin_start():
+    """Start `claude auth login` and return (ok, the link to open or why not)."""
+    now = time.time()
+    with _SIGNIN_LOCK:
+        p = _signin['proc']
+        if p and p.poll() is None and _signin['url'] and now - _signin['started'] < SIGNIN_TTL:
+            return True, _signin['url']
+        _signin_drop_locked()
+    before = _signin_read_ends()
+    with _SIGNIN_LOCK:
+        _signin_drop_locked()
+        try:
+            p = subprocess.Popen(_signin_argv(), stdin=subprocess.PIPE,
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        except OSError as e:
+            log(f'sign-in: could not start: {e!r}')
+            return False, 'Could not start the sign-in.'
+        _signin.update(proc=p, buf=b'', url=None, started=now,
+                       ends_before=before[1] if before else None)
+    threading.Thread(target=_signin_pump, args=(p,), daemon=True).start()
+    t = threading.Timer(SIGNIN_TTL, _signin_expire, args=(p,))
+    t.daemon = True
+    t.start()
+    deadline = time.time() + 25
+    while time.time() < deadline:
+        with _SIGNIN_LOCK:
+            if _signin['proc'] is not p:
+                return False, 'The sign-in was replaced by a newer one.'
+            if _signin['url']:
+                log('sign-in: link ready')
+                return True, _signin['url']
+        if p.poll() is not None:
+            break
+        time.sleep(0.2)
+    with _SIGNIN_LOCK:
+        tail = _signin['buf'].decode(errors='replace').strip().splitlines()[-1:] if _signin['proc'] is p else []
+        if _signin['proc'] is p:
+            _signin_drop_locked()
+    log(f'sign-in: no link offered ({tail[0][:120] if tail else "no output"})')
+    return False, 'Claude did not offer a sign-in link. Try again in a minute.'
+
+
+def signin_finish(code):
+    """Hand the pasted code to the waiting sign-in: (ok, what to tell the user)."""
+    code = (code or '').strip()
+    if not SIGNIN_CODE.fullmatch(code):
+        return False, "That doesn't look like a sign-in code. Copy the whole code from the sign-in page."
+    with _SIGNIN_LOCK:
+        p = _signin['proc']
+        if not p or p.poll() is not None:
+            _signin_drop_locked()
+            return False, 'This sign-in has expired. Press Sign in to start again.'
+        mark = len(_signin['buf'])
+        before = _signin['ends_before']
+    try:
+        p.stdin.write(code.encode() + b'\n')
+        p.stdin.flush()
+    except OSError:
+        pass
+    try:
+        p.wait(timeout=45)
+    except subprocess.TimeoutExpired:
+        pass
+    time.sleep(0.3)   # let the reader take the last words
+    with _SIGNIN_LOCK:
+        out = _signin['buf'][mark:].decode(errors='replace') if _signin['proc'] is p else ''
+        rc = p.poll()
+        if _signin['proc'] is p:
+            _signin_drop_locked()
+    status = signin_status(fresh=True)
+    # Believe the file over the exit code: a command that stopped to ask
+    # something else after a good code has still written the new sign-in.
+    renewed = bool(status and status['state'] != 'out' and status['ends']
+                   and status['ends'] != int(before or 0))
+    if rc == 0 or renewed:
+        log('sign-in: signed in')
+        return True, 'Signed in.'
+    lines = [l.strip() for l in out.splitlines() if l.strip()]
+    why = lines[-1] if lines else ''
+    why = re.sub(r'^(Login failed:|Error:)\s*', '', why)
+    log(f'sign-in: refused ({why[:120] or "no output"})')
+    return False, why[:300] or 'The sign-in did not go through. Press Sign in to try again.'
+
+
 _retention = {'at': 0.0, 'text': None}
 
 
@@ -21000,6 +21215,11 @@ dialog .actions button.danger:hover{background:var(--ember);
   bottom:calc(24px + env(safe-area-inset-bottom));
   display:flex;flex-direction:column;gap:8px;align-items:center;
   padding:0 14px;pointer-events:none}
+/* The Claude app tile owns the bottom-right corner (76px, 14px in). Where the
+   stack is wide enough to reach it, the stack sits just above it, or the tile
+   covers an alert's buttons: a sign-in card's Sign in went under it. */
+@media (max-width:940px){
+#floats{bottom:calc(14px + 76px + 10px + env(safe-area-inset-bottom))}}
 
 /* Launch failures are pinned, not toasted. A resume can take a minute and a
    half to be declared dead, by which point the phone that started it is in a
@@ -21032,6 +21252,42 @@ dialog .actions button.danger:hover{background:var(--ember);
 @media (hover:hover) and (pointer:fine){
 .alert button:hover{color:var(--ember);
   background:color-mix(in srgb,var(--ember) 14%,transparent)}}
+
+/* Claude's sign-in, pinned like a launch failure because it is the same kind
+   of news: nothing starts until it is dealt with. Ember once signed out; while
+   it only ends soon the edge is half that, a heads-up rather than a fault.
+   Pressing Sign in turns the card into the two steps: open the sign-in page,
+   paste back the code it shows. */
+#signin{width:100%;display:flex;flex-direction:column}
+#signin:empty{display:none}
+.alert.soon{border-color:rgba(var(--lift),.14);
+  border-left-color:color-mix(in srgb,var(--ember) 55%,var(--soft))}
+.alert>.key{flex:none;width:18px;height:18px;align-self:flex-start;margin-top:1px;
+  fill:none;stroke:var(--ember);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.alert.soon>.key{stroke:color-mix(in srgb,var(--ember) 55%,var(--soft))}
+.alert button.go,.alert a.go{flex:none;width:auto;height:34px;padding:0 14px;
+  display:inline-flex;align-items:center;justify-content:center;
+  border-radius:11px;font-size:12.5px;font-weight:700;text-decoration:none;
+  color:#120E1A;background:color-mix(in srgb,var(--rose) 88%,var(--deep));
+  border:1px solid color-mix(in srgb,var(--rose) 70%,transparent);
+  touch-action:manipulation}
+.alert a.go.out{color:var(--text);font-weight:500;
+  background:rgba(var(--lift),.05);border-color:rgba(var(--lift),.16)}
+.alert button.go:disabled{opacity:.55;cursor:default}
+@media (hover:hover) and (pointer:fine){
+.alert button.go:hover:not(:disabled){color:#120E1A;background:var(--rose)}
+.alert a.go.out:hover{color:var(--text);border-color:color-mix(in srgb,var(--rose) 50%,transparent)}}
+.alert button.go:active:not(:disabled),.alert a.go:active{transform:scale(.97)}
+.alert .steps{display:flex;flex-direction:column;gap:9px;margin-top:9px}
+.alert .step{display:flex;align-items:center;gap:9px;min-width:0}
+.alert .step>b{flex:none;width:20px;height:20px;display:grid;place-items:center;
+  border-radius:50%;font-size:11px;font-weight:700;color:var(--soft);
+  background:rgba(var(--lift),.08)}
+.alert .step input{flex:1;min-width:0;height:34px;padding:0 11px;border-radius:11px;
+  font:inherit;font-size:16px;font-weight:500;color:var(--text);
+  background:rgba(var(--lift),.05);border:1px solid rgba(var(--lift),.16);outline:0}
+.alert .step input:focus{border-color:color-mix(in srgb,var(--rose) 60%,transparent)}
+.alert .step input::placeholder{color:var(--soft);font-weight:300}
 
 /* The transient toast. Shrink-wrapped around its text and centred, so it reads
    as a passing message rather than another card — the pinned alerts below it
@@ -21128,7 +21384,7 @@ i.g::after { content: ""; position: absolute; top: 0; bottom: 0; left: -200%; wi
 
 <a id="app" href="claude://code" title="Open the Claude app"
    aria-label="Open the Claude app"><svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="m4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z"/></svg></a>
-<div id="floats"><div id="msg"></div><div id="alerts"></div></div>
+<div id="floats"><div id="msg"></div><div id="signin"></div><div id="alerts"></div></div>
 <div id="osmosis-ver" data-src="/version.json">__OSMOSIS_VERSION__</div>
 <script src="https://example.test/osmosis-badge.js"></script>
 <script src="https://example.test/osmosis-fit.js" defer></script>
@@ -21232,6 +21488,129 @@ function renderAlerts(items) {
     box.appendChild(el);
   }
 }
+
+// ----------------------------------------------------------------- sign-in --
+//
+// Claude's sign-in lasts about a month. The server says how it stands on every
+// poll; the card shows only once it ends within three days or has ended (or
+// with #signin in the address, to sign in again by choice). While the steps are
+// on screen the polls leave the card alone, so the code being pasted is never
+// wiped by a repaint.
+const KEY_ICON = '<svg class="key" viewBox="0 0 18 18" aria-hidden="true">' +
+  '<circle cx="6" cy="9" r="3.4"/><path d="M9.4 9h6.6M13.6 9v2.6M15.9 9v1.8"/></svg>';
+let signinNow = null, signinOpen = false, signinWanted = false;
+
+function signinWhen(ends) {
+  const h = (ends * 1000 - Date.now()) / 3600000;
+  if (h >= 48) return 'in ' + Math.floor(h / 24) + ' days';
+  if (h >= 24) return 'tomorrow';
+  if (h >= 2) return 'in ' + Math.floor(h) + ' hours';
+  return 'within the hour';
+}
+
+function renderSignin(si) {
+  if (si !== undefined) signinNow = si;
+  if (signinOpen) return;
+  const box = document.getElementById('signin');
+  const st = signinNow && signinNow.state;
+  const show = st === 'out' || st === 'soon' || signinWanted || location.hash === '#signin';
+  const sig = show ? signinWanted + ':' + st + ':' + (signinNow && signinNow.ends) + ':' +
+    (st === 'soon' ? signinWhen(signinNow.ends) : '') : '';
+  if (sig === box._sig) return;
+  box._sig = sig;
+  box.innerHTML = '';
+  if (!show) return;
+  const card = document.createElement('div');
+  card.className = 'alert' + (st === 'out' ? '' : ' soon');
+  card.innerHTML = KEY_ICON + '<div class="body"><span class="who"></span> ' +
+    '<span class="what"></span></div><button class="go" type="button">Sign in</button>';
+  card.querySelector('.who').textContent = st === 'out' ? 'Claude is signed out'
+    : st === 'soon' ? 'Claude’s sign-in ends ' + signinWhen(signinNow.ends)
+    : 'Sign Claude in again';
+  card.querySelector('.what').textContent = st === 'out'
+    ? '— sessions can’t start until you sign in.'
+    : '— sign in again to keep sessions running.';
+  const go = card.querySelector('button');
+  go.onclick = () => startSignin(go);
+  box.appendChild(card);
+}
+
+async function signinPost(path, body) {
+  const r = await fetch(path, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(body || {}),
+  });
+  return r.json();
+}
+
+async function startSignin(btn) {
+  signinWanted = true;
+  btn.disabled = true;
+  btn.textContent = 'Starting…';
+  let j;
+  try { j = await signinPost('/api/signin/start'); }
+  catch (e) { j = {ok: false, message: 'Request failed: ' + e}; }
+  if (!j.ok) {
+    toast(j.message || 'Could not start the sign-in.', true);
+    btn.disabled = false;
+    btn.textContent = 'Sign in';
+    return;
+  }
+  signinOpen = true;
+  showSigninSteps(j.message);
+}
+
+function closeSignin() {
+  signinOpen = false;
+  document.getElementById('signin')._sig = null;
+  renderSignin();
+}
+
+function showSigninSteps(url) {
+  const box = document.getElementById('signin');
+  box.innerHTML = '';
+  const card = document.createElement('div');
+  card.className = 'alert soon';
+  card.innerHTML = KEY_ICON +
+    '<div class="body"><span class="who">Sign in to Claude</span>' +
+    '<div class="steps">' +
+      '<div class="step"><b>1</b><a class="go out" target="_blank" rel="noopener noreferrer">Open the sign-in page</a></div>' +
+      '<form class="step"><b>2</b><input name="code" placeholder="Paste the code" ' +
+        'autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done">' +
+        '<button class="go" type="submit">Done</button></form>' +
+    '</div></div>' +
+    '<button class="x" type="button" title="Cancel" aria-label="Cancel">×</button>';
+  card.querySelector('a').href = url;
+  card.querySelector('.x').onclick = () => { signinWanted = false; closeSignin(); };
+  const form = card.querySelector('form');
+  const input = form.querySelector('input');
+  const done = form.querySelector('button');
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const code = input.value.trim();
+    if (!code) { input.focus(); return; }
+    done.disabled = true;
+    done.textContent = 'Checking…';
+    let j;
+    try { j = await signinPost('/api/signin/code', {code}); }
+    catch (err) { j = {ok: false, message: 'Request failed: ' + err}; }
+    if (j.ok) {
+      signinNow = {state: 'ok', ends: null};
+      signinWanted = false;
+      if (location.hash === '#signin') history.replaceState(null, '', location.pathname);
+      closeSignin();
+      toast('Signed in. Claude is good for another month.');
+      refresh();
+      return;
+    }
+    toast(j.message || 'The sign-in did not go through.', true);
+    // A refused code ends that sign-in on Claude's side; the next try needs a new link.
+    closeSignin();
+  };
+  box.appendChild(card);
+}
+window.addEventListener('hashchange', () => renderSignin());
 
 // Every row the user has pressed Resume on and the server has not yet
 // reported as starting. The server puts a starting session
@@ -21894,6 +22273,7 @@ async function refresh() {
       '<span>' + nLive + ' live</span>' +
       (j.retention ? '<span>History kept ' + esc(j.retention) + '</span>' : '');
     renderAlerts(j.alerts || []);
+    renderSignin(j.signin || null);
   } catch (e) { /* a poll that fails is not worth interrupting anyone over */ }
 }
 
@@ -22087,6 +22467,7 @@ class Handler(BaseHTTPRequestHandler):
                 'available_mb': available_mem_mb(),
                 'headroom_mb': container_headroom_mb(droppable=True),
                 'alerts': alerts(),
+                'signin': signin_status(),
                 'retention': retention_text(),
             })
         if path == '/api/limits':
@@ -22129,6 +22510,10 @@ class Handler(BaseHTTPRequestHandler):
             ok, message = stop(session_id)
         elif path == '/api/stop-all':
             ok, message = stop_all()
+        elif path == '/api/signin/start':
+            ok, message = signin_start()
+        elif path == '/api/signin/code':
+            ok, message = signin_finish(body.get('code') or '')
         else:
             return self._send(404, 'not found', 'text/plain')
         return self._json(200 if ok else 409, {'ok': ok, 'message': message})
