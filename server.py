@@ -21322,8 +21322,9 @@ dialog .actions button.danger:hover{background:var(--ember);
 #signin:empty{display:none}
 .alert.soon{border-color:rgba(var(--lift),.14);
   border-left-color:color-mix(in srgb,var(--ember) 55%,var(--soft))}
-.alert>.key{flex:none;width:18px;height:18px;align-self:flex-start;margin-top:1px;
+.alert>.key{flex:none;width:18px;height:18px;align-self:center;
   fill:none;stroke:var(--ember);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.alert:has(.steps)>.key{align-self:flex-start;margin-top:1px}
 .alert.soon>.key{stroke:color-mix(in srgb,var(--ember) 55%,var(--soft))}
 .alert button.go,.alert a.go{flex:none;width:auto;height:34px;padding:0 14px;
   display:inline-flex;align-items:center;justify-content:center;
@@ -21591,8 +21592,7 @@ function renderSignin(si) {
     : st === 'soon' ? 'Claude’s sign-in ends ' + signinWhen(signinNow.ends)
     : 'Sign Claude in again';
   card.querySelector('.what').textContent = st === 'out'
-    ? '— sessions can’t start until you sign in.'
-    : '— sign in again to keep sessions running.';
+    ? '— sessions can’t start until you sign in.' : '';
   const go = card.querySelector('button');
   go.onclick = () => startSignin(go);
   box.appendChild(card);
