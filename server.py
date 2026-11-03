@@ -22482,6 +22482,17 @@ class Handler(BaseHTTPRequestHandler):
     def _json(self, code, obj):
         self._send(code, json.dumps(obj))
 
+    def _foreign_origin(self):
+        """Whether the request names a page on another host as its origin ("null" counts)."""
+        origin = self.headers.get('Origin')
+        if origin is None:
+            return False
+        host = (self.headers.get('Host') or '').rsplit(':', 1)[0].lower()
+        try:
+            return (urlparse(origin.strip()).hostname or '') != host or not host
+        except ValueError:
+            return True
+
     def _needs_auth(self):
         """True (and the response is already sent) if this request may not proceed."""
         if not self._proxied() or self._authed():
@@ -22595,10 +22606,11 @@ class Handler(BaseHTTPRequestHandler):
             return
         # The login cookie covers every *.example.test site, so a page on any of them (two are
         # public) could otherwise start or stop sessions from the visitor's browser. Only this
-        # page's own requests may change anything; tools without the header still pass. Same
-        # rule as vps-health's sameOriginOnly.
+        # page's own requests may change anything. An older browser that leaves the header out
+        # still names its page in Origin, so a foreign Origin is refused too; tools that send
+        # neither header still pass. Same rule as vps-health's sameOriginOnly.
         sfs = self.headers.get('Sec-Fetch-Site', '')
-        if sfs and sfs != 'same-origin':
+        if (sfs != 'same-origin') if sfs else self._foreign_origin():
             return self._json(403, {'ok': False, 'error': 'cross-origin request refused'})
         body = self._body()
         session_id = (body.get('session_id') or '').strip()
