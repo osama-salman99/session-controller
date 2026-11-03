@@ -77,6 +77,41 @@ def main():
     check('the right code signs in', ok and msg == 'Signed in.', msg)
     check('and the page hears the new end at once', server.signin_status()['state'] == 'ok', server.signin_status())
 
+    # Past the saved end date Claude itself is asked, since a sign-in can arrive
+    # without a new date and leave the old one behind.
+    calls = []
+    def answer(code, text):
+        def argv():
+            calls.append(code)
+            return [sys.executable, '-c', f'import sys; print({text!r}); sys.exit({code})']
+        return argv
+    past = time.time() - 3600
+    server._signin_check_argv = answer(0, 'OK')
+    ends['v'] = (True, past, 1000)
+    got = server.signin_status(fresh=True)
+    check('past the date but Claude works: not signed out', got['state'] == 'ok', got)
+    server.signin_status(fresh=True)
+    check('that answer is kept for an hour, not asked every poll', len(calls) == 1, calls)
+    server._signin_check_argv = answer(1, 'Error: usage limit reached')
+    ends['v'] = (True, past, 2000)
+    got = server.signin_status(fresh=True)
+    check('a check that fails for another reason changes nothing', got['state'] == 'ok', got)
+    server._signin_check_argv = answer(1, 'Failed to authenticate: OAuth session expired and could not be refreshed')
+    ends['v'] = (True, past, 3000)
+    got = server.signin_status(fresh=True)
+    check('past the date and Claude refuses: signed out', got['state'] == 'out', got)
+    n = len(calls)
+    server.signin_status(fresh=True)
+    check('a refusal is not asked again straight away', len(calls) == n, calls)
+    ends['v'] = (True, past, 4000)
+    server._signin_check_argv = answer(0, 'OK')
+    got = server.signin_status(fresh=True)
+    check('a changed sign-in is asked again at once', got['state'] == 'ok' and len(calls) == n + 1, (got, calls))
+    ends['v'] = (True, time.time() + 2 * 86400, 5000)
+    n = len(calls)
+    got = server.signin_status(fresh=True)
+    check('before the date nothing is asked', got['state'] == 'soon' and len(calls) == n, (got, calls))
+
     os.unlink(fake.name)
     print('ALL PASS' if not fails else f'{fails} FAILED')
     sys.exit(1 if fails else 0)

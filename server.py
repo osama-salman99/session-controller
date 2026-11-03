@@ -307,6 +307,11 @@ def plan_effort():
 # code that page shows is pasted back here and handed to the waiting command.
 # Health sends the warning three days ahead (vps-health otel/signin.go).
 #
+# The end date is the one Claude saves, but a sign-in that arrives without one
+# keeps the old date. So once
+# the date has passed this asks Claude itself, with a one-word request to the
+# smallest model, before it says signed out; Health does the same.
+#
 # Only times ever leave this server: the tokens stay in the container's file.
 
 CREDENTIALS = '/home/coder/.claude/.credentials.json'
@@ -318,10 +323,17 @@ SIGNIN_CODE = re.compile(r'[A-Za-z0-9#_.~\-]{8,512}')
 _SIGNIN_LOCK = threading.Lock()
 _signin = {'proc': None, 'buf': b'', 'url': None, 'started': 0.0, 'ends_before': None}
 _signin_cache = {'at': 0.0, 'value': None}
+SIGNIN_RECHECK_OK = 3600        # a check that worked is believed for an hour
+SIGNIN_RECHECK_OUT = 600        # one that failed is tried again after ten minutes
+SIGNIN_REFUSED = re.compile(r'OAuth session expired|Failed to authenticate|'
+                            r'Not logged in|Please run /login|Invalid API key', re.I)
+_signin_live = {'at': 0.0, 'marker': None, 'works': None}
 
 
 def _signin_read_ends():
-    """(signed_in, ends) from the credentials file; None when it can't be read."""
+    """(signed_in, ends, marker) from the credentials file; None when it can't
+    be read. marker is the hourly token's end, which moves whenever the sign-in
+    is renewed or replaced, so a past check is known to be out of date."""
     r = docker_exec('cat', CREDENTIALS, timeout=15)
     try:
         oauth = json.loads(r.stdout)['claudeAiOauth']
@@ -331,7 +343,44 @@ def _signin_read_ends():
         ends = float(oauth.get('refreshTokenExpiresAt') or 0) / 1000
     except (TypeError, ValueError):
         ends = 0.0
-    return bool(oauth.get('accessToken')), ends
+    return bool(oauth.get('accessToken')), ends, oauth.get('expiresAt')
+
+
+def _signin_check_argv():
+    """A one-word request to the smallest model, run the way sessions run.
+    It leaves no session behind, loads no tools, and renews the hourly token
+    through Claude's own locked renewal if that is due."""
+    return ['docker', 'exec', '-u', 'coder', '-w', '/tmp',
+            '-e', 'HOME=/home/coder', '-e', 'DISABLE_AUTOUPDATER=1',
+            CONTAINER, claude_binary(), '-p', 'OK', '--model', 'haiku',
+            '--no-session-persistence', '--tools', '', '--strict-mcp-config',
+            '--setting-sources', 'user']
+
+
+def _signin_works(marker):
+    """Whether Claude still works past the saved end date: True, False, or None
+    when the check itself failed (timeout, network, usage limit) and says
+    nothing either way. Rechecked hourly, sooner after a failure, and at once
+    when the sign-in changed."""
+    now = time.time()
+    with _SIGNIN_LOCK:
+        last = dict(_signin_live)
+    wait = SIGNIN_RECHECK_OK if last['works'] else SIGNIN_RECHECK_OUT
+    if last['works'] is not None and last['marker'] == marker and now - last['at'] < wait:
+        return last['works']
+    try:
+        r = subprocess.run(_signin_check_argv(), capture_output=True, text=True, timeout=90)
+        out = (r.stdout or '') + (r.stderr or '')
+        works = True if r.returncode == 0 else (False if SIGNIN_REFUSED.search(out) else None)
+    except (subprocess.TimeoutExpired, OSError):
+        works = None
+    if works is None:
+        return last['works']
+    if works != last['works']:
+        log(f'sign-in: past its saved end, Claude {"still works" if works else "is signed out"}')
+    with _SIGNIN_LOCK:
+        _signin_live.update(at=now, marker=marker, works=works)
+    return works
 
 
 def _signin_refresh():
@@ -339,10 +388,13 @@ def _signin_refresh():
     read = _signin_read_ends()
     if read is None:
         return None
-    signed_in, ends = read
+    signed_in, ends, *rest = read
     now = time.time()
-    if not signed_in or (ends and now >= ends):
+    if not signed_in:
         state = 'out'
+    elif ends and now >= ends:
+        # The date says it has ended; Claude has the last word.
+        state = 'ok' if _signin_works(rest[0] if rest else None) else 'out'
     elif ends and ends - now <= SIGNIN_WARN_AHEAD:
         state = 'soon'
     else:
