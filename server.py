@@ -1879,13 +1879,49 @@ def _record_refusal(key, title, message):
     log(f'refused {key}: {message}')
 
 
+def saved_title(session_id):
+    """The name `session_id` was last given, from its transcript, or ''.
+
+    The last custom-title line in a file wins, and the newest file wins across
+    copies, the same rule list_sessions() uses. Scans once if the cache has
+    nothing yet (no page load since the server started).
+    """
+    def look():
+        best, best_mt = '', -1.0
+        for state, rows in list(_TITLE_CACHE.values()):
+            names = [t for t, sid in rows if sid == session_id]
+            if not names:
+                continue
+            try:
+                mt = float(str(state).split(' ', 1)[0])
+            except ValueError:
+                mt = 0.0
+            if mt >= best_mt:
+                best, best_mt = names[-1], mt
+        return best
+    found = look()
+    if not found:
+        try:
+            scan()
+        except Exception as e:
+            log(f'saved_title: scan failed: {e!r}')
+        found = look()
+    return found
+
+
 def resume(session_id, title, prompt=None):
     """Bring a session up, bridged to the Claude app. Returns (ok, message).
 
     `prompt`, if given, is sent as the session's first message once it is up.
+    With no `title` the session keeps the name it already had: the fallback
+    below used to be the id's first 8 characters, and launching with that as
+    --name renamed the session for good (a session became its short id, when
+    another session woke it through /api/resume with only the id).
     """
     if not SESSION_ID_RE.match(session_id or ''):
         return False, 'Not a session id.'
+    if not title:
+        title = saved_title(session_id)
     if session_id in live_sessions():
         return False, 'That session is already running.'
     if starting(session_id):
