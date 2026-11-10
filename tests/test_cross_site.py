@@ -11,19 +11,21 @@ import sys
 import threading
 import time
 
+os.environ.setdefault('LOG_FILE', os.devnull)   # never the live service's log
 HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location('server', os.path.join(HERE, '..', 'server.py'))
 server = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(server)
 server.SSO_SIGNING_KEY = 'test-signing-key'
+server.OWNER_USERNAME = 'owner'
 payload = f'owner:{int(time.time()) + 3600}'
 COOKIE = base64.urlsafe_b64encode(f'{payload}:{server._sign(payload)}'.encode()).decode()
 
 
 def post(port, headers):
-    """POST to a route that does nothing; 404 means the request got past every check."""
+    """POST to a route whose action is stubbed out; 409 means the request got past every check."""
     extra = ''.join(f'{k}: {v}\r\n' for k, v in headers.items())
-    raw = (f'POST /api/no-such-action HTTP/1.1\r\nHost: session.example.test\r\n'
+    raw = (f'POST /api/dismiss HTTP/1.1\r\nHost: session.example.test\r\n'
            f'Cookie: {server.COOKIE_NAME}={COOKIE}\r\n{extra}'
            f'Content-Length: 2\r\nConnection: close\r\n\r\n{{}}').encode()
     s = socket.create_connection(('127.0.0.1', port), 5)
@@ -42,6 +44,7 @@ def main():
     httpd = server.Server(('127.0.0.1', 0), server.Handler)
     port = httpd.server_address[1]
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    server.dismiss = lambda key: (False, 'test')
     cases = [
         ({'Sec-Fetch-Site': 'cross-site'}, 403),
         ({'Sec-Fetch-Site': 'same-site'}, 403),
@@ -49,9 +52,9 @@ def main():
         ({'Origin': 'null'}, 403),
         ({'Origin': 'https://session.example.test.evil.example'}, 403),
         ({'Origin': 'https://cart.example.test'}, 403),
-        ({'Sec-Fetch-Site': 'same-origin', 'Origin': 'https://session.example.test'}, 404),
-        ({'Origin': 'https://session.example.test'}, 404),
-        ({}, 404),
+        ({'Sec-Fetch-Site': 'same-origin', 'Origin': 'https://session.example.test'}, 409),
+        ({'Origin': 'https://session.example.test'}, 409),
+        ({}, 409),
     ]
     failures = [f'{h}: got {got}, wanted {want}' for h, want in cases
                 if (got := post(port, h)) != want]

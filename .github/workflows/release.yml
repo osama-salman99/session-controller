@@ -44,6 +44,17 @@ jobs:
       - name: Test request bodies are always read
         run: python3 tests/test_request_body.py
 
+      # Who may reach what: the owner always (no network call), a guest only with session:control,
+      # nobody a route missing from the route table.
+      - name: Test the login and privilege checks
+        run: python3 tests/test_authz.py
+
+      - name: Test every served route is in the route table
+        run: python3 tests/test_route_table.py
+
+      - name: Test other sites cannot change anything
+        run: python3 tests/test_cross_site.py
+
       # The card's model and effort come from the session's own turn, never from a tool call in it.
       - name: Test the model and effort read from transcripts
         run: python3 tests/test_model_effort.py

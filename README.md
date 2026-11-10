@@ -82,13 +82,23 @@ sessions seconds after they bridged.
 | `POST /api/new` | `{title}` — start a fresh session |
 | `POST /api/resume` | `{session_id, title}` |
 | `POST /api/stop` | `{session_id}` — SIGTERM, never KILL |
-| `GET /healthz`, `/api/version` | build version, no auth |
-| `GET /favicon.svg` | the icon, no auth |
+| `GET /healthz`, `/api/version`, `/version.json` | build version, no auth |
+| `GET /favicon.svg`, `/favicon.png`, icons, `/manifest.json`, `/brand.css` | no auth |
 
 Auth is the shared `osmosis_sso` cookie; unauthenticated browsers are redirected
-to `auth.example.test` with `?next` back here. A direct loopback probe with no
+to `auth.example.test` with `?next` back here. A direct loopback read with no
 `X-Forwarded-*` headers skips it, so a health check is not answered with a login
-redirect.
+redirect (changing anything always takes the login).
+
+Every route is listed in `ROUTES` in `server.py`, as public or as needing the
+`session:control` privilege, and one check before any route enforces it: a
+route that is not listed answers 404, and `tests/test_route_table.py` fails if a
+path handled in a `do_*` method is missing from the table. The owner (the
+`ADMIN_USERNAME` account, v1 cookie) holds every privilege with no network call.
+Anyone else signed in (v2 cookie) is looked up at `AUTH_ME_URL` (default
+`http://127.0.0.1:8209/api/me`, answers kept 15 s, the last yes reused up to
+5 min when it can't be reached); without the privilege they get a "no access"
+page with a sign-out button, or `403 {"error":"no access"}` for API calls.
 
 ## Deploy
 

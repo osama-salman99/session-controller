@@ -32,8 +32,14 @@ AUTHENTICATION
 Never shows a login form and never checks a password: it validates the shared
 `osmosis_sso` cookie (HMAC, key from the systemd drop-in) and bounces anyone
 else to the central login at auth.example.test with ?next back here. A direct
-loopback probe with no forwarded headers — the deployer's health check — gets a
-plain 200 without any of that.
+loopback read with no forwarded headers — the deployer's health check,
+vps-health's session-name lookup — gets a plain 200 without any of that.
+
+Every route is listed in ROUTES as public or as needing `session:control`, and
+one check before any route enforces it; an unlisted route is a 404. The owner's
+cookie holds every privilege with no network call. Anyone else signed in is
+asked about at osmosis-auth (AUTH_ME_URL) and, without the privilege, gets a
+"no access" page with a sign-out button instead of the login page.
 """
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -41,6 +47,8 @@ from urllib.parse import quote, urlparse
 import urllib.request
 import base64
 import calendar
+import html
+import http.client
 import shlex
 import hashlib
 import hmac
@@ -2360,29 +2368,156 @@ def usage_bar_js():
 
 COOKIE_NAME = 'osmosis_sso'    # shared across every *.example.test admin surface
 
+# Who may do what (the fleet's shared contract). The owner is the one account osmosis-auth keeps
+# outside its database: only that name is accepted with the original (v1) signature, and it holds
+# every privilege without asking anyone, so the owner's way in never depends on the database or on
+# any network call. Everyone else signs in with a v2 cookie and their privileges are asked of
+# osmosis-auth. This service's privileges all start with "session:".
+OWNER_USERNAME = os.environ.get('ADMIN_USERNAME', '')
+SERVICE_PREFIX = 'session'
+# A loopback-only Caddy listener in front of osmosis-auth's live copy. Asked about guests only.
+AUTH_ME_URL = os.environ.get('AUTH_ME_URL', 'http://127.0.0.1:8209/api/me')
+_SSO_V2_LABEL = b'osmosis-sso-users-v2'
+
 if not SSO_SIGNING_KEY:
     log('WARNING: SSO_SIGNING_KEY unset — cannot validate the login cookie')
 
 
 def _sign(payload):
+    """The owner's (v1) signature."""
     return hmac.new(SSO_SIGNING_KEY.encode(), payload.encode(),
                     hashlib.sha256).hexdigest()
 
 
-def cookie_valid(value):
+def _v2_key():
+    return hmac.new(SSO_SIGNING_KEY.encode(), _SSO_V2_LABEL, hashlib.sha256).digest()
+
+
+def _sign_v2(payload):
+    """Everyone else's signature: a key derived from the shared one, so a validator that only knows
+    v1 rejects every guest cookie and stays owner-only on its own."""
+    return hmac.new(_v2_key(), payload.encode(), hashlib.sha256).hexdigest()
+
+
+def _read_cookie(value):
+    """(user, is_owner, exp) for a valid login cookie, else None.
+
+    The owner's name is only valid with the v1 signature and every other name only with v2, so
+    neither kind can be passed off as the other."""
     if not value or not SSO_SIGNING_KEY:
-        return False
+        return None
     try:
         raw = base64.urlsafe_b64decode(value.encode()).decode()
         user, exp, sig = raw.rsplit(':', 2)
     except Exception:
-        return False
-    if not hmac.compare_digest(sig, _sign(f'{user}:{exp}')):
-        return False
+        return None
+    if not user or not re.fullmatch(r'[0-9]{1,12}', exp):
+        return None
+    owner = user == OWNER_USERNAME
+    want = (_sign if owner else _sign_v2)(f'{user}:{exp}')
+    # Compared as bytes: compare_digest refuses a str holding anything but ASCII.
+    if not hmac.compare_digest(sig.encode(), want.encode()):
+        return None
+    if int(exp) <= int(time.time()):
+        return None
+    return user, owner, int(exp)
+
+
+def cookie_identity(value):
+    """(user, is_owner) for a valid login cookie, else None."""
+    who = _read_cookie(value)
+    return who[:2] if who else None
+
+
+# A guest's privileges, kept per cookie (by its SHA-256, never the cookie itself): an answer is
+# reused for 15 s, and when osmosis-auth can't be reached the last yes is reused for up to 5 min.
+# With nothing to fall back on the answer is no.
+PRIVILEGES_FRESH_S = 15
+PRIVILEGES_STALE_S = 300
+PRIVILEGES_CACHE_MAX = 1000
+_privileges = {}
+_PRIVILEGES_LOCK = threading.Lock()
+_lookup_trouble = ['']
+
+
+def _fetch_privileges(cookie, user):
+    """The privileges osmosis-auth gives this login, or None when it says the login is no longer
+    good (signed out everywhere, user deleted). Raises when it can't be asked or answers oddly.
+
+    Only the login cookie is sent. 500 ms to connect, 1.5 s for the whole question."""
+    u = urlparse(AUTH_ME_URL)
+    deadline = time.monotonic() + 1.5
+    conn = (http.client.HTTPSConnection if u.scheme == 'https'
+            else http.client.HTTPConnection)(u.hostname, u.port, timeout=0.5)
     try:
-        return int(exp) > int(time.time())
-    except ValueError:
-        return False
+        conn.connect()
+        conn.sock.settimeout(max(0.05, deadline - time.monotonic()))
+        conn.request('GET', (u.path or '/') + (f'?{u.query}' if u.query else ''),
+                     headers={'Cookie': f'{COOKIE_NAME}={cookie}',
+                              'Accept': 'application/json'})
+        resp = conn.getresponse()
+        if time.monotonic() > deadline:
+            raise TimeoutError('privilege lookup took too long')
+        status, body = resp.status, resp.read(16_384)
+    finally:
+        conn.close()
+    if status == 401:
+        return None
+    if status != 200:
+        raise LookupError(f'privilege lookup answered {status}')
+    data = json.loads(body.decode())
+    privs = data.get('privileges') if isinstance(data, dict) else None
+    if not isinstance(privs, list) or not all(isinstance(p, str) for p in privs):
+        raise ValueError('privilege lookup answered without a privilege list')
+    if data.get('user') != user:
+        raise ValueError('privilege lookup answered for another user')
+    return privs
+
+
+def privileges_for(cookie, user, exp):
+    """What a signed-in guest may do here. Never called for the owner."""
+    key = hashlib.sha256(cookie.encode()).hexdigest()
+    now = time.monotonic()
+    with _PRIVILEGES_LOCK:
+        e = _privileges.get(key)
+        if e and now - e['at'] < PRIVILEGES_FRESH_S and time.time() < exp:
+            return e['privs']
+    try:
+        privs = _fetch_privileges(cookie, user)
+    except Exception as err:
+        if _lookup_trouble[0] != type(err).__name__:     # a change of state only, not every poll
+            _lookup_trouble[0] = type(err).__name__
+            # Never the cookie: some errors (a header value refused) quote what they were given.
+            why = repr(err).replace(cookie, '<cookie>')
+            log(f'privilege lookup failed: {why} (reusing a yes up to 5 min old, else no)')
+        with _PRIVILEGES_LOCK:
+            e = _privileges.get(key)
+            if (e and e['good'] is not None and now - e['good_at'] < PRIVILEGES_STALE_S
+                    and time.time() < exp):
+                return e['good']
+        return []
+    if _lookup_trouble[0]:
+        _lookup_trouble[0] = ''
+        log('privilege lookup works again')
+    with _PRIVILEGES_LOCK:
+        # A no (401) also forgets the last yes, so an outage right after it can't bring one back.
+        _privileges.pop(key, None)
+        _privileges[key] = {'at': now, 'privs': privs or [], 'exp': exp,
+                            'good': privs, 'good_at': now}
+        for k in [k for k, v in _privileges.items() if v['exp'] <= time.time()]:
+            del _privileges[k]
+        while len(_privileges) > PRIVILEGES_CACHE_MAX:
+            del _privileges[next(iter(_privileges))]     # the oldest answer
+    return privs or []
+
+
+def has_privilege(held, need):
+    """`*` holds everything; `x:*` asks for any privilege starting with `x:`; else exact."""
+    if '*' in held:
+        return True
+    if need.endswith(':*'):
+        return any(p.startswith(need[:-1]) for p in held)
+    return need in held
 
 
 # The logo: two sliders with their handles at different stops — the service is a control surface,
@@ -22473,6 +22608,144 @@ schedule();
 """
 
 
+# ------------------------------------------------------------------ routes --
+
+# Every route this server answers and what it takes to reach it: PUBLIC, or a privilege. The check
+# runs once for every request before any route (Handler.parse_request), and a method and path not
+# listed here is answered 404, so a route added later can't be reached until it is listed.
+# tests/test_route_table.py fails if a path compared in a do_* method is missing here.
+PUBLIC = 'public'
+SESSION_CONTROL = 'session:control'
+ROUTES = {
+    # Public: one string or one picture each, which a browser or a phone fetches before anyone has
+    # signed in (the tab icon, the home-screen app, the version chip, the deployer's probe).
+    ('GET', '/healthz'): PUBLIC,
+    ('GET', '/api/version'): PUBLIC,
+    ('GET', '/version.json'): PUBLIC,
+    ('GET', '/favicon.svg'): PUBLIC,
+    ('GET', '/brand.css'): PUBLIC,
+    ('GET', '/manifest.json'): PUBLIC,
+    **{('GET', p): PUBLIC for p in ICON_PNGS},
+    # Everything else is the control surface itself.
+    ('GET', '/'): SESSION_CONTROL,
+    ('GET', '/api/sessions'): SESSION_CONTROL,
+    ('GET', '/api/limits'): SESSION_CONTROL,
+    ('GET', '/usage.js'): SESSION_CONTROL,
+    ('POST', '/api/dismiss'): SESSION_CONTROL,
+    ('POST', '/api/new'): SESSION_CONTROL,
+    ('POST', '/api/resume'): SESSION_CONTROL,
+    ('POST', '/api/stop'): SESSION_CONTROL,
+    ('POST', '/api/stop-all'): SESSION_CONTROL,
+    ('POST', '/api/signin/start'): SESSION_CONTROL,
+    ('POST', '/api/signin/code'): SESSION_CONTROL,
+}
+# (method, path prefix, privilege) for a family of paths. None so far.
+ROUTE_PREFIXES = ()
+
+
+def route_privilege(method, path):
+    """PUBLIC, the privilege the route needs, or None when there is no such route."""
+    need = ROUTES.get((method, path))
+    if need is None:
+        for m, prefix, p in ROUTE_PREFIXES:
+            if m == method and path.startswith(prefix):
+                return p
+    return need
+
+
+# What someone signed in without any of this service's privileges sees: the same room as the page,
+# with one tile. The logo is the page's own favicon file, not a copy.
+NO_ACCESS_PAGE = r"""<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#F5F1FA" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#120E1A" media="(prefers-color-scheme: dark)">
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="/brand.css">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@300;500;800&display=swap" rel="stylesheet">
+<title>Sessions</title>
+<style>
+:root{--night:#120E1A;--text:#F1EDF7;--soft:#A79FBC;--rose:var(--brand,#FF4F9C);
+  --violet:#7C5CFF;--orchid:#C24BFF;--deep:#3D0722;--on-rose:#120E1A;
+  --lift:255,255,255;--card:rgba(255,255,255,.045);--shadow:rgba(0,0,0,.5);
+  --field-opacity:.5;color-scheme:light dark}
+@media (prefers-color-scheme:light){:root{--night:#F5F1FA;--text:#1E1729;--soft:#625A73;
+  --rose:var(--brand-ink,#BF3B75);--on-rose:#FFFFFF;--lift:50,25,80;
+  --card:rgba(255,255,255,.4);--shadow:rgba(60,30,90,.16);--field-opacity:.55}}
+*{box-sizing:border-box}
+:focus-visible{outline:2px solid var(--rose);outline-offset:2px}
+html,body{margin:0}
+html{background:var(--night)}
+body{background:var(--night);color:var(--text);
+  font-family:'Manrope',system-ui,-apple-system,sans-serif;font-weight:300;
+  font-size:16px;line-height:1.5;-webkit-font-smoothing:antialiased;
+  min-height:100vh;min-height:100dvh;display:grid;place-items:center;overflow-x:hidden;
+  padding:calc(24px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right))
+          calc(72px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));
+  -webkit-tap-highlight-color:transparent}
+.field{position:fixed;inset:-25%;z-index:0;pointer-events:none;
+  background:
+    radial-gradient(28% 32% at 24% 22%, color-mix(in srgb, var(--violet) 44%, transparent) 0%, transparent 70%),
+    radial-gradient(28% 32% at 76% 24%, color-mix(in srgb, var(--rose)   44%, transparent) 0%, transparent 70%),
+    radial-gradient(26% 30% at 28% 80%, color-mix(in srgb, var(--orchid) 42%, transparent) 0%, transparent 70%),
+    radial-gradient(26% 30% at 76% 82%, color-mix(in srgb, var(--violet) 40%, transparent) 0%, transparent 70%);
+  filter:blur(46px) saturate(125%);opacity:var(--field-opacity)}
+.tile{position:relative;z-index:1;width:100%;max-width:360px;text-align:center;
+  padding:30px 24px 24px;border-radius:26px;background:var(--card);
+  border:1px solid rgba(var(--lift),.12);box-shadow:0 20px 60px var(--shadow);
+  -webkit-backdrop-filter:blur(18px) saturate(160%);backdrop-filter:blur(18px) saturate(160%)}
+.tile>img{display:block;width:56px;height:56px;margin:0 auto 12px}
+h1{margin:0;font-size:32px;font-weight:800;letter-spacing:-.035em;line-height:1.15}
+.who{display:inline-flex;align-items:center;gap:7px;max-width:100%;margin-top:14px;
+  padding:4px 13px 4px 10px;border-radius:999px;font-size:16px;font-weight:500;
+  background:rgba(var(--lift),.06);border:1px solid rgba(var(--lift),.12)}
+.who svg{flex:none;width:16px;height:16px;color:var(--soft)}
+.who span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+p{margin:14px 0 22px;color:var(--soft);font-size:16px}
+.out{display:flex;align-items:center;justify-content:center;gap:9px;height:48px;
+  border-radius:14px;text-decoration:none;font-size:16px;font-weight:800;color:var(--on-rose);
+  background:color-mix(in srgb,var(--rose) 88%,var(--deep));
+  border:1px solid color-mix(in srgb,var(--rose) 70%,transparent);touch-action:manipulation;
+  transition:background .15s ease,box-shadow .22s ease,transform .15s ease}
+.out svg{width:18px;height:18px}
+.out:active{background:var(--rose);transform:scale(.97)}
+@media (hover:hover) and (pointer:fine){
+.out:hover,.out:focus-visible{background:var(--rose);
+  box-shadow:0 0 26px color-mix(in srgb,var(--rose) 40%,transparent)}}
+@media (prefers-reduced-motion:reduce){.out{transition:none}}
+</style>
+<div class="field" aria-hidden="true"></div>
+<main class="tile">
+  <img src="/favicon.svg" alt="" width="56" height="56">
+  <h1>Sessions</h1>
+  <div class="who" title="Signed in as"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none"
+    stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/>
+    <path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg><span>__WHO__</span></div>
+  <p>Ask the owner for access.</p>
+  <a class="out" href="__LOGOUT__"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none"
+    stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 16l-4-4 4-4M6 12h10"/></svg>Sign out</a>
+</main>
+<div id="osmosis-ver" data-src="/version.json">__OSMOSIS_VERSION__</div>
+<script src="https://example.test/osmosis-badge.js"></script>
+<script src="https://example.test/osmosis-fit.js" defer></script>
+<script>document.addEventListener('touchstart', () => {}, {passive: true});</script>
+"""
+
+
+def no_access_page(user, here):
+    logout = AUTH_URL.rstrip('/') + '/logout?next=' + quote(here, safe='')
+    values = {'WHO': html.escape(user), 'LOGOUT': html.escape(logout)}
+    # One pass, so a name that happens to contain a marker is not filled in again.
+    return re.sub(r'__(WHO|LOGOUT)__', lambda m: values[m.group(1)], NO_ACCESS_PAGE)
+
+
 # ----------------------------------------------------------------- handler --
 
 class Handler(BaseHTTPRequestHandler):
@@ -22491,7 +22764,7 @@ class Handler(BaseHTTPRequestHandler):
         return None
 
     def _authed(self):
-        return cookie_valid(self._cookie())
+        return cookie_identity(self._cookie()) is not None
 
     def _proxied(self):
         """Whether this arrived through Caddy rather than straight at the port.
@@ -22513,7 +22786,8 @@ class Handler(BaseHTTPRequestHandler):
         for k, v in (extra or {}):
             self.send_header(k, v)
         self.end_headers()
-        self.wfile.write(raw)
+        if self.command != 'HEAD':      # a HEAD reply has no body, or it is read as the next reply
+            self.wfile.write(raw)
 
     def _json(self, code, obj):
         self._send(code, json.dumps(obj))
@@ -22529,22 +22803,52 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return True
 
-    def _needs_auth(self):
-        """True (and the response is already sent) if this request may not proceed."""
-        if not self._proxied() or self._authed():
-            return False
+    def _here(self):
         proto = self.headers.get('X-Forwarded-Proto', 'https')
         host = self.headers.get('X-Forwarded-Host') or self.headers.get(
             'Host', 'session.example.test')
-        here = f'{proto}://{host}{self.path}'
-        if self.path.startswith('/api/'):
-            self._json(401, {'ok': False, 'error': 'not signed in'})
+        return f'{proto}://{host}{self.path}'
+
+    def _allowed(self):
+        """Whether this request may go on to its route; if not, the refusal has been sent.
+
+        Runs for every request, whatever its method, before any do_* method is looked up, so a
+        route or a whole method nobody listed in ROUTES can't be reached.
+        """
+        path = urlparse(self.path).path
+        need = route_privilege(self.command, path)
+        if need is None:
+            self._send(404, 'not found', 'text/plain')
+            return False
+        if need == PUBLIC:
+            return True
+        # A read straight at the loopback port, with no forwarded headers, is open: the deployer's
+        # probe and vps-health's session-name lookup. Anything through Caddy carries them.
+        if self.command == 'GET' and not self._proxied():
+            return True
+        cookie = self._cookie()
+        who = _read_cookie(cookie)
+        if who is None:
+            if self._proxied() and not path.startswith('/api/'):
+                self.send_response(302)
+                self.send_header('Location', AUTH_URL + '?next=' + quote(self._here(), safe=''))
+                self.send_header('Content-Length', '0')
+                self.end_headers()
+            else:
+                self._json(401, {'ok': False, 'error': 'not signed in'})
+            return False
+        user, owner, exp = who
+        held = ['*'] if owner else privileges_for(cookie, user, exp)
+        if has_privilege(held, need):
+            return True
+        # Signed in, so never back to the login page: that would only send them here again.
+        if has_privilege(held, SERVICE_PREFIX + ':*'):
+            self._json(403, {'ok': False, 'error': 'not allowed'})
+        elif 'text/html' in self.headers.get('Accept', ''):
+            self._send(403, no_access_page(user, self._here()), 'text/html; charset=utf-8')
         else:
-            self.send_response(302)
-            self.send_header('Location', AUTH_URL + '?next=' + quote(here, safe=''))
-            self.send_header('Content-Length', '0')
-            self.end_headers()
-        return True
+            self._json(403, {'error': 'no access'})
+        return False
 
     def parse_request(self):
         # Read the whole body before any route runs. Caddy reuses this connection for the next
@@ -22566,7 +22870,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._raw_body = self.rfile.read(n)
             except OSError:
                 self.close_connection = True
-        return True
+        # Who may reach what is decided here, once, after the body is read and before any do_*
+        # method is looked up. False ends this request (its reply is sent); the connection stays
+        # usable for the next one.
+        return self._allowed()
 
     def _body(self):
         if not self._raw_body:
@@ -22600,8 +22907,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, ICON_PNGS[path], 'image/png')
         if path == '/manifest.json':
             return self._send(200, MANIFEST, 'application/manifest+json')
-        if self._needs_auth():
-            return
+        # Everything below was let through by the route table (Handler._allowed).
         if path == '/':
             return self._send(200, PAGE, 'text/html; charset=utf-8')
         if path == '/api/sessions':
@@ -22633,13 +22939,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlparse(self.path).path
-        # Reading is open on the loopback port (the deployer's probe, vps-health's name lookup),
-        # but changing anything always takes the login: otherwise any process on the VPS could
-        # start or stop sessions just by leaving out the forwarded headers.
-        if not self._proxied() and not self._authed():
-            return self._json(401, {'ok': False, 'error': 'not signed in'})
-        if self._needs_auth():
-            return
+        # The route table has already asked for the login and session:control (Handler._allowed),
+        # also on the loopback port: reading is open there, but changing anything never is, or any
+        # process on the VPS could start or stop sessions just by leaving out the forwarded headers.
         # The login cookie covers every *.example.test site, so a page on any of them (two are
         # public) could otherwise start or stop sessions from the visitor's browser. Only this
         # page's own requests may change anything. An older browser that leaves the header out
