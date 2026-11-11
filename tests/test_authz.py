@@ -369,7 +369,7 @@ def main():
         check('anonymous: no stopping', s == 401 and 's4' not in stopped, s)
         for p in ['/healthz', '/api/version', '/version.json', '/favicon.svg', '/brand.css',
                   '/manifest.json', '/favicon.png', '/apple-touch-icon.png', '/icon-192.png',
-                  '/icon-512.png', '/icon-maskable-512.png', '/startup-light.png', '/startup-dark.png']:
+                  '/icon-512.png', '/icon-maskable-512.png', '/startup-dark.png']:
             s, h, b = request(port, 'GET', p)
             check(f'public stays public: {p}', s == 200, s)
         s, h, b = request(port, 'GET', '/api/sessions', proxied=False)

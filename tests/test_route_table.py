@@ -24,7 +24,7 @@ EXPECTED_PUBLIC = {
     ('GET', '/healthz'), ('GET', '/api/version'), ('GET', '/version.json'), ('GET', '/favicon.svg'),
     ('GET', '/brand.css'), ('GET', '/manifest.json'), ('GET', '/favicon.png'),
     ('GET', '/apple-touch-icon.png'), ('GET', '/icon-192.png'), ('GET', '/icon-512.png'),
-    ('GET', '/icon-maskable-512.png'), ('GET', '/startup-light.png'), ('GET', '/startup-dark.png'),
+    ('GET', '/icon-maskable-512.png'), ('GET', '/startup-dark.png'),
 }
 
 
