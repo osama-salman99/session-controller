@@ -15167,6 +15167,36 @@ PAGE = r"""<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
+<!-- The page's own background, before anything else arrives, so iOS never shows a blank light frame while it opens. -->
+<style>html{background:#120E1A}@media (prefers-color-scheme: light){html{background:#F5F1FA}}</style>
+<script>
+/* In its first frame as a home-screen app, iOS reports no status bar (a top safe area of 0) and then
+   moves the whole page down by it. The page keeps the height this phone reported last time and uses
+   it from the first frame, so nothing jumps (the header's top padding takes the larger of the two). */
+(function () {
+  var root = document.documentElement, last = 0, n = 0;
+  try { last = +localStorage.getItem('safe-top') || 0; } catch (e) {}
+  if (last) { root.style.setProperty('--safe-top-last', last + 'px'); }
+  var probe = document.createElement('div');
+  probe.style.cssText = 'position:fixed;top:0;left:0;width:0;height:env(safe-area-inset-top);visibility:hidden;pointer-events:none';
+  root.appendChild(probe);
+  var app = matchMedia('(display-mode: standalone) and (orientation: portrait)');
+  /* iOS may not report the page as a home-screen app in its first frame either, so the page also
+     marks itself from navigator.standalone, which is set from the start, and the header uses that. */
+  var upright = matchMedia('(orientation: portrait)');
+  function mark() { root.classList.toggle('ios-app', navigator.standalone === true && upright.matches); }
+  mark();
+  if (upright.addEventListener) { upright.addEventListener('change', mark); }
+  function look() {
+    var top = Math.round(probe.getBoundingClientRect().height);
+    if (top > 0 && app.matches) {
+      if (top !== last) { try { localStorage.setItem('safe-top', top); } catch (e) {} }
+      probe.remove();
+    } else if (++n < 30) { requestAnimationFrame(look); } else { probe.remove(); }
+  }
+  look();
+})();
+</script>
 <meta name="theme-color" content="#F5F1FA" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#120E1A" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -15361,8 +15391,9 @@ header{flex:none;display:flex;align-items:flex-start;justify-content:space-betwe
    Nothing on the page turns it off, so there the header starts 1.75rem lower and
    the blur only covers plain background (as Transport does). Portrait only. */
 @media (display-mode:standalone) and (orientation:portrait){
-  header{padding-top:calc(clamp(20px,4vw,44px) + env(safe-area-inset-top) + 1.75rem)}
+  header{padding-top:calc(clamp(20px,4vw,44px) + max(env(safe-area-inset-top), var(--safe-top-last, 0px)) + 1.75rem)}
 }
+html.ios-app header{padding-top:calc(clamp(20px,4vw,44px) + max(env(safe-area-inset-top), var(--safe-top-last, 0px)) + 1.75rem)}
 /* The title also shows and hides the sign-in card; a press dips it slightly. */
 #mark{cursor:pointer;user-select:none;-webkit-user-select:none;
   -webkit-tap-highlight-color:transparent;transition:opacity .15s ease}
