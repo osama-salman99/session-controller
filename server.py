@@ -15680,7 +15680,8 @@ main{padding-bottom:72px}
 /* ── the card's action ───────────────────────────────────────────────────
    The card is dark and its action is the light — which is the launcher's own
    logic, one step in. */
-.row>button{grid-area:btn;margin-top:12px;width:100%;height:36px;
+.acts{grid-area:btn;margin-top:12px;display:flex;gap:8px}
+.acts>button{flex:1;min-width:0;height:36px;
   border-radius:12px;cursor:pointer;touch-action:manipulation;
   font-family:inherit;font-size:12.5px;font-weight:800;letter-spacing:-.01em;
   border:1px solid transparent;
@@ -15714,6 +15715,21 @@ button:active:not(:disabled){transform:scale(.985);transition-duration:90ms}
 button:disabled{cursor:default;color:var(--soft);
   background:rgba(var(--lift),.05);border-color:rgba(var(--lift),.10);
   box-shadow:none;transform:none}
+/* Opens this one session in the Claude app: the corner button's logo and
+   pink, as a square beside Stop. Only running sessions have an address
+   there, and it changes with every resume, so stopped cards go without. */
+a.open{flex:none;width:36px;height:36px;border-radius:12px;
+  display:flex;align-items:center;justify-content:center;
+  color:var(--rose);text-decoration:none;touch-action:manipulation;
+  -webkit-tap-highlight-color:transparent;
+  background:color-mix(in srgb,var(--rose) 12%,transparent);
+  border:1px solid color-mix(in srgb,var(--rose) 32%,transparent);
+  transition:background .22s ease,border-color .22s ease,box-shadow .22s ease,transform .15s ease}
+a.open svg{width:20px;height:20px}
+a.open:active{transform:scale(.94);transition-duration:90ms}
+@media (hover:hover) and (pointer:fine){
+a.open:hover,a.open:focus-visible{border-color:color-mix(in srgb,var(--rose) 60%,transparent);
+  box-shadow:0 0 22px color-mix(in srgb,var(--rose) 30%,transparent)}}
 
 /* The letters that answered what was typed. Pink, because this is the page
    responding to a keystroke — the same job the colour has everywhere else —
@@ -15836,7 +15852,9 @@ dialog .actions button.danger:hover{background:var(--ember);
   .row .gauge{margin-top:12px;height:5px}
   .row .facts{font-size:12.5px;margin-top:12px}
   .row .mem{font-size:12.5px;margin-bottom:3px}
-  .row>button{margin-top:16px;height:38px;font-size:13px}
+  .acts{margin-top:16px}
+  .acts>button{height:38px;font-size:13px}
+  a.open{width:38px;height:38px}
 }
 
 /* Touch: with no hover state to reveal them the lights sit higher at rest,
@@ -16654,7 +16672,24 @@ function render(sessions) {
       btn.className = 'go';
       btn.onclick = () => { if (!justMoved()) act('resume', s); };
     }
-    row.appendChild(btn);
+    const acts = document.createElement('div');
+    acts.className = 'acts';
+    // The session's own page in the Claude app. The id is checked for its
+    // shape because it is put into a link.
+    if (s.live && /^session_[A-Za-z0-9]+$/.test(s.bridge_id || '')) {
+      const open = document.createElement('a');
+      open.className = 'open';
+      open.href = 'https://claude.ai/code/' + s.bridge_id;
+      open.target = '_blank';
+      open.rel = 'noopener';
+      open.title = 'Open in the Claude app';
+      open.setAttribute('aria-label', 'Open ' + s.title + ' in the Claude app');
+      const logo = document.querySelector('#app svg');
+      if (logo) open.appendChild(logo.cloneNode(true));
+      acts.appendChild(open);
+    }
+    acts.appendChild(btn);
+    row.appendChild(acts);
     list.appendChild(row);
   }
   slideFrom(before);
