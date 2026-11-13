@@ -16545,16 +16545,22 @@ function holding() {
     !!document.querySelector('dialog[open]');
 }
 
-// Keep every card that was already on screen where it was; anything new goes
-// after them, in the order the server gave it.
+// Keep every card that was already on screen where it was. A card that is new
+// goes straight in above every card on screen that the server lists after it.
+// So a session just started (which the server lists first) appears
+// at the top at once, rather than at the bottom until the hold runs out.
 function heldOrder(sessions) {
   if (!holding() || !drawnOrder.length) return sessions;
   const at = new Map(drawnOrder.map((id, i) => [id, i]));
-  return sessions.map((s, i) => ({s, i}))
-    .sort((a, b) => (at.has(a.s.session_id) ? at.get(a.s.session_id)
-                                            : drawnOrder.length + a.i) -
-                    (at.has(b.s.session_id) ? at.get(b.s.session_id)
-                                            : drawnOrder.length + b.i))
+  const key = new Array(sessions.length);
+  let next = drawnOrder.length;
+  for (let i = sessions.length - 1; i >= 0; i--) {
+    const id = sessions[i].session_id;
+    if (at.has(id)) { key[i] = at.get(id); next = Math.min(next, key[i]); }
+    else key[i] = next - 0.5 + i / (2 * sessions.length);
+  }
+  return sessions.map((s, i) => ({s, k: key[i]}))
+    .sort((a, b) => a.k - b.k)
     .map(x => x.s);
 }
 
