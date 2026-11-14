@@ -1057,6 +1057,7 @@ def jsonl_mtimes():
 
 _CTX_CACHE = {}          # transcript path -> (mtime, tokens)
 _MODEL_CACHE = {}        # transcript path -> (model, effort) of its last real turn
+_LAST_CACHE = {}         # transcript path -> epoch seconds of its last real reply
 CTX_TAIL_BYTES = 1_000_000
 CTX_BATCH = 40           # files per shell invocation; see the argv cap below
 CTX_KEYS = ('input_tokens', 'cache_read_input_tokens',
@@ -1086,6 +1087,11 @@ CTX_WARN = 200_000       # the point past which compacting pays for itself
 # the content), and the last "effort" is the turn's (it comes after) — a tool
 # call in between can name either, an agent's model or effort among them.
 # Printed before COMPACTED: a compaction changes the size, not the model.
+# ...and when that turn happened, which is when the session was last really used.
+# The file's mtime is not: the hourly compaction and the bridge's bookkeeping
+# write to idle transcripts, so a session last used at midnight read "2h ago"
+# after a midday compaction. The record's own timestamp comes after
+# its message, so the last match on the line is it, not a key inside a tool call.
 _CTX_KEYS_RE = '|'.join(CTX_KEYS)
 CTX_AWK = (f'/"type":"assistant"/ && /"usage"/ && /"({_CTX_KEYS_RE})":[1-9]/ '
            '{ u=$0; un=NR } '
@@ -1094,9 +1100,20 @@ CTX_AWK = (f'/"type":"assistant"/ && /"usage"/ && /"({_CTX_KEYS_RE})":[1-9]/ '
            'v=u; e=""; while (match(v, /"effort":"[a-z]+"/)) '
            '{ e=substr(v, RSTART+10, RLENGTH-11); v=substr(v, RSTART+RLENGTH) } '
            'if (e != "") print "EFFORT " e; '
+           'v=u; t=""; while (match(v, /"timestamp":"[^"]+"/)) '
+           '{ t=substr(v, RSTART+13, RLENGTH-14); v=substr(v, RSTART+RLENGTH) } '
+           'if (t != "") print "LAST " t; '
            'if (sn > un) { print "COMPACTED"; exit } '
            f'while (match(u, /"({_CTX_KEYS_RE})":[0-9]+/)) '
            '{ print substr(u, RSTART, RLENGTH); u = substr(u, RSTART+RLENGTH) } }')
+
+
+def iso_epoch(ts):
+    """'2026-01-10T13:00:00.123Z' -> epoch seconds; None if unreadable."""
+    try:
+        return calendar.timegm(time.strptime(ts[:19], '%Y-%m-%dT%H:%M:%S'))
+    except ValueError:
+        return None
 
 
 def store_context(states, lines):
@@ -1106,12 +1123,15 @@ def store_context(states, lines):
     """
     found = {}       # path -> {token key: count}, or None once compacted
     models = {}      # path -> [model, effort]
+    lasts = {}       # path -> epoch seconds of the last real reply
     cur = None
     for line in lines:
         if line.startswith('@@'):
             cur = line[2:]
             found.setdefault(cur, {})
             models.setdefault(cur, [None, None])
+        elif cur is not None and line.startswith('LAST '):
+            lasts[cur] = iso_epoch(line[5:])
         elif cur is not None and line.startswith(('MODEL ', 'EFFORT ')):
             kind, _, val = line.partition(' ')
             models[cur][kind == 'EFFORT'] = val
@@ -1135,6 +1155,7 @@ def store_context(states, lines):
             _CTX_CACHE[p] = (states[p],
                              CTX_COMPACTED if got is None else sum(got.values()))
             _MODEL_CACHE[p] = tuple(models[p])
+            _LAST_CACHE[p] = lasts.get(p)
 
 
 def context_tokens(states):
@@ -1323,7 +1344,7 @@ def scan():
         if _TITLE_CACHE.get(p, (None,))[0] != st:
             _TITLE_CACHE[p] = (st, rows.get(p, []))
     store_context(states, parts['CTX'])
-    for cache in (_TITLE_CACHE, _CTX_CACHE, _MODEL_CACHE):
+    for cache in (_TITLE_CACHE, _CTX_CACHE, _MODEL_CACHE, _LAST_CACHE):
         for p in [p for p in cache if p not in states]:   # transcript went away
             del cache[p]
     return stats, parse_live(parts['LIVE'])
@@ -1341,6 +1362,12 @@ def list_sessions(limit=30):
     global _CTX_WANTED
     stats, live = scan()
     mtimes = {p: st[0] for p, st in stats.items()}
+    # When each session was last really used: its last reply where the tail
+    # has been read (every row shown so far), else the file's own time. The
+    # file time alone moved with every hourly compaction, which reordered the
+    # stopped sessions and misdated them. A row new to the list is read below,
+    # after the cut, and takes its true place on the next refresh.
+    used = {p: _LAST_CACHE.get(p) or mt for p, mt in mtimes.items()}
     found = [(p, title, sid) for p, (_, rows) in _TITLE_CACHE.items()
              for title, sid in rows]
 
@@ -1368,7 +1395,7 @@ def list_sessions(limit=30):
         out.append({
             'title': (entry or {}).get('name') or title,
             'session_id': session_id,
-            'mtime': mtimes.get(path, 0),
+            'mtime': used.get(path, 0),
             'live': entry is not None,
             'status': (entry or {}).get('status', ''),
             'bridged': (entry or {}).get('bridged', False),
@@ -1389,7 +1416,7 @@ def list_sessions(limit=30):
         out.append({
             'title': entry.get('name') or session_id[:8],
             'session_id': session_id,
-            'mtime': mtimes.get(f'{PROJECT_DIR}/{session_id}.jsonl', 0),
+            'mtime': used.get(f'{PROJECT_DIR}/{session_id}.jsonl', 0),
             'live': True,
             'status': entry.get('status', ''),
             'bridged': entry.get('bridged', False),
@@ -1472,6 +1499,7 @@ def list_sessions(limit=30):
     for s in out:
         s['ctx'] = _CTX_CACHE.get(paths[s['session_id']], (None, 0))[1]
         s['model'], s['effort'] = _MODEL_CACHE.get(paths[s['session_id']], (None, None))
+        s['mtime'] = _LAST_CACHE.get(paths[s['session_id']]) or s['mtime']
         s['error'] = launch_error(s['session_id'])
         s['limit_until'] = _LIMIT_WAITS.get(s['session_id'])
     return out
@@ -16118,6 +16146,20 @@ function toast(text, bad) {
 const CLOCK = '<svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="4.9" fill="none" stroke="currentColor" stroke-width="1.3"/>' +
   '<path d="M6 3.4V6l1.8 1.2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>';
 
+// When the session was last used, from its last reply (not the file's time,
+// which the hourly compaction moves). A running session shows it only while it
+// sits waiting for you, as "idle 12m"; while it works the time says nothing.
+function whenChip(s) {
+  if (s.limit_until || !s.mtime) return '';
+  if (s.live) {
+    if (s.status !== 'idle') return '';
+    const a = ago(s.mtime);
+    return '<span class="when" title="Waiting for you since its last reply">' + CLOCK +
+      (a === 'just now' ? 'idle' : 'idle ' + a.replace(' ago', '')) + '</span>';
+  }
+  return '<span class="when" title="Last reply">' + CLOCK + ago(s.mtime) + '</span>';
+}
+
 function ago(ts) {
   if (!ts) return '';
   const m = Math.max(0, (Date.now() / 1000 - ts) / 60);
@@ -16666,7 +16708,7 @@ function render(sessions) {
       ? '<span class="err" title="' + esc(s.error).replace(/"/g, '&quot;') + '">' + esc(s.error) + '</span>'
       // A session waiting out the limit says when it resumes; when it last
       // wrote is beside the point then, and both do not fit on a phone.
-      : (s.limit_until || !s.mtime ? '' : '<span class="when" title="Last activity">' + CLOCK + ago(s.mtime) + '</span>'));
+      : whenChip(s));
     const dot = s.live ? (s.status === 'busy' ? ' busy' : ' on')
                        : (s.starting ? ' starting' : '');
     row.innerHTML =
