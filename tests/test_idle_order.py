@@ -1,9 +1,9 @@
-"""Idle sessions sort to the bottom of the running ones.
+"""Sessions asking you something sort first, idle ones last among the running.
 
-A running session that is only waiting for your next message is the least
-interesting of the running ones, so the busy and waiting ones come first, then
-the idle ones, then everything that is not running. A session waiting out the
-usage limit reports idle but is not, so it stays with the busy ones.
+A running session waiting on your answer or permission goes nowhere until you
+reply, so it comes first; then the busy ones; then the ones only waiting for
+your next message; then everything that is not running. A session waiting out
+the usage limit reports idle but is not, so it stays with the busy ones.
 Run: python3 tests/test_idle_order.py
 """
 import importlib.util
@@ -29,15 +29,16 @@ def main():
         'busy': live('Busy', 'busy', 300),
         'limit': live('Waiting out the limit', 'idle', 250),
         'waiting': live('Waiting', 'waiting', 200),
+        'asks': live('Needs permission', 'requires_action', 150),
         'idle-old': live('Idle, oldest', 'idle', 100),
     }
     server.scan = lambda: ({}, running)
     server._TITLE_CACHE.clear()
     server._LIMIT_WAITS['limit'] = 9999999999
     got = [s['session_id'] for s in server.list_sessions()]
-    want = ['busy', 'limit', 'waiting', 'idle-new', 'idle-old']
+    want = ['waiting', 'asks', 'busy', 'limit', 'idle-new', 'idle-old']
     if got != want:
-        print('FAIL: idle sessions are not at the bottom of the running ones')
+        print('FAIL: running sessions are not ordered asking, busy, idle')
         print('  got ', got)
         print('  want', want)
         sys.exit(1)
