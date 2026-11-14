@@ -1463,11 +1463,11 @@ def list_sessions(limit=30):
            + list(newest_dead.values()))
     # Order: whatever is starting, then live, then dead.
     #
-    # A session you just pressed Resume on goes straight to the top and stays
-    # there — while it is starting because it sorts first, and once it is up
-    # because live rows are newest-started first, and it is the newest. Waiting
-    # for it is the reason the page is open, so it should not be somewhere down
-    # the list behind sessions that have been running for hours.
+    # Live rows are newest-started first, and nothing else. A resume starts a new process,
+    # so the session you just started or resumed is on top, and stays there while
+    # it starts because starting rows sort first. Busy, idle or asking does not
+    # move a card: it used to, and cards kept changing places as sessions went
+    # idle. The card's status chip says which it is.
     #
     # Within each group the key never changes value: start time is fixed for
     # the life of a process and a dead row's mtime has stopped moving. That
@@ -1475,19 +1475,7 @@ def list_sessions(limit=30):
     # (the obvious choice) reshuffled the list under the pointer every few
     # seconds, because a running session rewrites its transcript constantly,
     # and a click could land on whichever row had just slid into place.
-    #
-    # The exceptions: among the live, the ones asking you something (an answer
-    # or a permission) go first, since nothing moves until you reply, and the
-    # idle ones (waiting for your next message) go below the rest. A session waiting out the usage
-    # limit says idle too but is not, so it stays up with the busy ones. A card
-    # does move when its session goes idle, but the page holds every card
-    # still while it is being touched, so it never slides under a finger.
-    def idle(s):
-        return (s['live'] and s['status'] == 'idle'
-                and not _LIMIT_WAITS.get(s['session_id']))
-    def asking(s):
-        return s['live'] and s['status'] in ASKING_STATES
-    out.sort(key=lambda s: (not s['starting'], not s['live'], not asking(s), idle(s),
+    out.sort(key=lambda s: (not s['starting'], not s['live'],
                             -(s['started'] if s['live'] else s['mtime']),
                             s['session_id']))
     out = out[:limit]

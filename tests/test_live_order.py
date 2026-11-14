@@ -1,10 +1,7 @@
-"""Sessions asking you something sort first, idle ones last among the running.
+"""Running sessions are ordered by when they were last started or resumed, newest first.
 
-A running session waiting on your answer or permission goes nowhere until you
-reply, so it comes first; then the busy ones; then the ones only waiting for
-your next message; then everything that is not running. A session waiting out
-the usage limit reports idle but is not, so it stays with the busy ones.
-Run: python3 tests/test_idle_order.py
+Being busy, idle, or asking for an answer does not move a card.
+Run: python3 tests/test_live_order.py
 """
 import importlib.util
 import os
@@ -22,8 +19,6 @@ def live(name, status, started):
 
 
 def main():
-    # Newest-started first among equals, so the idle one being newest would put
-    # it on top if being idle did not count.
     running = {
         'idle-new': live('Idle, newest', 'idle', 400),
         'busy': live('Busy', 'busy', 300),
@@ -36,9 +31,9 @@ def main():
     server._TITLE_CACHE.clear()
     server._LIMIT_WAITS['limit'] = 9999999999
     got = [s['session_id'] for s in server.list_sessions()]
-    want = ['waiting', 'asks', 'busy', 'limit', 'idle-new', 'idle-old']
+    want = ['idle-new', 'busy', 'limit', 'waiting', 'asks', 'idle-old']
     if got != want:
-        print('FAIL: running sessions are not ordered asking, busy, idle')
+        print('FAIL: running sessions are not ordered newest-started first')
         print('  got ', got)
         print('  want', want)
         sys.exit(1)
