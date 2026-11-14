@@ -1508,6 +1508,10 @@ def list_sessions(limit=30):
 # ------------------------------------------------------------------ resume --
 
 _LAUNCHES = {}           # launch key -> {'started': ts, 'error': str|None}
+# How often a launch watcher looks for the session it started. Claude is up and
+# bridged ~2.5 s after the launch; at 3 s a tick the page went on saying
+# "Starting" for up to 3 s after that. Each look is one docker exec, ~0.1 s.
+LAUNCH_TICK = 1
 _LAUNCH_TITLES = {}      # launch key -> the name to show in an alert
 _LAUNCH_LOCK = threading.Lock()
 
@@ -1807,7 +1811,7 @@ def _watch_fork(key, title, session_id):
 
     deadline = time.time() + LAUNCH_TIMEOUT
     while time.time() < deadline:
-        time.sleep(3)
+        time.sleep(LAUNCH_TICK)
         if up():
             with _LAUNCH_LOCK:
                 _LAUNCHES.pop(key, None)
@@ -1875,7 +1879,7 @@ def _watch_launch(session_id, title=''):
     """
     deadline = time.time() + LAUNCH_TIMEOUT
     while time.time() < deadline:
-        time.sleep(3)
+        time.sleep(LAUNCH_TICK)
         if session_id in live_sessions():
             with _LAUNCH_LOCK:
                 _LAUNCHES.pop(session_id, None)
@@ -2004,7 +2008,7 @@ def _watch_new(title):
     key = f'new:{title}'
     deadline = time.time() + LAUNCH_TIMEOUT
     while time.time() < deadline:
-        time.sleep(3)
+        time.sleep(LAUNCH_TICK)
         if any(e.get('name') == title for e in live_sessions().values()):
             with _LAUNCH_LOCK:
                 _LAUNCHES.pop(key, None)
@@ -16810,8 +16814,15 @@ function modelChip(s) {
   return '<span class="model" title="' + esc(hint) + '">' + dial + esc(name) + '</span>';
 }
 
+// A session that just came up is in the registry ~2 s before its bridge to the
+// Claude app is; tapping it then opens nothing. So it reads "Starting" until the
+// bridge is there, for its first minute (a session without one stays usable).
+function justUp(s) {
+  return s.live && !s.bridged && s.started && Date.now() - s.started < 60000;
+}
+
 function statePill(s) {
-  if (s.starting && !s.live) return '<span class="state starting">Starting</span>';
+  if ((s.starting && !s.live) || justUp(s)) return '<span class="state starting">Starting</span>';
   if (s.limit_until) {
     // Hit the usage limit; the server continues it by itself at this time.
     const at = new Date(s.limit_until * 1000);
@@ -17066,6 +17077,19 @@ async function act(what, s) {
   }
 }
 
+// Every 5 s normally; every second while a card is changing (pressed Resume,
+// starting, just up without its bridge, or stopping), so the card turns live
+// within a second of the session being ready rather than up to 5 s after it.
+function changing() {
+  return promoted.size || stopping.size ||
+         lastSessions.some(s => s.starting || justUp(s));
+}
+
+function nextPoll() {
+  clearTimeout(timer);
+  if (!document.hidden) timer = setTimeout(refresh, changing() ? 1000 : 5000);
+}
+
 async function refresh() {
   try {
     const r = await fetch('/api/sessions', {cache: 'no-store'});
@@ -17081,6 +17105,7 @@ async function refresh() {
     renderAlerts(j.alerts || []);
     renderSignin(j.signin || null);
   } catch (e) { /* a poll that fails is not worth interrupting anyone over */ }
+  nextPoll();
 }
 
 // Poll while the tab is visible. A backgrounded phone tab polling every few
@@ -17088,10 +17113,10 @@ async function refresh() {
 // The drifting light behind the cards stops with it, for the same reason: a
 // 48-second animation nobody is looking at is still compositing every frame.
 function schedule() {
-  clearInterval(timer);
+  clearTimeout(timer);
   document.getElementById('field').classList.toggle('rest', document.hidden);
   if (!document.hidden) {
-    refresh(); timer = setInterval(refresh, 5000);
+    refresh();
     // The server keeps its list a second old only while a page is open, and
     // this first answer may be the copy from before; the fresh one is ready
     // within the second.
