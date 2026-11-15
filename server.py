@@ -15826,7 +15826,7 @@ main{padding-bottom:72px}
    same DOM the list used, so there is still only one markup path. The rows are
    auto/auto/auto/1fr/auto: cards stretch to the tallest in their grid row and
    the slack collects above the button, so every button in a row lines up. */
-#list{display:grid;gap:10px;grid-template-columns:repeat(2,minmax(0,1fr))}
+#list{position:relative;display:grid;gap:10px;grid-template-columns:repeat(2,minmax(0,1fr))}
 
 /* Stopped sessions: one line each under their own heading, so the running
    ones are what the screen opens on and the history still fits a thumb's
@@ -16079,6 +16079,18 @@ dialog{border:1px solid rgba(var(--lift),.14);border-radius:20px;
   box-shadow:0 24px 70px var(--shadow)}
 dialog::backdrop{background:var(--scrim);
   -webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+/* It rises into place over a fading backdrop, and sinks away the same way when
+   it closes (closeModal holds the close until that has played). */
+dialog[open]{animation:dlg-in .3s cubic-bezier(.2,.8,.2,1)}
+dialog[open]::backdrop{animation:dlg-fade .3s ease-out}
+dialog.closing{animation:dlg-out .18s cubic-bezier(.4,0,1,1) forwards}
+dialog.closing::backdrop{animation:dlg-fade-out .18s ease-in forwards}
+@keyframes dlg-in{from{opacity:0;transform:translateY(24px) scale(.98)}}
+@keyframes dlg-out{to{opacity:0;transform:translateY(16px) scale(.98)}}
+@keyframes dlg-fade{from{opacity:0}}
+@keyframes dlg-fade-out{to{opacity:0}}
+@media (prefers-reduced-motion:reduce){
+  dialog[open]{animation-name:dlg-fade}dialog.closing{animation-name:dlg-fade-out}}
 dialog .body{padding:22px 22px 0}
 dialog h2{margin:0 0 7px;font-size:18px;font-weight:800;letter-spacing:-.03em}
 dialog p{margin:0;color:var(--soft);font-size:13.5px;font-weight:300;
@@ -16416,12 +16428,25 @@ let busy = false, timer = null;
 // instead of waiting for the next poll to come back.
 let lastSessions = [];
 
+const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 function toast(text, bad) {
   msgEl.textContent = text;
   msgEl.classList.toggle('bad', !!bad);
-  msgEl.style.display = 'block';
   clearTimeout(msgEl._t);
-  msgEl._t = setTimeout(() => { msgEl.style.display = 'none'; }, 6000);
+  // It rises in when it appears (a new message over a showing one just
+  // changes its text) and fades out when its time is up.
+  if (msgEl._out) { msgEl._out.cancel(); msgEl._out = null; }
+  if (msgEl.style.display !== 'block') {
+    msgEl.style.display = 'block';
+    msgEl.animate(calm() ? [{opacity: 0}, {opacity: 1}]
+                         : [{opacity: 0, transform: 'translateY(10px)'}, {opacity: 1, transform: 'none'}],
+                  {duration: 240, easing: 'cubic-bezier(.2,.8,.2,1)'});
+  }
+  msgEl._t = setTimeout(() => {
+    const out = msgEl._out = msgEl.animate([{opacity: 1}, {opacity: 0}],
+                                           {duration: 200, easing: 'ease-in', fill: 'forwards'});
+    out.onfinish = () => { msgEl.style.display = 'none'; out.cancel(); msgEl._out = null; };
+  }, 6000);
 }
 
 const CLOCK = '<svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="4.9" fill="none" stroke="currentColor" stroke-width="1.3"/>' +
@@ -16926,6 +16951,7 @@ function justMoved() { return performance.now() - reorderedAt < 500; }
 // ones in the list under them. While the order is held, a card stays in the
 // part it was drawn in, so it never changes shape under a finger either.
 let drawnGroup = new Map();
+let drawnCtx = new Map();   // session id -> the context reading last drawn, for the count-up
 const running = s => s.live || s.starting;
 function groups(sessions) {
   const hold = holding(), g = new Map();
@@ -16989,8 +17015,16 @@ function render(sessions) {
 
   // Where each card is now, so the ones that change place can slide there
   // instead of jumping.
-  const before = new Map();
-  for (const el of list.children) before.set(el.dataset.id, el.getBoundingClientRect());
+  // The cards themselves are kept too: one that is not in the new list fades
+  // out where it stood while the others close the gap, instead of vanishing.
+  const before = new Map(), olds = new Map();
+  for (const el of list.children) {
+    if (!el.dataset.id || el.classList.contains('leaving')) continue;
+    before.set(el.dataset.id, el.getBoundingClientRect());
+    olds.set(el.dataset.id, el);
+  }
+  const box = list.getBoundingClientRect();
+  const counts = [];
 
   list.innerHTML = '';
   let headed = false;
@@ -17036,6 +17070,8 @@ function render(sessions) {
       row.querySelector('.meta .title').after(tag);
     }
     paintTitle(row.querySelector('.title'), s.title, hits.get(s.session_id));
+    const was = drawnCtx.get(s.session_id);
+    if (before.has(s.session_id) && was > 0 && s.ctx > 0 && was !== s.ctx) counts.push([row, was, s.ctx]);
 
     const btn = document.createElement('button');
     if (s.starting) {
@@ -17074,7 +17110,64 @@ function render(sessions) {
     }
     list.appendChild(row);
   }
+  drawnCtx = new Map(sessions.map(s => [s.session_id, s.ctx]));
+  countUp(counts);
+  enterLeave(before, olds, box);
   slideFrom(before);
+}
+
+// A context reading that changed counts up (or down) to its new figure, and
+// its gauge grows from where it was, rather than both jumping.
+function countUp(counts) {
+  if (!counts.length || calm()) return;
+  const pct = n => Math.min(100, n / (CTX_MAX / 100)).toFixed(1) + '%';
+  const bars = counts.map(([row, from]) => {
+    const i = row.querySelector('.gauge i');
+    if (i) i.style.width = pct(from);
+    return i;
+  });
+  void list.offsetWidth;   // the old width is drawn first, so the change below transitions
+  counts.forEach(([row, from, to], k) => {
+    if (bars[k]) bars[k].style.width = pct(to);
+    const text = row.querySelector('.ctxbig')?.firstChild;
+    const a = Math.round(from / 1000), b = Math.round(to / 1000);
+    if (!text || text.nodeType !== 3 || a === b) return;
+    const t0 = performance.now();
+    const step = now => {
+      const t = Math.min(1, (now - t0) / 450), e = 1 - Math.pow(1 - t, 3);
+      if (!text.isConnected) return;
+      text.nodeValue = Math.round(a + (b - a) * e) + 'k';
+      if (t < 1) requestAnimationFrame(step);
+    };
+    text.nodeValue = a + 'k';
+    requestAnimationFrame(step);
+  });
+}
+
+// A card that is new on this draw fades in where it lands; one that is gone
+// fades out where it was, held there out of the grid's flow, so the cards
+// around it can slide over (slideFrom) without anything blinking out. The
+// first draw over the placeholder shapes does neither.
+function enterLeave(before, olds, box) {
+  if (!before.size) return;
+  const still = calm();
+  for (const el of list.children) {
+    if (before.has(el.dataset.id)) continue;
+    el.animate(still ? [{opacity: 0}, {opacity: 1}]
+                     : [{opacity: 0, transform: 'scale(.97)'}, {opacity: 1, transform: 'none'}],
+               {duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)'});
+  }
+  for (const [id, el] of olds) {
+    if (list.querySelector(':scope > [data-id="' + CSS.escape(id) + '"]')) continue;
+    const r = before.get(id);
+    el.classList.add('leaving');
+    Object.assign(el.style, {position: 'absolute', margin: '0', pointerEvents: 'none',
+      left: (r.left - box.left) + 'px', top: (r.top - box.top) + 'px',
+      width: r.width + 'px', height: r.height + 'px'});
+    list.appendChild(el);
+    el.animate([{opacity: 1}, {opacity: 0}], {duration: 200, easing: 'ease-in', fill: 'forwards'})
+      .onfinish = () => el.remove();
+  }
 }
 
 // The pill naming what a live (or starting) session is doing. Claude has a few
@@ -17146,8 +17239,9 @@ function statePill(s) {
 }
 
 function slideFrom(before) {
-  if (!before.size || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (!before.size || calm()) return;
   for (const el of list.children) {
+    if (el.classList.contains('leaving')) continue;
     const was = before.get(el.dataset.id);
     if (!was) continue;
     const now = el.getBoundingClientRect();
@@ -17167,12 +17261,26 @@ function openModal(dlg) {
   const unfit = fitAboveKeyboard(dlg);
   // On a phone, closing hands focus back to the button that opened the dialog,
   // which then shows as lit until the next tap somewhere else.
+  // Its buttons close it through closeModal, so it can sink away first.
+  const form = dlg.querySelector('form[method=dialog]');
+  const submit = e => { e.preventDefault(); closeModal(dlg, e.submitter ? e.submitter.value : ''); };
+  form?.addEventListener('submit', submit);
   dlg.addEventListener('close', () => {
+    form?.removeEventListener('submit', submit);
+    dlg.classList.remove('closing');
     page.style.overflowY = '';
     unfit();
     if (matchMedia('(hover:none)').matches) document.activeElement?.blur();
   }, {once: true});
   dlg.showModal();
+}
+
+// Plays the dialog's way out, then closes it with that answer. A second press
+// while it is going changes nothing.
+function closeModal(dlg, value) {
+  if (!dlg.open || dlg.classList.contains('closing')) return;
+  dlg.classList.add('closing');
+  setTimeout(() => dlg.close(value), 180);
 }
 
 // A phone keyboard covers the bottom of the screen without shrinking the
@@ -17251,7 +17359,7 @@ document.getElementById('new').onclick = askNew;
 document.getElementById('newtitle').onkeydown = e => {
   if (e.key !== 'Enter' || e.isComposing) return;
   e.preventDefault();
-  document.getElementById('newdlg').close('ok');
+  closeModal(document.getElementById('newdlg'), 'ok');
 };
 
 async function stopAll() {
@@ -17396,6 +17504,7 @@ function nextPoll() {
   if (!document.hidden) timer = setTimeout(refresh, changing() ? 1000 : 5000);
 }
 
+let subDrawn = '';
 async function refresh() {
   try {
     const r = await fetch('/api/sessions', {cache: 'no-store'});
@@ -17405,9 +17514,11 @@ async function refresh() {
     render(lastSessions);
     const nLive = (j.sessions || []).filter(s => s.live).length;
     document.getElementById('stopall').hidden = !nLive;
-    document.getElementById('sub').innerHTML =
-      '<span>' + nLive + ' live</span>' +
+    // Rewritten only when it says something new, so a poll never swaps the
+    // line for an identical copy.
+    const sub = '<span>' + nLive + ' live</span>' +
       (j.retention ? '<span>History kept ' + esc(j.retention) + '</span>' : '');
+    if (sub !== subDrawn) { document.getElementById('sub').innerHTML = subDrawn = sub; }
     renderAlerts(j.alerts || []);
     renderSignin(j.signin || null);
   } catch (e) { /* a poll that fails is not worth interrupting anyone over */ }
