@@ -10533,7 +10533,7 @@ PAGE = r"""<!doctype html>
 <!-- The page's own background, before anything else arrives, so iOS never shows a blank light frame while it opens. -->
 <style>html{background:#190D07}@media (prefers-color-scheme: light){html{background:#FBF1EC}}</style>
 <!-- Opening from the home screen: the parts settle into place like iOS after unlocking; light mode fades up from dark. -->
-<script src="https://example.test/osmosis-start.js"></script>
+<script src="https://example.test/osmosis-start.js?2"></script>
 <script>
 /* In its first frame as a home-screen app, iOS reports no status bar (a top safe area of 0) and then
    moves the whole page down by it. The page keeps the height this phone reported last time and uses
@@ -12763,7 +12763,7 @@ NO_ACCESS_PAGE = r"""<!doctype html>
 <!-- The page's own background, before anything else arrives, so iOS never shows a blank light frame while it opens. -->
 <style>html{background:#190D07}@media (prefers-color-scheme: light){html{background:#FBF1EC}}</style>
 <!-- Opening from the home screen: the parts settle into place like iOS after unlocking; light mode fades up from dark. -->
-<script src="https://example.test/osmosis-start.js"></script>
+<script src="https://example.test/osmosis-start.js?2"></script>
 <meta name="theme-color" content="#FBF1EC" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#190D07" media="(prefers-color-scheme: dark)">
 <meta name="robots" content="noindex">
