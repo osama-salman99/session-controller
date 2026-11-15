@@ -15175,8 +15175,7 @@ html.ios-app header{padding-top:calc(clamp(20px,4vw,44px) + max(env(safe-area-in
 .mark{font-size:clamp(26px,5vw,40px);font-weight:800;letter-spacing:-.035em;
   margin:0}
 /* The line under the wordmark carries the fleet summary the header used to
-   hold in a chip. Named tagline, not tag: .tag is the helper marker on a card,
-   and the two would collide. */
+   hold in a chip. */
 .tagline{margin:5px 0 0;font-size:clamp(12.5px,2vw,15px);font-weight:300;
   color:var(--soft);font-variant-numeric:tabular-nums;
   min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -15381,11 +15380,10 @@ main{padding-bottom:72px}
   /* The spare height goes above the number, so the number, the gauge, the
      facts and the button sit at the same height on every card in a row,
      whether a title runs to one line or two and whether a model is shown. */
-  grid-template-rows:auto auto auto 1fr auto auto auto auto;
+  grid-template-rows:auto auto 1fr auto auto auto auto;
   grid-template-areas:
     "dot   title"
     "model model"
-    "tag   tag"
     ".     ."
     "num   num"
     "gauge gauge"
@@ -15511,12 +15509,6 @@ main{padding-bottom:72px}
   box-shadow:0 0 10px color-mix(in srgb,var(--ember) 55%,transparent)}
 @media (prefers-reduced-motion:reduce){.gauge i{transition:none}}
 
-/* The launcher's label, on the one card that needs a word of explanation. */
-.tag{grid-area:tag;justify-self:start;margin-top:6px;
-  padding:1px 7px;border-radius:999px;
-  background:rgba(var(--lift),.05);border:1px solid rgba(var(--lift),.10);
-  color:var(--soft);
-  font-size:11px;font-weight:500;letter-spacing:.1em;text-transform:uppercase}
 
 /* ── the card's action ───────────────────────────────────────────────────
    The card is dark and its action is the light — which is the launcher's own
@@ -15678,21 +15670,8 @@ dialog .actions button.danger:hover{background:var(--ember);
     border-color:color-mix(in srgb,var(--c) 55%,rgba(var(--lift),.16))}
   .row:hover::before{opacity:calc(var(--lit) + .16)}}
 
-  /* Wide enough for the tag to sit beside the title again instead of taking a
-     line of its own. */
-  .row{grid-template-columns:auto 1fr auto;
-    grid-template-rows:auto auto 1fr auto auto auto auto;
-    grid-template-areas:
-      "dot   title tag"
-      "model model model"
-      ".     .     ."
-      "num   num   num"
-      "gauge gauge gauge"
-      "facts facts facts"
-      "btn   btn   btn"}
   .row>.dot{margin:8px 10px 0 0}
   .row .title{font-size:16px}
-  .row .tag{justify-self:end;margin-top:2px}
 
   .row .ctxbig{margin-top:17px;font-size:38px}
   .row .ctxbig.none{font-size:22px}
@@ -16463,8 +16442,9 @@ function heldOrder(sessions) {
 // meant for whatever used to be there.
 function justMoved() { return performance.now() - reorderedAt < 500; }
 
-// Which part of the page a card is in: running cards at the top, the stopped
-// ones in the list under them. While the order is held, a card stays in the
+// Which part of the page a card is in: running sessions at the top, the
+// headless helpers the hooks start in a list of their own under them (they come
+// and go by themselves and are not sessions you talk to), then the stopped ones. While the order is held, a card stays in the
 // part it was drawn in, so it never changes shape under a finger either.
 let drawnGroup = new Map();
 let toTop = false;          // set by a Resume press: the next draw takes the page to the top
@@ -16480,12 +16460,18 @@ function groups(sessions) {
   for (const s of sessions) {
     const id = s.session_id;
     g.set(id, booting(s) ? 'run'
-      : hold && drawnGroup.has(id) ? drawnGroup.get(id) : running(s) ? 'run' : 'stop');
+      : hold && drawnGroup.has(id) ? drawnGroup.get(id)
+      : running(s) ? (s.helper ? 'help' : 'run') : 'stop');
   }
   return g;
 }
 const byGroup = (list, g) =>
-  list.filter(s => g.get(s.session_id) === 'run').concat(list.filter(s => g.get(s.session_id) !== 'run'));
+  ['run', 'help', 'stop'].flatMap(k => list.filter(s => (g.get(s.session_id) || 'stop') === k));
+const HEADS = {
+  help: ['Helpers', 'Headless claude -p runs started by hooks, not sessions. ' +
+                    'They exit on their own; stopping one only aborts its task.'],
+  stop: ['Stopped', ''],
+};
 
 function render(sessions) {
   sessions = withPromoted(sessions);
@@ -16550,15 +16536,17 @@ function render(sessions) {
   const counts = [];
 
   list.innerHTML = '';
-  let headed = false;
+  let headed = 'run';
   for (const s of sessions) {
-    const compact = group.get(s.session_id) !== 'run';
-    if (compact && !headed) {
-      headed = true;
+    const part = group.get(s.session_id) || 'stop';
+    const compact = part !== 'run';
+    if (part !== headed) {
+      headed = part;
       const h = document.createElement('h2');
       h.className = 'group-head';
-      h.dataset.id = '~stopped';
-      h.textContent = 'Stopped';
+      h.dataset.id = '~' + part;
+      h.textContent = HEADS[part][0];
+      if (HEADS[part][1]) h.title = HEADS[part][1];
       list.appendChild(h);
     }
     const row = document.createElement('div');
@@ -16584,14 +16572,6 @@ function render(sessions) {
       '<div class="meta"><div class="title"></div>' + modelChip(s) +
       ctxHero(s.ctx, ctxMax(s)) + mem + ctxGauge(s.ctx, ctxMax(s)) +
       '<div class="facts">' + facts + '</div></div>';
-    if (s.helper) {
-      const tag = document.createElement('span');
-      tag.className = 'tag';
-      tag.textContent = 'helper';
-      tag.title = 'A headless claude -p started by a hook, not a session. ' +
-                  'It exits on its own; stopping it only aborts its task.';
-      row.querySelector('.meta .title').after(tag);
-    }
     paintTitle(row.querySelector('.title'), s.title, hits.get(s.session_id));
     const was = drawnCtx.get(s.session_id);
     if (before.has(s.session_id) && was > 0 && s.ctx > 0 && was !== s.ctx) counts.push([row, was, s.ctx, ctxMax(s)]);
@@ -17047,8 +17027,9 @@ async function refresh() {
     const j = await r.json();
     lastSessions = j.sessions || [];
     render(lastSessions);
-    const nLive = (j.sessions || []).filter(s => s.live).length;
-    document.getElementById('stopall').hidden = !nLive;
+    // Helpers have their own heading; the count is of sessions you talk to.
+    const nLive = (j.sessions || []).filter(s => s.live && !s.helper).length;
+    document.getElementById('stopall').hidden = !(j.sessions || []).some(s => s.live);
     // Rewritten only when it says something new, so a poll never swaps the
     // line for an identical copy.
     const sub = '<span>' + nLive + ' live</span>' +
