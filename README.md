@@ -108,7 +108,7 @@ path every other service on this VPS uses. The pty launcher is embedded in
 `server.py` so there is exactly one artifact to install.
 
 `./deploy.sh` pushes the working copy directly, for when CI is not an option. It
-stamps the badge `dev-<sha>*` so a hand-pushed build is never mistaken for a
+stamps the version `dev-<sha>*` so a hand-pushed build is never mistaken for a
 released one.
 
 Layout on the VPS:
