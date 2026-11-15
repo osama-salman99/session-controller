@@ -15831,7 +15831,7 @@ main{padding-bottom:72px}
 /* Stopped sessions: one line each under their own heading, so the running
    ones are what the screen opens on and the history still fits a thumb's
    scroll. Name and when on the left, how full its context is, then Resume. */
-#list>.group-head{grid-column:1/-1;margin:14px 2px 0;color:var(--soft);
+#list>.group-head{grid-column:1/-1;margin:14px 0 0;color:var(--soft);
   font-size:12px;font-weight:800;letter-spacing:.12em;text-transform:uppercase}
 #list>.group-head:first-child{margin-top:0}
 .row.compact{grid-column:1/-1;padding:9px 9px 9px 14px;border-radius:16px;
@@ -15899,7 +15899,7 @@ main{padding-bottom:72px}
 /* The launcher's pip, doing the launcher's job. */
 .dot{grid-area:dot;width:7px;height:7px;border-radius:50%;
   background:color-mix(in srgb,var(--soft) 38%,transparent);
-  align-self:start;margin:7px 9px 0 0}
+  align-self:start;margin:7px 11px 0 0}
 .dot.on{background:var(--live);box-shadow:0 0 8px var(--live)}
 /* Busy matches its pill: orange and pulsing while a reply is being written;
    idle settles back to green. */
