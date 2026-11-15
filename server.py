@@ -672,14 +672,16 @@ def note_running_window(title, window):
     """Remember the window `title` was launched with (None = the default)."""
     global _CTX_RUNNING
     running_windows()
+    # The write stays under the lock: two sessions restarted together wrote
+    # the same temporary file at once and left it half one, half the other.
     with _CTX_LOCK:
         if window and window != CTX_DEFAULT:
             _CTX_RUNNING[title] = window
         else:
             _CTX_RUNNING.pop(title, None)
         body = json.dumps(_CTX_RUNNING, indent=1, sort_keys=True)
-    docker_exec('sh', '-c', 'mkdir -p "$(dirname "$1")" && cat > "$1.tmp" && mv "$1.tmp" "$1"',
-                'sh', CTX_RUNNING_PATH, input=body, timeout=15)
+        docker_exec('sh', '-c', 'mkdir -p "$(dirname "$1")" && cat > "$1.$$" && mv "$1.$$" "$1"',
+                    'sh', CTX_RUNNING_PATH, input=body, timeout=15)
 
 
 def window_for(title):

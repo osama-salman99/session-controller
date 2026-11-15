@@ -80,4 +80,20 @@ check('then restarts it at 200k with no message', got == [(sid, 'Home Control', 
 check('helpers are never touched',
       server.context_check(now, {sid: {'name': 'x', 'helper': True}}, {'x': 400_000}) == [])
 
+# Two launches at once must not interleave their writes of the record.
+import threading, time as _t
+server._CTX_RUNNING = {}
+inside, worst = [0], [0]
+def slow_exec(*a, **k):
+    if k.get('input') is not None:
+        inside[0] += 1
+        worst[0] = max(worst[0], inside[0])
+        _t.sleep(0.05)
+        inside[0] -= 1
+    return subprocess.CompletedProcess(a, 0, '', '')
+server.docker_exec = slow_exec
+ts = [threading.Thread(target=server.note_running_window, args=(n, 400_000)) for n in 'ab']
+[t.start() for t in ts]; [t.join() for t in ts]
+check('two records written at once are written one after the other', worst[0] == 1, worst[0])
+
 sys.exit(1 if bad else 0)
