@@ -600,6 +600,135 @@ def retention_text():
     return text
 
 
+# ------------------------------------------------------- context windows --
+
+# Every session runs in a 200k window: past that each step re-reads so much
+# that the plan drains fast. A session on a huge task (a whole-app redesign
+# full of screenshots) can be given a bigger one for that task only. Each
+# compaction refills ~95k by itself (instructions, skill list), so in 200k such
+# a session compacted every 3-13 minutes.
+#
+# Two files, so no two writers share one: `context-limits.json` is the wish
+# ({name: tokens}), written by hand or by a helper tool and cleared
+# when the task ends; `context-running.json` is what each
+# session was actually launched with, written only here. The window is fixed
+# for the life of a process, so a change only lands by restarting the session:
+# a raise does that at once (it asked to be cut off mid-step and told to carry
+# on), a reset waits until the session has sat idle for CTX_RESET_IDLE.
+CTX_DEFAULT = 200_000
+CTX_LIMITS_PATH = '/home/coder/.claude/state/context-limits.json'
+CTX_RUNNING_PATH = '/home/coder/.claude/state/context-running.json'
+CTX_RESET_IDLE = 600
+CTX_RETRY = 600          # a restart that did not take is tried again after this
+CTX_RAISE_PROMPT = ('You were restarted with a larger context window for this big task; '
+                    'carry on exactly where you left off.')
+_CTX_RUNNING = None      # name -> window launched with; None until first read
+_CTX_TRIED = {}          # name -> when a restart for a new window was last tried
+_CTX_LOCK = threading.Lock()
+
+
+def _read_json(path):
+    r = docker_exec('cat', path, timeout=15)
+    try:
+        d = json.loads(r.stdout) if r.returncode == 0 and r.stdout.strip() else {}
+    except ValueError:
+        log(f'{path} is not valid JSON; ignoring it')
+        d = {}
+    return d if isinstance(d, dict) else {}
+
+
+def window_tokens(v):
+    """400000, '400k', '1M' -> tokens; None for anything else or out of range."""
+    if isinstance(v, str):
+        m = re.fullmatch(r'\s*(\d+(?:\.\d+)?)\s*([kKmM]?)\s*', v)
+        if not m:
+            return None
+        v = float(m.group(1)) * {'': 1, 'k': 1e3, 'm': 1e6}[m.group(2).lower()]
+    if isinstance(v, (int, float)) and not isinstance(v, bool) and 100_000 <= v <= 1_000_000:
+        return int(v)
+    return None
+
+
+def wanted_windows():
+    """{name: tokens} asked for in context-limits.json; bad entries dropped."""
+    out = {}
+    for name, v in _read_json(CTX_LIMITS_PATH).items():
+        n = window_tokens(v.get('window') if isinstance(v, dict) else v)
+        if n and n != CTX_DEFAULT:
+            out[name] = n
+    return out
+
+
+def running_windows():
+    global _CTX_RUNNING
+    with _CTX_LOCK:
+        if _CTX_RUNNING is None:
+            _CTX_RUNNING = {k: v for k, v in _read_json(CTX_RUNNING_PATH).items()
+                            if window_tokens(v)}
+        return dict(_CTX_RUNNING)
+
+
+def note_running_window(title, window):
+    """Remember the window `title` was launched with (None = the default)."""
+    global _CTX_RUNNING
+    running_windows()
+    with _CTX_LOCK:
+        if window and window != CTX_DEFAULT:
+            _CTX_RUNNING[title] = window
+        else:
+            _CTX_RUNNING.pop(title, None)
+        body = json.dumps(_CTX_RUNNING, indent=1, sort_keys=True)
+    docker_exec('sh', '-c', 'mkdir -p "$(dirname "$1")" && cat > "$1.tmp" && mv "$1.tmp" "$1"',
+                'sh', CTX_RUNNING_PATH, input=body, timeout=15)
+
+
+def window_for(title):
+    return running_windows().get(title or '', CTX_DEFAULT)
+
+
+def context_check(now=None, live=None, wanted=None):
+    """One pass: restart a session whose window should change. Returns
+    [(session_id, name, new_window, prompt)] it started restarting."""
+    now = now or time.time()
+    live = live_sessions() if live is None else live
+    wanted = wanted_windows() if wanted is None else wanted
+    running = running_windows()
+    started = []
+    for session_id, e in live.items():
+        name = e.get('name') or ''
+        if e.get('helper') or not name:
+            continue
+        has, want = running.get(name, CTX_DEFAULT), wanted.get(name, CTX_DEFAULT)
+        if has == want or now - _CTX_TRIED.get(name, 0) < CTX_RETRY:
+            continue
+        prompt = None
+        if want > has:
+            prompt = CTX_RAISE_PROMPT
+        else:
+            # Back to normal only once nothing is happening, so the restart
+            # interrupts no work and, coming between turns, needs no "continue".
+            last = _LAST_CACHE.get(f'{PROJECT_DIR}/{session_id}.jsonl')
+            if (e.get('status') == 'busy' or e.get('commands') or not last
+                    or now - last < CTX_RESET_IDLE):
+                continue
+        _CTX_TRIED[name] = now
+        started.append((session_id, name, want, prompt))
+    return started
+
+
+def _context_loop():
+    while True:
+        try:
+            for session_id, name, want, prompt in context_check():
+                log(f'context window: restarting {session_id} ({name!r}) at {want // 1000}k')
+                threading.Thread(target=restart_session,
+                                 args=(session_id, name, prompt, 'context window'),
+                                 daemon=True).start()
+        except Exception as e:     # one bad pass must not end the watcher
+            log(f'context check failed: {e!r}')
+        time.sleep(LIMIT_CHECK_EVERY)
+
+
 def launch_key(session_id, title):
     """Filename the launcher writes its record to.
 
@@ -670,6 +799,9 @@ def launch(session_id, title, fork=False, prompt=None):
         args += ['--model', model]
     if effort:
         args += ['--effort', effort]
+    window = wanted_windows().get(title or '')
+    if window:
+        args += ['--autocompact', f'{window // 1000}k']
     if title:
         args += ['--name', title]
     # --remote-control's name argument is optional; with no title, leaving it
@@ -686,6 +818,8 @@ def launch(session_id, title, fork=False, prompt=None):
         return f'launch failed: {e!r}'
     if r.returncode != 0:
         return (r.stderr or r.stdout or 'docker exec failed').strip()[:300]
+    if title:
+        note_running_window(title, window)
     return None
 
 
@@ -1496,6 +1630,7 @@ def list_sessions(limit=30):
         s['mtime'] = _LAST_CACHE.get(paths[s['session_id']]) or s['mtime']
         s['error'] = launch_error(s['session_id'])
         s['limit_until'] = _LIMIT_WAITS.get(s['session_id'])
+        s['ctx_max'] = window_for(s.get('title'))
     return out
 
 
@@ -2218,28 +2353,34 @@ def _limit_stops(ids):
     return {paths[p]: hit for p, (_, hit) in _LIMIT_CACHE.items() if hit}
 
 
-def _continue_after_limit(session_id, title):
-    """Stop the session, wait for it to be gone, and bring it back saying "continue"."""
+def restart_session(session_id, title, prompt, why):
+    """Stop the session, wait for it to be gone, and bring it back, sending
+    `prompt` (if any) as its first message."""
     # The registry has no name for a session that was never renamed in this
     # run; the transcript's title is the one to keep, or the resume renames it.
     title = title or next((r['title'] for r in list_sessions_cached()
                            if r['session_id'] == session_id), '')
-    log(f'limit reset: continuing {session_id} ({title!r})')
+    log(f'{why}: restarting {session_id} ({title!r})')
     ok, message = stop(session_id)
     if not ok:
-        log(f'limit reset: could not stop {session_id}: {message}')
+        log(f'{why}: could not stop {session_id}: {message}')
         return
     deadline = time.time() + 30
     while session_id in live_sessions():
         if time.time() > deadline:
-            log(f'limit reset: {session_id} did not stop; leaving it')
+            log(f'{why}: {session_id} did not stop; leaving it')
             return
         time.sleep(1.5)
-    ok, message = resume(session_id, title, prompt=LIMIT_PROMPT)
+    ok, message = resume(session_id, title, prompt=prompt)
     if not ok:
-        log(f'limit reset: resume of {session_id} refused: {message}')
+        log(f'{why}: resume of {session_id} refused: {message}')
     with _LIST_LOCK:
         _LIST_CACHE['value'] = None
+
+
+def _continue_after_limit(session_id, title):
+    """Stop the session, wait for it to be gone, and bring it back saying "continue"."""
+    restart_session(session_id, title, LIMIT_PROMPT, 'limit reset')
 
 
 def limit_check(now=None):
@@ -15849,31 +15990,33 @@ function esc(t) {
   return d.innerHTML;
 }
 
-// The window every session runs in. One number, one place, so the text label
-// and the gauge can never disagree about what counts as full.
+// The window a session runs in: 200k, unless it was given more for a big task.
+// One number per card, so the text label and the gauge can never disagree
+// about what counts as full.
 const CTX_MAX = 200000;
-function ctxTone(n) {
-  if (n >= CTX_MAX) return 'over';
-  if (n >= 140000) return 'fill';
+const ctxMax = s => s.ctx_max || CTX_MAX;
+function ctxTone(n, max) {
+  if (n >= max) return 'over';
+  if (n >= max * 0.7) return 'fill';
   return 'ok';
 }
 
 // The card's hero: how much of the window this session has already spent. -1 is
 // a session that has been compacted and 0 is one that has not said yet, and
 // neither is a quantity, so neither gets a gauge reading.
-function ctxHero(n) {
+function ctxHero(n, max) {
   if (n === -1) return '<div class="ctxbig compacted">compacted</div>';
   if (!n) return '<div class="ctxbig none">\u2014</div>';
-  return '<div class="ctxbig ' + ctxTone(n) + '">' + Math.round(n / 1000) + 'k' +
-         '<span class="unit">of 200k</span></div>';
+  return '<div class="ctxbig ' + ctxTone(n, max) + '">' + Math.round(n / 1000) + 'k' +
+         '<span class="unit">of ' + Math.round(max / 1000) + 'k</span></div>';
 }
-function ctxGauge(n) {
-  const pct = n > 0 ? Math.min(100, n / (CTX_MAX / 100)) : 0;
+function ctxGauge(n, max) {
+  const pct = n > 0 ? Math.min(100, n / (max / 100)) : 0;
   // No reading is not a reading of zero, so an unknown session gets no track:
   // drawing one would claim a scale that does not apply to it. The space it
   // would have taken stays, so its card still lines up with its neighbours.
   return '<div class="gauge' + (n > 0 ? '' : ' none') + '"><i class="' +
-         (n > 0 ? ctxTone(n) : 'ok') +
+         (n > 0 ? ctxTone(n, max) : 'ok') +
          '" style="width:' + pct.toFixed(1) + '%"></i></div>';
 }
 
@@ -16437,7 +16580,7 @@ function render(sessions) {
     row.innerHTML =
       '<span class="dot' + dot + '"></span>' +
       '<div class="meta"><div class="title"></div>' + modelChip(s) +
-      ctxHero(s.ctx) + mem + ctxGauge(s.ctx) +
+      ctxHero(s.ctx, ctxMax(s)) + mem + ctxGauge(s.ctx, ctxMax(s)) +
       '<div class="facts">' + facts + '</div></div>';
     if (s.helper) {
       const tag = document.createElement('span');
@@ -16449,7 +16592,7 @@ function render(sessions) {
     }
     paintTitle(row.querySelector('.title'), s.title, hits.get(s.session_id));
     const was = drawnCtx.get(s.session_id);
-    if (before.has(s.session_id) && was > 0 && s.ctx > 0 && was !== s.ctx) counts.push([row, was, s.ctx]);
+    if (before.has(s.session_id) && was > 0 && s.ctx > 0 && was !== s.ctx) counts.push([row, was, s.ctx, ctxMax(s)]);
 
     const btn = document.createElement('button');
     if (boot) {
@@ -16509,15 +16652,15 @@ function render(sessions) {
 // its gauge grows from where it was, rather than both jumping.
 function countUp(counts) {
   if (!counts.length || calm()) return;
-  const pct = n => Math.min(100, n / (CTX_MAX / 100)).toFixed(1) + '%';
-  const bars = counts.map(([row, from]) => {
+  const pct = (n, max) => Math.min(100, n / (max / 100)).toFixed(1) + '%';
+  const bars = counts.map(([row, from, , max]) => {
     const i = row.querySelector('.gauge i');
-    if (i) i.style.width = pct(from);
+    if (i) i.style.width = pct(from, max);
     return i;
   });
   void list.offsetWidth;   // the old width is drawn first, so the change below transitions
-  counts.forEach(([row, from, to], k) => {
-    if (bars[k]) bars[k].style.width = pct(to);
+  counts.forEach(([row, from, to, max], k) => {
+    if (bars[k]) bars[k].style.width = pct(to, max);
     const text = row.querySelector('.ctxbig')?.firstChild;
     const a = Math.round(from / 1000), b = Math.round(to / 1000);
     if (!text || text.nodeType !== 3 || a === b) return;
@@ -17378,6 +17521,7 @@ def main():
     _load_alerts()
     _load_limit_waits()
     threading.Thread(target=_limit_loop, daemon=True).start()
+    threading.Thread(target=_context_loop, daemon=True).start()
     threading.Thread(target=_list_loop, daemon=True).start()
     Server(('127.0.0.1', PORT), Handler).serve_forever()
 
