@@ -615,7 +615,23 @@ def retention_text():
 # for the life of a process, so a change only lands by restarting the session:
 # a raise does that at once (it asked to be cut off mid-step and told to carry
 # on), a reset waits until the session has sat idle for CTX_RESET_IDLE.
+#
+# Scaling context: this server also writes the wish itself.
+# A session that compacts on its own CTX_SCALE_UP_COMPACTS times within
+# CTX_SCALE_UP_WITHIN is scaled up to CTX_SCALE_SIZE; any raised session that
+# has gone CTX_SCALE_DOWN_QUIET without compacting is scaled back down (which
+# then waits for it to be idle, like any reset). At most CTX_SCALE_MAX live
+# sessions run raised at once, since every step of a bigger session costs more.
+# Only automatic compactions count: the hourly timer's /compact is "manual".
 CTX_DEFAULT = 200_000
+CTX_SCALE_SIZE = 400_000
+CTX_SCALE_UP_COMPACTS = 3
+CTX_SCALE_UP_WITHIN = 3600
+CTX_SCALE_DOWN_QUIET = 7200
+CTX_SCALE_MAX = 3
+CTX_GIVE_UP = 3          # restarts for one window change before it stops trying
+CTX_FIRST_LOOK = 32_000_000   # bytes of a transcript read the first time it is seen
+CTX_OVERLAP = 65_536     # re-read on each pass, so a record cut mid-write is not lost
 CTX_LIMITS_PATH = '/home/coder/.claude/state/context-limits.json'
 CTX_RUNNING_PATH = '/home/coder/.claude/state/context-running.json'
 CTX_RESET_IDLE = 600
@@ -624,6 +640,8 @@ CTX_RAISE_PROMPT = ('You were restarted with a larger context window for this bi
                     'carry on exactly where you left off.')
 _CTX_RUNNING = None      # name -> window launched with; None until first read
 _CTX_TRIED = {}          # name -> when a restart for a new window was last tried
+_CTX_TRIES = {}          # name -> (window, restarts tried for it)
+_COMPACT_SEEN = {}       # transcript path -> (bytes read up to, {timestamp: epoch})
 _CTX_LOCK = threading.Lock()
 
 
@@ -703,6 +721,14 @@ def context_check(now=None, live=None, wanted=None):
         has, want = running.get(name, CTX_DEFAULT), wanted.get(name, CTX_DEFAULT)
         if has == want or now - _CTX_TRIED.get(name, 0) < CTX_RETRY:
             continue
+        # A change that did not land after a few restarts is left alone, so a
+        # session is never restarted over and over; a new wish starts afresh.
+        tries = _CTX_TRIES.get(name)
+        if tries and tries[0] == want and tries[1] >= CTX_GIVE_UP:
+            continue
+        # A session waiting out the usage limit is restarted by that watcher.
+        if session_id in _LIMIT_WAITS:
+            continue
         prompt = None
         if want > has:
             prompt = CTX_RAISE_PROMPT
@@ -714,12 +740,126 @@ def context_check(now=None, live=None, wanted=None):
                     or now - last < CTX_RESET_IDLE):
                 continue
         _CTX_TRIED[name] = now
+        n = tries[1] + 1 if tries and tries[0] == want else 1
+        _CTX_TRIES[name] = (want, n)
+        if n == CTX_GIVE_UP:
+            log(f'scaling context: last try for {name!r} at {want // 1000}k')
         started.append((session_id, name, want, prompt))
     return started
 
 
+def compactions(paths):
+    """{path: [epoch of each automatic compaction]} for transcripts in `paths`.
+
+    Read a piece at a time: each pass reads only what was added since the last
+    one (plus a small overlap, deduplicated by timestamp), because transcripts
+    run to hundreds of MB. The first look reads the last CTX_FIRST_LOOK bytes.
+    """
+    args = []
+    for p in paths:
+        got = _COMPACT_SEEN.get(p)
+        args += [p, str(max(0, got[0] - CTX_OVERLAP) if got else -1)]
+    if not args:
+        return {}
+    script = (
+        'while [ $# -ge 2 ]; do p=$1; o=$2; shift 2; '
+        's=$(stat -c %s "$p" 2>/dev/null) || continue; echo "@@$s $p"; '
+        f'if [ "$o" -lt 0 ]; then o=$((s - {CTX_FIRST_LOOK})); [ "$o" -lt 0 ] && o=0; fi; '
+        '[ "$s" -gt "$o" ] || continue; '
+        'tail -c +$((o + 1)) "$p" | grep -a -F \'"compact_boundary"\' | '
+        'awk \'{ t=""; g=""; v=$0; '
+        'while (match(v, /"timestamp":"[^"]+"/)) { t=substr(v, RSTART+13, RLENGTH-14); v=substr(v, RSTART+RLENGTH) } '
+        'if (match($0, /"trigger":"[a-z]+"/)) g=substr($0, RSTART+11, RLENGTH-12); '
+        'print "C " g " " t }\'; done')
+    r = docker_exec('sh', '-c', script, 'sh', *args, timeout=60)
+    cur = None
+    cutoff = time.time() - 2 * CTX_SCALE_DOWN_QUIET
+    for line in r.stdout.splitlines():
+        if line.startswith('@@'):
+            size, _, cur = line[2:].partition(' ')
+            seen = _COMPACT_SEEN.get(cur, (0, {}))[1]
+            _COMPACT_SEEN[cur] = (int(size), {t: e for t, e in seen.items() if e > cutoff})
+        elif cur and line.startswith('C auto '):
+            ts = line[7:].strip()
+            at = iso_epoch(ts)
+            if at and at > cutoff:
+                _COMPACT_SEEN[cur][1][ts] = at
+    for p in [p for p in _COMPACT_SEEN if p not in paths]:
+        del _COMPACT_SEEN[p]
+    return {p: sorted(_COMPACT_SEEN[p][1].values()) for p in paths if p in _COMPACT_SEEN}
+
+
+def _since_epoch(v):
+    try:
+        return calendar.timegm(time.strptime(str(v.get('since', '')), '%Y-%m-%d %H:%M'))
+    except (ValueError, AttributeError):
+        return 0
+
+
+def scale_plan(now, live, limits, compacts):
+    """Which sessions to scale up and which to scale back down.
+
+    `limits` is context-limits.json as read, `compacts` name -> [epochs of
+    automatic compactions] for the live sessions read this pass. Returns
+    (up, down): names to raise to CTX_SCALE_SIZE, names whose wish to drop.
+    """
+    names = {e.get('name') for e in live.values()
+             if e.get('name') and not e.get('helper')}
+    raised = {k for k, v in limits.items()
+              if (window_tokens(v.get('window') if isinstance(v, dict) else v) or 0) > CTX_DEFAULT}
+    down = []
+    for name in sorted(raised):
+        if name in names and name not in compacts:
+            continue              # not read yet: no way to know it is quiet
+        last = max([_since_epoch(limits[name])] + compacts.get(name, []))
+        if now - last >= CTX_SCALE_DOWN_QUIET:
+            down.append(name)
+    slots = CTX_SCALE_MAX - len((raised - set(down)) & names)
+    busy = sorted(((sum(1 for t in ts if now - t < CTX_SCALE_UP_WITHIN), name)
+                   for name, ts in compacts.items()
+                   if name in names and name not in raised), reverse=True)
+    up = [name for n, name in busy if n >= CTX_SCALE_UP_COMPACTS][:max(0, slots)]
+    return up, down
+
+
+def write_limits(up, down, now):
+    """Apply a scaling plan to context-limits.json, re-read just before writing
+    so a raise or reset someone else made a moment ago is kept."""
+    with _CTX_LOCK:
+        d = _read_json(CTX_LIMITS_PATH)
+        for name in down:
+            d.pop(name, None)
+        for name in up:
+            d[name] = {'window': f'{CTX_SCALE_SIZE // 1000}k', 'by': 'scaling context',
+                       'since': time.strftime('%Y-%m-%d %H:%M', time.gmtime(now))}
+        body = json.dumps(d, indent=1, sort_keys=True)
+        docker_exec('sh', '-c', 'mkdir -p "$(dirname "$1")" && cat > "$1.$$" && mv "$1.$$" "$1"',
+                    'sh', CTX_LIMITS_PATH, input=body, timeout=15)
+
+
+def scale_context(now=None, live=None):
+    now = now or time.time()
+    live = live_sessions() if live is None else live
+    by_path = {f'{PROJECT_DIR}/{sid}.jsonl': e.get('name') for sid, e in live.items()
+               if e.get('name') and not e.get('helper')}
+    compacts = {by_path[p]: ts for p, ts in compactions(list(by_path)).items()}
+    up, down = scale_plan(now, live, _read_json(CTX_LIMITS_PATH), compacts)
+    if up or down:
+        for name in up:
+            log(f'scaling context: {name!r} up to {CTX_SCALE_SIZE // 1000}k '
+                f'({len([t for t in compacts[name] if now - t < CTX_SCALE_UP_WITHIN])} compactions in the last hour)')
+        for name in down:
+            log(f'scaling context: {name!r} back to {CTX_DEFAULT // 1000}k (quiet for 2 hours)')
+        write_limits(up, down, now)
+    return up, down
+
+
 def _context_loop():
     while True:
+        try:
+            scale_context()
+        except Exception as e:     # one bad pass must not end the watcher
+            log(f'scaling context failed: {e!r}')
         try:
             for session_id, name, want, prompt in context_check():
                 log(f'context window: restarting {session_id} ({name!r}) at {want // 1000}k')
@@ -2362,6 +2502,26 @@ def restart_session(session_id, title, prompt, why):
     # run; the transcript's title is the one to keep, or the resume renames it.
     title = title or next((r['title'] for r in list_sessions_cached()
                            if r['session_id'] == session_id), '')
+    with _RESTART_LOCK:
+        if session_id in _RESTARTING:
+            log(f'{why}: {session_id} is already being restarted')
+            return
+        _RESTARTING.add(session_id)
+    try:
+        _restart(session_id, title, prompt, why)
+    finally:
+        with _RESTART_LOCK:
+            _RESTARTING.discard(session_id)
+        with _LIST_LOCK:
+            _LIST_CACHE['value'] = None
+
+
+_RESTARTING = set()
+_RESTART_LOCK = threading.Lock()
+RESTART_RETRY_FOR = 1800      # how long a stopped session keeps being brought back
+
+
+def _restart(session_id, title, prompt, why):
     log(f'{why}: restarting {session_id} ({title!r})')
     ok, message = stop(session_id)
     if not ok:
@@ -2373,11 +2533,20 @@ def restart_session(session_id, title, prompt, why):
             log(f'{why}: {session_id} did not stop; leaving it')
             return
         time.sleep(1.5)
-    ok, message = resume(session_id, title, prompt=prompt)
-    if not ok:
-        log(f'{why}: resume of {session_id} refused: {message}')
-    with _LIST_LOCK:
-        _LIST_CACHE['value'] = None
+    # Once stopped it must come back: a refusal (a moment's memory squeeze, a
+    # launch that failed) is retried for half an hour rather than leaving the
+    # session down until someone notices.
+    give_up, wait = time.time() + RESTART_RETRY_FOR, 5
+    while True:
+        ok, message = resume(session_id, title, prompt=prompt)
+        if ok or message in ('That session is already running.', 'Already starting.'):
+            return
+        if time.time() + wait > give_up:
+            log(f'{why}: resume of {session_id} refused for good: {message}')
+            return
+        log(f'{why}: resume of {session_id} refused ({message}); again in {wait}s')
+        time.sleep(wait)
+        wait = min(wait * 2, 120)
 
 
 def _continue_after_limit(session_id, title):
