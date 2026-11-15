@@ -16730,8 +16730,10 @@ function modelChip(s) {
 // A session that just came up is in the registry ~2 s before its bridge to the
 // Claude app is; tapping it then opens nothing. So it reads "Starting" until the
 // bridge is there, for its first minute (a session without one stays usable).
+// A helper never connects to the Claude app, so it is never "starting": counting it
+// as one put every new helper among the running sessions for its first minute.
 function justUp(s) {
-  return s.live && !s.bridged && s.started && Date.now() - s.started < 60000;
+  return s.live && !s.helper && !s.bridged && s.started && Date.now() - s.started < 60000;
 }
 
 function statePill(s) {
