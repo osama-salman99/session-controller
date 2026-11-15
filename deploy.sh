@@ -6,7 +6,7 @@
 # case where that loop is not available or not fast enough — it is the manual
 # override, not the deploy.
 #
-# It stamps a dev version so /version.json reads e.g. `dev-1a2b3c*`
+# It stamps a dev version so the badge in the corner reads e.g. `dev-1a2b3c*`
 # and never silently claims to be a released build. The trailing `*` is the
 # tell: this came from someone's working copy.
 set -euo pipefail

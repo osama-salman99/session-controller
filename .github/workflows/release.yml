@@ -72,7 +72,7 @@ jobs:
       - name: Test the resumed card's place and look
         run: python3 tests/test_resume_card.py
 
-      - name: Bake the version into /version.json
+      - name: Bake version into the badge
         run: sed -i "s/__OSMOSIS_VERSION__/v${RELEASE_NUMBER}/g" server.py
 
       - name: Publish release
