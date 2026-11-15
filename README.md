@@ -103,7 +103,7 @@ page with a sign-out button, or `403 {"error":"no access"}` for API calls.
 ## Deploy
 
 Push to `master`. GitHub Actions publishes `server.py` (plus its `.sha256`) as a
-release and vps-health's deployer installs it and restarts the unit — the same
+release and Deploy (deploy.example.test) installs it and restarts the unit — the same
 path every other service on this VPS uses. The pty launcher is embedded in
 `server.py` so there is exactly one artifact to install.
 

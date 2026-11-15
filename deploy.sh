@@ -2,7 +2,7 @@
 # Push the working copy straight to the VPS, bypassing CI.
 #
 # The normal path is CI: push to master, GitHub Actions publishes server.py as a
-# release, and vps-health's deployer installs it. This script exists for the
+# release, and Deploy (the deployer) installs it. This script exists for the
 # case where that loop is not available or not fast enough — it is the manual
 # override, not the deploy.
 #

@@ -35,7 +35,7 @@ jobs:
           echo "RELEASE_NUMBER=$(( ${last:-0} + 1 ))" >> "$GITHUB_ENV"
 
       # No build step: the deployable artifact is the script itself. The
-      # deployer (vps-health) pulls server.py, drops it at
+      # deployer (Deploy) pulls server.py, drops it at
       # /opt/session-controller/server.py, and restarts the unit. The pty
       # launcher is embedded in server.py precisely so this stays one file.
       - name: Resolve tag
