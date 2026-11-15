@@ -10952,6 +10952,12 @@ main{padding-bottom:72px}
 .row.compact .ctxbig.none,.row.compact .ctxbig.compacted{font-size:12px;font-weight:500}
 .row.compact .gauge{width:40px;justify-self:end;margin:6px 12px 0 12px;height:3px}
 .row.compact .gauge i{box-shadow:none}
+/* A live short row (a helper) shows its memory under the number, in the
+   gauge's place: sharing the number's cell drew the dash through "MB". */
+@media (min-width:560px){
+  .row.compact .mem{grid-area:gauge;justify-self:end;align-self:start;
+    margin:3px 12px 0 12px;font-size:12px}
+  .row.compact .meta:has(.mem) .gauge{display:none}}
 .row.compact>button{grid-row:1/3;margin-top:0;width:auto;padding:0 18px}
 .row.compact>button.go{color:color-mix(in srgb,var(--rose) 80%,var(--text));
   background:color-mix(in srgb,var(--rose) 13%,transparent);
