@@ -72,6 +72,10 @@ jobs:
       - name: Test the resumed card's place and look
         run: python3 tests/test_resume_card.py
 
+      # The font comes from this server with a preload and font-display: optional, never Google.
+      - name: Test the page's font is served from here
+        run: python3 tests/test_fonts.py
+
       - name: Bake version into the badge
         run: sed -i "s/__OSMOSIS_VERSION__/v${RELEASE_NUMBER}/g" server.py
 
