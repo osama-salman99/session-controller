@@ -16924,6 +16924,9 @@ function holding() {
 // goes straight in above every card on screen that the server lists after it.
 // So a session just started (which the server lists first) appears
 // at the top at once, rather than at the bottom until the hold runs out.
+// A card that is starting is not held either: it is the one card the user
+// is watching, and holding it left a resumed session sitting in the Stopped
+// list for seconds, then jumping to the top once it was already up.
 function heldOrder(sessions) {
   if (!holding() || !drawnOrder.length) return sessions;
   const at = new Map(drawnOrder.map((id, i) => [id, i]));
@@ -16931,7 +16934,7 @@ function heldOrder(sessions) {
   let next = drawnOrder.length;
   for (let i = sessions.length - 1; i >= 0; i--) {
     const id = sessions[i].session_id;
-    if (at.has(id)) { key[i] = at.get(id); next = Math.min(next, key[i]); }
+    if (at.has(id) && !booting(sessions[i])) { key[i] = at.get(id); next = Math.min(next, key[i]); }
     else key[i] = next - 0.5 + i / (2 * sessions.length);
   }
   return sessions.map((s, i) => ({s, k: key[i]}))
@@ -16947,13 +16950,20 @@ function justMoved() { return performance.now() - reorderedAt < 500; }
 // ones in the list under them. While the order is held, a card stays in the
 // part it was drawn in, so it never changes shape under a finger either.
 let drawnGroup = new Map();
+let toTop = false;          // set by a Resume press: the next draw takes the page to the top
 let drawnCtx = new Map();   // session id -> the context reading last drawn, for the count-up
 const running = s => s.live || s.starting;
+// From the Resume press until the session can be opened (its bridge is up),
+// the card looks one way: pink, "Starting", no Stop. It used to turn green
+// with a Stop button the moment the process appeared, while its label still
+// said Starting for a few seconds more.
+const booting = s => (s.starting && !s.live) || justUp(s);
 function groups(sessions) {
   const hold = holding(), g = new Map();
   for (const s of sessions) {
     const id = s.session_id;
-    g.set(id, hold && drawnGroup.has(id) ? drawnGroup.get(id) : running(s) ? 'run' : 'stop');
+    g.set(id, booting(s) ? 'run'
+      : hold && drawnGroup.has(id) ? drawnGroup.get(id) : running(s) ? 'run' : 'stop');
   }
   return g;
 }
@@ -17036,7 +17046,8 @@ function render(sessions) {
     }
     const row = document.createElement('div');
     row.dataset.id = s.session_id;
-    row.className = 'row' + (s.live ? ' on' : s.starting ? ' starting' : '') +
+    const boot = booting(s);
+    row.className = 'row' + (boot ? ' starting' : s.live ? ' on' : '') +
                     (s.error && !s.live && !s.starting ? ' bad' : '') +
                     (compact ? ' compact' : '');
     // RSS only for live rows, and only in MB: when the container is full the
@@ -17050,8 +17061,7 @@ function render(sessions) {
       // A session waiting out the limit says when it resumes; when it last
       // wrote is beside the point then, and both do not fit on a phone.
       : whenChip(s));
-    const dot = s.live ? (s.status === 'busy' ? ' busy' : ' on')
-                       : (s.starting ? ' starting' : '');
+    const dot = boot ? ' starting' : s.live ? (s.status === 'busy' ? ' busy' : ' on') : '';
     row.innerHTML =
       '<span class="dot' + dot + '"></span>' +
       '<div class="meta"><div class="title"></div>' + modelChip(s) +
@@ -17070,7 +17080,7 @@ function render(sessions) {
     if (before.has(s.session_id) && was > 0 && s.ctx > 0 && was !== s.ctx) counts.push([row, was, s.ctx]);
 
     const btn = document.createElement('button');
-    if (s.starting) {
+    if (boot) {
       btn.textContent = 'Starting…';
       btn.disabled = true;
     } else if (s.live && stopping.has(s.session_id)) {
@@ -17091,7 +17101,7 @@ function render(sessions) {
     // The id is checked for its shape because it goes into a link. A tap on
     // Stop, or one landing while the cards are still sliding into a new
     // order, does not open it.
-    if (s.live && /^session_[A-Za-z0-9]+$/.test(s.bridge_id || '')) {
+    if (s.live && !boot && /^session_[A-Za-z0-9]+$/.test(s.bridge_id || '')) {
       const open = document.createElement('a');
       open.className = 'open';
       open.href = 'https://claude.ai/code/' + s.bridge_id;
@@ -17107,6 +17117,17 @@ function render(sessions) {
     list.appendChild(row);
   }
   drawnCtx = new Map(sessions.map(s => [s.session_id, s.ctx]));
+  // Resume moves the card to the top of the list. When that is above the
+  // screen (pressed far down the Stopped list), the page goes to the top with
+  // it, before the slide below is worked out: every card then slides from
+  // where it was on screen to where it is now, and the resumed card stays in
+  // sight the whole way instead of flying off the top.
+  if (toTop) {
+    toTop = false;
+    const pg = document.getElementById('page');
+    if (pg.scrollTop > 0 && list.getBoundingClientRect().top < pg.getBoundingClientRect().top)
+      pg.scrollTop = 0;
+  }
   countUp(counts);
   enterLeave(before, olds, box);
   slideFrom(before);
@@ -17453,6 +17474,7 @@ async function act(what, s) {
     // the session as starting long before then — it is here for the request
     // that dies in a way the catch below never sees.
     setTimeout(() => { promoted.delete(id); refresh(); }, 120000);
+    toTop = true;
     render(lastSessions);
   } else {
     // Same idea on the other side: the button says what the press did, from

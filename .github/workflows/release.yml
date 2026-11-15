@@ -68,6 +68,10 @@ jobs:
       - name: Test the last-reply time read from transcripts
         run: python3 tests/test_last_reply.py
 
+      # A resumed card goes straight to the top and stays "Starting" until it can be opened.
+      - name: Test the resumed card's place and look
+        run: python3 tests/test_resume_card.py
+
       - name: Bake the version into /version.json
         run: sed -i "s/__OSMOSIS_VERSION__/v${RELEASE_NUMBER}/g" server.py
 
