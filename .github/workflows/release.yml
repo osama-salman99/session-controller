@@ -80,6 +80,10 @@ jobs:
       - name: Test the compaction pill on running cards
         run: python3 tests/test_compaction_pill.py
 
+      # Going back to 200k with more than that in it compacts the session while it is stopped.
+      - name: Test scaling down compacts first
+        run: python3 tests/test_compact_on_scale_down.py
+
       - name: Bake version into the badge
         run: sed -i "s/__OSMOSIS_VERSION__/v${RELEASE_NUMBER}/g" server.py
 

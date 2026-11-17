@@ -866,6 +866,25 @@ def scale_context(now=None, live=None):
     return up, down
 
 
+def context_restarts(start=None, checked=None):
+    """Start the restarts one context_check pass asks for; returns
+    [(session_id, name, prompt, compact_over)] as handed to restart_session.
+
+    A window that goes DOWN (prompt None: a reset, never a raise) is handed the
+    new window as compact_over, so a session still carrying more than that is
+    compacted while it is stopped and comes back small, rather than at 200k
+    with 300k in it and a compaction waiting on its next message."""
+    start = start or (lambda *a: threading.Thread(target=restart_session, args=a,
+                                                  daemon=True).start())
+    out = []
+    for session_id, name, want, prompt in (context_check() if checked is None else checked):
+        log(f'context window: restarting {session_id} ({name!r}) at {want // 1000}k')
+        compact_over = None if prompt else want
+        start(session_id, name, prompt, 'context window', compact_over)
+        out.append((session_id, name, prompt, compact_over))
+    return out
+
+
 def _context_loop():
     while True:
         try:
@@ -873,11 +892,7 @@ def _context_loop():
         except Exception as e:     # one bad pass must not end the watcher
             log(f'scaling context failed: {e!r}')
         try:
-            for session_id, name, want, prompt in context_check():
-                log(f'context window: restarting {session_id} ({name!r}) at {want // 1000}k')
-                threading.Thread(target=restart_session,
-                                 args=(session_id, name, prompt, 'context window'),
-                                 daemon=True).start()
+            context_restarts()
         except Exception as e:     # one bad pass must not end the watcher
             log(f'context check failed: {e!r}')
         time.sleep(LIMIT_CHECK_EVERY)
@@ -2249,6 +2264,8 @@ def resume(session_id, title, prompt=None):
         title = saved_title(session_id)
     if session_id in live_sessions():
         return False, 'That session is already running.'
+    if session_id in _COMPACTING:
+        return False, 'It is being compacted and comes back by itself in a few minutes.'
     if starting(session_id):
         return False, 'Already starting.'
     blocked = memory_gate()
@@ -2509,9 +2526,10 @@ def _limit_stops(ids):
     return {paths[p]: hit for p, (_, hit) in _LIMIT_CACHE.items() if hit}
 
 
-def restart_session(session_id, title, prompt, why):
+def restart_session(session_id, title, prompt, why, compact_over=None):
     """Stop the session, wait for it to be gone, and bring it back, sending
-    `prompt` (if any) as its first message."""
+    `prompt` (if any) as its first message. With `compact_over` set, a session
+    whose context is bigger than that is compacted while it is down."""
     # The registry has no name for a session that was never renamed in this
     # run; the transcript's title is the one to keep, or the resume renames it.
     title = title or next((r['title'] for r in list_sessions_cached()
@@ -2522,7 +2540,7 @@ def restart_session(session_id, title, prompt, why):
             return
         _RESTARTING.add(session_id)
     try:
-        _restart(session_id, title, prompt, why)
+        _restart(session_id, title, prompt, why, compact_over)
     finally:
         with _RESTART_LOCK:
             _RESTARTING.discard(session_id)
@@ -2535,7 +2553,62 @@ _RESTART_LOCK = threading.Lock()
 RESTART_RETRY_FOR = 1800      # how long a stopped session keeps being brought back
 
 
-def _restart(session_id, title, prompt, why):
+def context_now(session_id):
+    """The session's context size read from its transcript right now (the
+    page's copy is only as fresh as the last time someone looked);
+    CTX_COMPACTED if it has compacted since its last turn."""
+    path = f'{PROJECT_DIR}/{session_id}.jsonl'
+    context_tokens({path: f'now {time.time()}'})
+    return _CTX_CACHE.get(path, (None, 0))[1]
+
+
+# The hourly sweep's lock (compact-idle-sessions.py). Holding it keeps that
+# sweep off this transcript while it is compacted here, and this off whichever
+# one the sweep is compacting.
+COMPACT_LOCK = '/home/coder/.claude/shared/.distil-state/compact-routine.lock'
+COMPACT_LOCK_WAIT = 300
+COMPACT_CWD = '/home/coder'
+COMPACT_TIMEOUT = 1800        # a 700k session takes ~4 minutes; allow for far worse
+_COMPACTING = set()           # session ids being compacted here right now
+
+
+def compact_stopped(session_id, why):
+    """Compact a STOPPED session headlessly, the way the hourly sweep does.
+    Returns True if it compacted. A second claude on a live transcript is the
+    one destructive outcome, so a session that is running is never touched,
+    and resume() refuses one that is in here."""
+    blocked = memory_gate()
+    if blocked:
+        log(f'{why}: not compacting {session_id} first: {blocked}')
+        return False
+    with _RESTART_LOCK:
+        if session_id in _COMPACTING:
+            return False
+        _COMPACTING.add(session_id)
+    try:
+        if session_id in live_sessions():
+            log(f'{why}: {session_id} is running again; not compacting it')
+            return False
+        t0 = time.time()
+        # DISABLE_AUTOUPDATER: a background claude that updates itself swaps the
+        # shared binary under every other session. cwd /home/coder: --resume
+        # finds the id only inside the project it belongs to.
+        r = docker_exec('sh', '-c', 'cd "$1" && DISABLE_AUTOUPDATER=1 '
+                        'exec flock -w "$2" "$3" "$4" --resume "$5" -p /compact',
+                        'sh', COMPACT_CWD, str(COMPACT_LOCK_WAIT), COMPACT_LOCK,
+                        claude_binary(), session_id, timeout=COMPACT_TIMEOUT)
+        if r.returncode != 0:
+            log(f'{why}: compacting {session_id} failed (exit {r.returncode}): '
+                f'{(r.stderr or r.stdout or "").strip()[:160]}')
+            return False
+        log(f'{why}: compacted {session_id} in {time.time() - t0:.0f}s')
+        return True
+    finally:
+        with _RESTART_LOCK:
+            _COMPACTING.discard(session_id)
+
+
+def _restart(session_id, title, prompt, why, compact_over=None):
     log(f'{why}: restarting {session_id} ({title!r})')
     ok, message = stop(session_id)
     if not ok:
@@ -2547,6 +2620,12 @@ def _restart(session_id, title, prompt, why):
             log(f'{why}: {session_id} did not stop; leaving it')
             return
         time.sleep(1.5)
+    if compact_over:
+        tokens = context_now(session_id)
+        if tokens > compact_over:
+            log(f'{why}: {session_id} carries {tokens // 1000}k, over '
+                f'{compact_over // 1000}k; compacting it before it comes back')
+            compact_stopped(session_id, why)
     # Once stopped it must come back: a refusal (a moment's memory squeeze, a
     # launch that failed) is retried for half an hour rather than leaving the
     # session down until someone notices.
