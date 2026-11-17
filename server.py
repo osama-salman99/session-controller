@@ -10632,10 +10632,14 @@ PAGE = r"""<!doctype html>
    moves the whole page down by it. The page keeps the height this phone reported last time and uses
    it from the first frame, so nothing jumps (the header's top padding takes the larger of the two). */
 (function () {
-  /* Looks for half a second, counted in time rather than frames, so a 120 Hz screen waits as long as a 60 Hz one. */
-  var root = document.documentElement, last = 0, until = performance.now() + 500;
+  /* Looks for three seconds, counted in time: on some iPhones iOS reports no status bar for longer than
+     half a second, so nothing was remembered and the top sat under iOS's frosted top blur. */
+  var root = document.documentElement, last = 0, until = performance.now() + 3000;
   try { last = +localStorage.getItem('safe-top') || 0; } catch (e) {}
-  if (last) { root.style.setProperty('--safe-top-last', last + 'px'); }
+  /* Nothing remembered yet (a first start, or a fresh install): use this screen size's usual status-bar height, so the
+     top starts below the blur; the real height replaces it once iOS reports one. */
+  var guess = { 874: 62, 956: 62, 852: 59, 932: 59, 912: 59, 844: 47, 926: 47, 896: 48, 812: 44 }[Math.max(screen.height, screen.width)] || 20;
+  root.style.setProperty('--safe-top-last', (last || guess) + 'px');
   var probe = document.createElement('div');
   probe.style.cssText = 'position:fixed;top:0;left:0;width:0;height:env(safe-area-inset-top);visibility:hidden;pointer-events:none';
   root.appendChild(probe);
@@ -10648,7 +10652,7 @@ PAGE = r"""<!doctype html>
   if (upright.addEventListener) { upright.addEventListener('change', mark); }
   function look() {
     var top = Math.round(probe.getBoundingClientRect().height);
-    if (top > 0 && app.matches) {
+    if (top > 0 && (app.matches || (navigator.standalone === true && upright.matches))) {
       if (top !== last) { try { localStorage.setItem('safe-top', top); } catch (e) {} }
       probe.remove();
     } else if (performance.now() < until) { requestAnimationFrame(look); } else { probe.remove(); }
