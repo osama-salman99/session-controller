@@ -84,6 +84,25 @@ jobs:
       - name: Test scaling down compacts first
         run: python3 tests/test_compact_on_scale_down.py
 
+      # These used to run only by hand.
+      - name: Test a session keeps the window it was asked for
+        run: python3 tests/test_context_window.py
+
+      - name: Test context scales up and down by itself
+        run: python3 tests/test_scaling_context.py
+
+      - name: Test helpers sit in their own section
+        run: python3 tests/test_helper_section.py
+
+      - name: Test running cards keep their order
+        run: python3 tests/test_live_order.py
+
+      - name: Test a resume keeps the session name
+        run: python3 tests/test_resume_name.py
+
+      - name: Test the sign-in flow
+        run: python3 tests/test_signin.py
+
       - name: Bake version into the badge
         run: sed -i "s/__OSMOSIS_VERSION__/v${RELEASE_NUMBER}/g" server.py
 
