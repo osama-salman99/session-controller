@@ -789,6 +789,18 @@ def compactions(paths):
     return {p: sorted(_COMPACT_SEEN[p][1].values()) for p in paths if p in _COMPACT_SEEN}
 
 
+def recent_compactions(path, now=None):
+    """How many times the session in transcript `path` compacted by itself in
+    the last CTX_SCALE_UP_WITHIN, from what the scaling scan has read (it runs
+    every minute); None if that scan has not read this transcript yet. Shown on
+    its card, so you can see a session getting close to being scaled up."""
+    now = now or time.time()
+    got = _COMPACT_SEEN.get(path)
+    if not got:
+        return None
+    return sum(1 for t in list(got[1].values()) if now - t < CTX_SCALE_UP_WITHIN)
+
+
 def _since_epoch(v):
     try:
         return calendar.timegm(time.strptime(str(v.get('since', '')), '%Y-%m-%d %H:%M'))
@@ -1773,6 +1785,8 @@ def list_sessions(limit=30):
         s['error'] = launch_error(s['session_id'])
         s['limit_until'] = _LIMIT_WAITS.get(s['session_id'])
         s['ctx_max'] = window_for(s.get('title'))
+        s['compacts_hour'] = (recent_compactions(paths[s['session_id']])
+                              if s.get('live') and not s.get('helper') else None)
     return out
 
 
@@ -11059,8 +11073,10 @@ main{padding-bottom:72px}
    to what the session is doing; filled rather than outlined, so it does not
    read as one more of those facts. It starts at the card's edge, with the
    number, the gauge and the chips below, not indented to the title's text. */
-.model{grid-area:model;justify-self:start;margin-top:8px;
-  display:inline-flex;align-items:center;gap:6px;padding:2px 8px 2px 7px;
+.badges{grid-area:model;margin-top:8px;min-width:0;
+  display:flex;align-items:center;gap:5px}
+.badges:empty{display:none}
+.model{display:inline-flex;min-width:0;align-items:center;gap:6px;padding:2px 8px 2px 7px;
   border-radius:999px;background:rgba(var(--lift),.07);
   color:color-mix(in srgb,var(--soft) 70%,var(--text));font-size:11.5px;font-weight:500;line-height:1.35;
   font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -11071,6 +11087,17 @@ main{padding-bottom:72px}
 /* Past high the dial runs into the red: reddish at xhigh, full red at max. */
 .model svg.hot{color:color-mix(in srgb,var(--ember) 60%,currentColor)}
 .model svg.max{color:var(--ember)}
+.model .nm{min-width:0;overflow:hidden;text-overflow:ellipsis}
+/* How often it compacted by itself in the last hour, beside the model: both are
+   about the session itself, and the line of facts has no room left on a phone.
+   Only the count there; the word joins it where the card is wide enough. */
+.squeeze{flex:none;display:inline-flex;align-items:center;gap:3px;padding:1px 6px;
+  border-radius:999px;border:1px solid color-mix(in srgb,var(--soft) 30%,transparent);
+  color:var(--soft);font-size:11.5px;font-weight:500;line-height:1.35;
+  font-variant-numeric:tabular-nums;white-space:nowrap}
+.squeeze svg{width:10px;height:10px;flex:none;opacity:.8}
+.squeeze .word{display:none}
+@media (min-width:560px){.squeeze .word{display:inline}}
 
 /* Memory: a phone card has room for neither it beside the hero nor a third
    item under the gauge, and a wrapped line would make that card taller than
@@ -11552,6 +11579,19 @@ function whenChip(s) {
       (a === 'just now' ? 'idle' : 'idle ' + a.replace(' ago', '')) + '</span>';
   }
   return '<span class="when" title="Last reply">' + CLOCK + ago(s.mtime) + '</span>';
+}
+
+const SQUEEZE = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.8l3 3 3-3M3 10.2l3-3 3 3" ' +
+  'fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+// How many times a running session compacted by itself in the last hour, only
+// once it has: 3 in an hour give it a bigger window.
+function compactChip(s) {
+  const n = s.compacts_hour;
+  if (!s.live || s.helper || !n) return '';
+  return '<span class="squeeze" title="Compacted by itself ' + n + (n === 1 ? ' time' : ' times') +
+    ' in the last hour. 3 in an hour give it a bigger window.">' + SQUEEZE + n + '\u00d7' +
+    '<span class="word"> compacted</span></span>';
 }
 
 function ago(ts) {
@@ -12167,7 +12207,8 @@ function render(sessions) {
     const dot = boot ? ' starting' : s.live ? (s.status === 'busy' ? ' busy' : ' on') : '';
     row.innerHTML =
       '<span class="dot' + dot + '"></span>' +
-      '<div class="meta"><div class="title"></div>' + modelChip(s) +
+      '<div class="meta"><div class="title"></div><div class="badges">' + modelChip(s) +
+      compactChip(s) + '</div>' +
       ctxHero(s.ctx, ctxMax(s)) + mem + ctxGauge(s.ctx, ctxMax(s)) +
       '<div class="facts">' + facts + '</div></div>';
     paintTitle(row.querySelector('.title'), s.title, hits.get(s.session_id));
@@ -12322,7 +12363,7 @@ function modelChip(s) {
            '<path d="M7 8L' + at(4.3) + '" stroke-width="1.3"/><circle cx="7" cy="8" r="1.3"/></svg>';
   }
   const hint = name + (level ? ' at ' + s.effort + ' effort' : '');
-  return '<span class="model" title="' + esc(hint) + '">' + dial + esc(name) + '</span>';
+  return '<span class="model" title="' + esc(hint) + '">' + dial + '<span class="nm">' + esc(name) + '</span></span>';
 }
 
 // A session that just came up is in the registry ~2 s before its bridge to the

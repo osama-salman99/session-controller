@@ -76,6 +76,10 @@ jobs:
       - name: Test the page's font is served from here
         run: python3 tests/test_fonts.py
 
+      # A running card shows how often it compacted by itself in the last hour.
+      - name: Test the compaction pill on running cards
+        run: python3 tests/test_compaction_pill.py
+
       - name: Bake version into the badge
         run: sed -i "s/__OSMOSIS_VERSION__/v${RELEASE_NUMBER}/g" server.py
 
