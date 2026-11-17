@@ -12645,13 +12645,15 @@ document.getElementById('q').onkeydown = e => {
 };
 // The × does what Esc does, for the hands that are not on a keyboard: there is
 // no Esc key on a phone, and clearing a search by selecting the text and
-// deleting it is three deliberate gestures for one intention. The cursor stays
-// in the field afterwards, so the next thing typed goes where it is expected.
+// deleting it is three deliberate gestures for one intention. On a touch screen
+// it also puts the keyboard away, so the whole list is there to see; with a mouse the cursor stays in the field, so the next thing
+// typed goes where it is expected.
 document.getElementById('clear').onclick = () => {
   const q = document.getElementById('q');
   q.value = '';
   render(lastSessions);
-  q.focus();
+  if (matchMedia('(pointer: coarse)').matches) q.blur();
+  else q.focus();
 };
 // "/" is the search key everywhere else; it must not be when the keystroke is
 // part of what someone is writing.
