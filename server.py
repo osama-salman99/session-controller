@@ -10632,7 +10632,8 @@ PAGE = r"""<!doctype html>
    moves the whole page down by it. The page keeps the height this phone reported last time and uses
    it from the first frame, so nothing jumps (the header's top padding takes the larger of the two). */
 (function () {
-  var root = document.documentElement, last = 0, n = 0;
+  /* Looks for half a second, counted in time rather than frames, so a 120 Hz screen waits as long as a 60 Hz one. */
+  var root = document.documentElement, last = 0, until = performance.now() + 500;
   try { last = +localStorage.getItem('safe-top') || 0; } catch (e) {}
   if (last) { root.style.setProperty('--safe-top-last', last + 'px'); }
   var probe = document.createElement('div');
@@ -10650,7 +10651,7 @@ PAGE = r"""<!doctype html>
     if (top > 0 && app.matches) {
       if (top !== last) { try { localStorage.setItem('safe-top', top); } catch (e) {} }
       probe.remove();
-    } else if (++n < 30) { requestAnimationFrame(look); } else { probe.remove(); }
+    } else if (performance.now() < until) { requestAnimationFrame(look); } else { probe.remove(); }
   }
   look();
 })();
