@@ -1782,8 +1782,11 @@ def list_sessions(limit=30):
     # it is still a dead row at this point (its process has not registered yet),
     # so anything that drops dead rows could drop the very row the user is
     # waiting on. Cheap enough to do for every candidate — it is a dict lookup.
+    now = time.time()
     for s in out:
-        s['starting'] = starting(s['session_id'])
+        s['starting'] = starting(s['session_id']) or (
+            s['live'] and not s['started'] and not s['helper']
+            and now - _JUST_UP.get(s['session_id'], 0) < JUST_UP_GRACE)
 
     # Dedupe by title, so recurring sessions that fresh-launch under the same
     # name don't stack up dead rows. Every LIVE session is always kept — you
@@ -1851,6 +1854,12 @@ _LAUNCHES = {}           # launch key -> {'started': ts, 'error': str|None}
 # "Starting" for up to 3 s after that. Each look is one docker exec, ~0.1 s.
 LAUNCH_TICK = 1
 _LAUNCH_TITLES = {}      # launch key -> the name to show in an alert
+# Session id -> when its resume was first seen running. The process shows up a
+# few seconds before it writes its registry file, and in between it is live with
+# no start time, status or bridge; without this the card flashed Stop for that
+# moment and then went back to Starting.
+_JUST_UP = {}
+JUST_UP_GRACE = 30
 _LAUNCH_LOCK = threading.Lock()
 
 # What someone has just pressed Stop on, keyed by id and by name, holding the
@@ -2221,6 +2230,9 @@ def _watch_launch(session_id, title=''):
         if session_id in live_sessions():
             with _LAUNCH_LOCK:
                 _LAUNCHES.pop(session_id, None)
+                _JUST_UP[session_id] = time.time()
+                for k in [k for k, t in _JUST_UP.items() if time.time() - t > JUST_UP_GRACE]:
+                    del _JUST_UP[k]
             log(f'resumed {session_id}')
             _watch_settle(session_id, session_id,
                           lambda: session_id in live_sessions(),
@@ -11706,7 +11718,9 @@ const CLOCK = '<svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6"
 // which the hourly compaction moves). A running session shows it only while it
 // sits waiting for you, as "idle 12m"; while it works the time says nothing.
 function whenChip(s) {
-  if (s.limit_until || !s.mtime) return '';
+  // Not while it starts: "29m ago", nothing, then "idle 29m" all passed by
+  // under one Starting pill.
+  if (s.limit_until || !s.mtime || booting(s)) return '';
   if (s.live) {
     if (s.status !== 'idle') return '';
     const a = ago(s.mtime);
@@ -12232,7 +12246,7 @@ const running = s => s.live || s.starting;
 // the card looks one way: orange, "Starting", no Stop. It used to turn green
 // with a Stop button the moment the process appeared, while its label still
 // said Starting for a few seconds more.
-const booting = s => (s.starting && !s.live) || justUp(s);
+const booting = s => s.starting || justUp(s);
 function groups(sessions) {
   const hold = holding(), g = new Map();
   for (const s of sessions) {
@@ -12521,7 +12535,7 @@ function justUp(s) {
 }
 
 function statePill(s) {
-  if ((s.starting && !s.live) || justUp(s)) return '<span class="state starting">Starting</span>';
+  if (booting(s)) return '<span class="state starting">Starting</span>';
   if (s.limit_until) {
     // Hit the usage limit; the server continues it by itself at this time.
     const at = new Date(s.limit_until * 1000);
