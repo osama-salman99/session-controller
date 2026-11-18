@@ -50,6 +50,7 @@ import calendar
 import html
 import http.client
 import shlex
+import email.utils
 import hashlib
 import hmac
 import json
@@ -13107,10 +13108,29 @@ schedule();
 # changed (a 304 instead of ~38 KB) and, unlike no-store, lets the browser keep it in its
 # back/forward cache: Back from a session lands where the list was, not on a reload at the top.
 # private: never kept by a shared cache. A 304 is only sent after the login check (_allowed).
-# Weak (W/), because Cloudflare compresses the page on the way out and drops a strong ETag when
-# it does; a weak one it passes through.
+# Cloudflare drops every ETag on an HTML page (it may rewrite HTML) but passes Last-Modified, so
+# the phone revalidates with If-Modified-Since. That date is when this process started, not the
+# file's: a rollback to an older server.py then still counts as newer, never as a 304.
 PAGE_ETAG = 'W/"' + hashlib.sha256(PAGE.encode()).hexdigest()[:20] + '"'
 PAGE_CACHE = 'private, no-cache'
+PAGE_STARTED = int(time.time())
+PAGE_MODIFIED = email.utils.formatdate(PAGE_STARTED, usegmt=True)
+
+
+def page_unchanged(if_none_match, if_modified_since):
+    """Whether a browser's copy of the page is this one, so a 304 will do.
+
+    If-None-Match wins when sent (RFC 9110 13.2.2); otherwise the date must be no older than
+    this process's start."""
+    if if_none_match:
+        return etag_matches(if_none_match, PAGE_ETAG)
+    if not if_modified_since:
+        return False
+    try:
+        since = email.utils.parsedate_to_datetime(if_modified_since).timestamp()
+    except (TypeError, ValueError, IndexError, OverflowError):
+        return False
+    return since >= PAGE_STARTED
 
 
 def etag_matches(header, etag):
@@ -13438,14 +13458,15 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, MANIFEST, 'application/manifest+json')
         # Everything below was let through by the route table (Handler._allowed).
         if path == '/':
-            if etag_matches(self.headers.get('If-None-Match'), PAGE_ETAG):
+            if page_unchanged(self.headers.get('If-None-Match'), self.headers.get('If-Modified-Since')):
                 self.send_response(304)
                 self.send_header('ETag', PAGE_ETAG)
+                self.send_header('Last-Modified', PAGE_MODIFIED)
                 self.send_header('Cache-Control', PAGE_CACHE)
                 self.end_headers()
                 return None
-            return self._send(200, PAGE, 'text/html; charset=utf-8',
-                              extra=[('ETag', PAGE_ETAG)], cache=PAGE_CACHE)
+            return self._send(200, PAGE, 'text/html; charset=utf-8', cache=PAGE_CACHE,
+                              extra=[('ETag', PAGE_ETAG), ('Last-Modified', PAGE_MODIFIED)])
         if path == '/api/sessions':
             try:
                 sessions = list_sessions_cached()
