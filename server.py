@@ -13052,6 +13052,9 @@ function schedule() {
   }
 }
 document.addEventListener('visibilitychange', schedule);
+// Back from a session can bring this page back from the back/forward cache,
+// as it was: catch up on the list at once rather than at the next poll.
+addEventListener('pageshow', e => { if (e.persisted) schedule(); });
 schedule();
 
 // Plan usage strip. Health re-reads the quota once a minute, so asking more
@@ -13099,6 +13102,30 @@ schedule();
 })();
 </script>
 """
+
+# The page is the same bytes until the next release, so a repeat open only asks whether it
+# changed (a 304 instead of ~38 KB) and, unlike no-store, lets the browser keep it in its
+# back/forward cache: Back from a session lands where the list was, not on a reload at the top.
+# private: never kept by a shared cache. A 304 is only sent after the login check (_allowed).
+PAGE_ETAG = '"' + hashlib.sha256(PAGE.encode()).hexdigest()[:20] + '"'
+PAGE_CACHE = 'private, no-cache'
+
+
+def etag_matches(header, etag):
+    """Whether an If-None-Match header names this ETag, weak or with a proxy's encoding suffix."""
+    if not header:
+        return False
+    if header.strip() == '*':
+        return True
+    bare = etag.strip('"')
+    for tag in header.split(','):
+        tag = tag.strip()
+        if tag.startswith('W/'):
+            tag = tag[2:]
+        tag = tag.strip('"')
+        if tag == bare or tag.startswith(bare + '-'):   # Caddy's encode adds "-zstd" / "-gzip"
+            return True
+    return False
 
 
 # ------------------------------------------------------------------ routes --
@@ -13409,7 +13436,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, MANIFEST, 'application/manifest+json')
         # Everything below was let through by the route table (Handler._allowed).
         if path == '/':
-            return self._send(200, PAGE, 'text/html; charset=utf-8')
+            if etag_matches(self.headers.get('If-None-Match'), PAGE_ETAG):
+                self.send_response(304)
+                self.send_header('ETag', PAGE_ETAG)
+                self.send_header('Cache-Control', PAGE_CACHE)
+                self.end_headers()
+                return None
+            return self._send(200, PAGE, 'text/html; charset=utf-8',
+                              extra=[('ETag', PAGE_ETAG)], cache=PAGE_CACHE)
         if path == '/api/sessions':
             try:
                 sessions = list_sessions_cached()
