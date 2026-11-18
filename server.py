@@ -1137,6 +1137,15 @@ SESSION_ID_RE = re.compile(r'^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$', re.I)
 _RESUME_ARGV_RE = re.compile(r'--resume\s+([0-9a-f-]{36})', re.I)
 
 
+def compact_run(argv):
+    """Whether a claude process is a headless `--resume <id> -p /compact`: the
+    hourly sweep or a lowered context window shrinking a STOPPED session. It
+    registers under that session's own id, like a helper, which put a named
+    session under Helpers as Busy."""
+    words = argv.split()
+    return '--resume' in words and '-p' in words and '/compact' in words
+
+
 def live_sessions():
     """session_id -> {pid, name, status, bridged} for everything running now.
 
@@ -1262,6 +1271,7 @@ def parse_live(lines):
             # their own — so they need to be labelled rather than mistaken for
             # a session worth keeping when the container is full.
             'helper': obj.get('entrypoint') == 'sdk-cli',
+            'compacting': compact_run(procs[pid][0]),
         }
     for pid, (argv, rss_mb) in procs.items():
         # A forked resume is running under a NEW id; the one in its argv belongs
@@ -1281,6 +1291,7 @@ def parse_live(lines):
         out[session_id] = {'pid': pid, 'name': '', 'status': '',
                            'bridged': False, 'started': 0,
                            'rss_mb': rss_mb, 'helper': False,
+                           'compacting': compact_run(argv),
                            'commands': shells.get(str(pid), 0)}
     return out
 
@@ -1693,6 +1704,11 @@ def list_sessions(limit=30):
     out = []
     for session_id, (title, path) in titles.items():
         entry = live.get(session_id)
+        # A headless compaction is not the session running: the session stays a
+        # stopped row in its place, marked as compacting, until it is done.
+        compacting = session_id in _COMPACTING or bool((entry or {}).get('compacting'))
+        if compacting:
+            entry = None
         # A rename from inside a session updates the registry but does not write
         # a new customTitle to the transcript, so the transcript title goes stale
         # the moment anyone renames. For something that is running, the registry
@@ -1711,6 +1727,7 @@ def list_sessions(limit=30):
             'rss_mb': (entry or {}).get('rss_mb', 0),
             'helper': (entry or {}).get('helper', False),
             'commands': (entry or {}).get('commands', 0),
+            'compacting': compacting,
         })
 
     # Anything running that was never renamed — throwaway spawns and the
@@ -2262,7 +2279,10 @@ def resume(session_id, title, prompt=None):
         return False, 'Not a session id.'
     if not title:
         title = saved_title(session_id)
-    if session_id in live_sessions():
+    running = live_sessions().get(session_id)
+    if running and running.get('compacting'):
+        return False, 'It is being compacted and comes back by itself in a few minutes.'
+    if running:
         return False, 'That session is already running.'
     if session_id in _COMPACTING:
         return False, 'It is being compacted and comes back by itself in a few minutes.'
@@ -12310,6 +12330,11 @@ function render(sessions) {
       btn.textContent = 'Stopping…';
       btn.className = 'stop';
       btn.disabled = true;
+    } else if (s.compacting) {
+      // Being made smaller in the background; it can be resumed once that is done.
+      btn.textContent = 'Compacting…';
+      btn.disabled = true;
+      btn.title = 'Being compacted in the background. Resume comes back in a few minutes.';
     } else if (s.live) {
       btn.textContent = 'Stop';
       btn.className = 'stop';

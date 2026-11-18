@@ -110,6 +110,9 @@ jobs:
       - name: Test every part of a short row has a place
         run: python3 tests/test_compact_row_areas.py
 
+      - name: Test a session being compacted stays its own stopped row
+        run: python3 tests/test_compacting_row.py
+
       - name: Bake version into the badge
         run: sed -i "s/__OSMOSIS_VERSION__/v${RELEASE_NUMBER}/g" server.py
 
