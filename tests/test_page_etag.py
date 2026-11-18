@@ -37,7 +37,11 @@ check('the page may be revalidated, never kept by a shared cache',
 if etag:
     st, h2, b2 = t.request(port, 'GET', '/', cookie=owner, html=True, headers={'If-None-Match': etag})
     check('an unchanged page is a 304 with no body', st == 304 and b2 == b'' and h2.get('etag') == etag, (st, len(b2)))
-    weak = 'W/"' + etag.strip('"') + '-zstd"'
+    bare = etag.removeprefix('W/').strip('"')
+    check('the tag is weak, so Cloudflare keeps it when it compresses the page', etag.startswith('W/"'), etag)
+    st, _, _ = t.request(port, 'GET', '/', cookie=owner, html=True, headers={'If-None-Match': '"' + bare + '"'})
+    check('the strong form of the tag also matches', st == 304, st)
+    weak = 'W/"' + bare + '-zstd"'
     st, _, _ = t.request(port, 'GET', '/', cookie=owner, html=True, headers={'If-None-Match': weak})
     check("Caddy's weak, encoded form of the tag also matches", st == 304, st)
     st, _, b3 = t.request(port, 'GET', '/', cookie=owner, html=True, headers={'If-None-Match': '"older"'})

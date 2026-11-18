@@ -13107,7 +13107,9 @@ schedule();
 # changed (a 304 instead of ~38 KB) and, unlike no-store, lets the browser keep it in its
 # back/forward cache: Back from a session lands where the list was, not on a reload at the top.
 # private: never kept by a shared cache. A 304 is only sent after the login check (_allowed).
-PAGE_ETAG = '"' + hashlib.sha256(PAGE.encode()).hexdigest()[:20] + '"'
+# Weak (W/), because Cloudflare compresses the page on the way out and drops a strong ETag when
+# it does; a weak one it passes through.
+PAGE_ETAG = 'W/"' + hashlib.sha256(PAGE.encode()).hexdigest()[:20] + '"'
 PAGE_CACHE = 'private, no-cache'
 
 
@@ -13117,7 +13119,7 @@ def etag_matches(header, etag):
         return False
     if header.strip() == '*':
         return True
-    bare = etag.strip('"')
+    bare = etag.removeprefix('W/').strip('"')
     for tag in header.split(','):
         tag = tag.strip()
         if tag.startswith('W/'):
