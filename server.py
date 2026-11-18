@@ -1612,7 +1612,7 @@ def scan():
     are kept against its mtime and size (its state) and only files whose state
     moved are read again. Context: only the tail of each transcript is read,
     and only for the rows the list showed last time (there are hundreds of
-    transcripts but ~30 rows) — list_sessions reads any row new to the list.
+    transcripts but only the named ones are rows) — list_sessions reads any row new to the list.
     A scan that does not run to the end updates nothing it held, so a failed
     read keeps what was known rather than emptying the list.
     """
@@ -1687,7 +1687,15 @@ def scan():
 ASKING_STATES = frozenset({'waiting', 'needs_input', 'requires_action', 'blocked'})
 
 
-def list_sessions(limit=30):
+# Every named session is listed: the page folds those over a week old under
+# "Older", and search finds any of them. It used to stop at 30,
+# which left the older named sessions out of reach from the phone, search
+# included, although their history is kept a year. A transcript's context is
+# read once and kept until the file changes, so old rows cost one read each.
+LIST_LIMIT = 200
+
+
+def list_sessions(limit=LIST_LIMIT):
     """Every session that has been /rename'd, newest first, plus anything
     running that never was.
 
@@ -1825,7 +1833,8 @@ def list_sessions(limit=30):
     out = out[:limit]
 
     # Context only for the rows that survived: there are hundreds of
-    # transcripts here but only ~30 rows, and each read tails a multi-MB file.
+    # transcripts here but only the named ones are rows, and each read tails a
+    # multi-MB file.
     # scan() read the ones the last list showed; a row new to the list (a new
     # session, or one moved up) is read here, in a second exec.
     paths = {s['session_id']: f'{PROJECT_DIR}/{s["session_id"]}.jsonl' for s in out}

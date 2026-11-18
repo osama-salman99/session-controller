@@ -131,6 +131,10 @@ jobs:
       - name: Test older sessions fold away
         run: python3 tests/test_older_fold.py
 
+      # Every named session is listed, not only the newest 30.
+      - name: Test every named session is listed
+        run: python3 tests/test_all_sessions_listed.py
+
       - name: Bake version into the badge
         run: sed -i "s/__OSMOSIS_VERSION__/v${RELEASE_NUMBER}/g" server.py
 
