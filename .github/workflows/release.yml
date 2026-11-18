@@ -127,6 +127,10 @@ jobs:
       - name: Test unchanged rows keep their elements
         run: python3 tests/test_rows_kept.py
 
+      # Stopped sessions over a week old fold under Older; search still finds them.
+      - name: Test older sessions fold away
+        run: python3 tests/test_older_fold.py
+
       - name: Bake version into the badge
         run: sed -i "s/__OSMOSIS_VERSION__/v${RELEASE_NUMBER}/g" server.py
 

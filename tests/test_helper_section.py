@@ -31,6 +31,8 @@ def take(start):
 
 parts = [take('function justUp('), 'const running = s => s.live || s.starting;',
          'const booting = ' + page.split('const booting = ', 1)[1].split(';', 1)[0] + ';',
+         # Stopped rows over a week old fold under "Older".
+         *(k + page.split(k, 1)[1].split('\n', 1)[0] for k in ('const OLD_AFTER', 'const isOld = ') if k in page),
          take('function groups('),
          'const byGroup = ' + page.split('const byGroup = ', 1)[1].split(';', 1)[0] + ';']
 now = 10_000_000

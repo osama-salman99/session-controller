@@ -11110,6 +11110,19 @@ main{padding-bottom:72px}
   color:color-mix(in srgb,var(--ember) 70%,var(--text));-webkit-tap-highlight-color:transparent}
 #list>.group-head .all::before{content:'';position:absolute;inset:-12px -10px}
 #list>.group-head .all:active{opacity:.6}
+/* Older: the heading is the button that opens and closes the fold. */
+#list>.group-head.fold h2{flex:1}
+#list>.group-head.fold button{width:100%;min-height:44px;margin:-12px 0;padding:0;border:0;background:none;
+  display:flex;align-items:center;gap:6px;cursor:pointer;touch-action:manipulation;
+  font:inherit;letter-spacing:inherit;text-transform:inherit;color:inherit;text-align:left;
+  -webkit-tap-highlight-color:transparent}
+#list>.group-head.fold button:disabled{cursor:default}
+#list>.group-head.fold button:active:not(:disabled){opacity:.6;transform:none}
+#list>.group-head.fold .n{margin-left:0;color:var(--text)}
+#list>.group-head.fold svg{width:12px;height:12px;margin-left:auto;transition:transform .25s ease}
+#list>.group-head.fold.open svg{transform:rotate(180deg)}
+#list>.group-head.fold button:disabled svg{display:none}
+@media (prefers-reduced-motion:reduce){#list>.group-head.fold svg{transition:none}}
 .row.compact{grid-column:1/-1;padding:9px 9px 9px 14px;border-radius:16px;
   grid-template-columns:auto minmax(0,1fr) auto auto;
   grid-template-rows:auto auto;
@@ -12260,18 +12273,26 @@ function groups(sessions) {
     const id = s.session_id;
     g.set(id, booting(s) ? 'run'
       : hold && drawnGroup.has(id) ? drawnGroup.get(id)
-      : running(s) ? (s.helper ? 'help' : 'run') : 'stop');
+      : running(s) ? (s.helper ? 'help' : 'run') : isOld(s) ? 'old' : 'stop');
   }
   return g;
 }
+// Stopped sessions last used over a week ago fold under "Older": a year of
+// history kept in one column buried the ones in use this week.
+const OLD_AFTER = 7 * 86400;
+const isOld = s => !!s.mtime && Date.now() / 1000 - s.mtime > OLD_AFTER && !s.error && !s.compacting;
+let showOld = false;
 const byGroup = (list, g) =>
-  ['run', 'help', 'stop'].flatMap(k => list.filter(s => (g.get(s.session_id) || 'stop') === k));
+  ['run', 'help', 'stop', 'old'].flatMap(k => list.filter(s => (g.get(s.session_id) || 'stop') === k));
 const HEADS = {
   run: ['Running', ''],
   help: ['Helpers', 'Headless claude -p runs started by hooks, not sessions. ' +
                     'They exit on their own; stopping one only aborts its task.'],
   stop: ['Stopped', ''],
+  old: ['Older', ''],
 };
+const CHEVRON = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" ' +
+  'stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 // A kept row's button was made by an earlier draw; it acts on the session as the
 // latest poll knows it (busy or idle decides whether Stop asks first).
@@ -12368,9 +12389,31 @@ function render(sessions) {
   };
   let headed = '';
   const nRun = sessions.filter(s => (group.get(s.session_id) || 'stop') === 'run').length;
+  const nOld = sessions.filter(s => group.get(s.session_id) === 'old').length;
+  // While searching every match shows, folded or not.
+  const folded = !showOld && !words.length;
   for (const s of sessions) {
     const part = group.get(s.session_id) || 'stop';
     const compact = part !== 'run';
+    if (part !== headed && part === 'old') {
+      headed = part;
+      // The fold is one 44pt button the width of the list: its name, how many
+      // it holds, and a chevron that turns when it is open.
+      const h = document.createElement('div');
+      h.className = 'group-head fold' + (folded ? '' : ' open');
+      h.dataset.id = '~old';
+      const t = document.createElement('h2');
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.setAttribute('aria-expanded', String(!folded));
+      b.innerHTML = '<span>Older</span><span class="n">' + nOld + '</span>' + CHEVRON;
+      if (!words.length) b.onclick = () => { showOld = !showOld; render(lastSessions); };
+      else b.disabled = true;
+      t.appendChild(b);
+      h.appendChild(t);
+      keep(h);
+    }
+    if (part === 'old' && folded) continue;
     if (part !== headed) {
       headed = part;
       // Running has its count, and Stop all once there are two to stop: a rare
