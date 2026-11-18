@@ -10964,8 +10964,10 @@ button{font-family:inherit}
 /* Stop all wears the same ember as each card's Stop, so the two read as one
    action at two sizes. */
 .tools{flex:none;display:flex;gap:8px}
+/* The brand colour itself, not darkened: mixed toward the deep brown the dark
+   ink on it read at 4.2:1, under the 4.5 text needs; on the brand it is 5.0. */
 .outline.add{color:var(--on-rose);font-weight:700;
-  background:color-mix(in srgb,var(--rose) 88%,var(--deep));
+  background:var(--rose);
   border-color:color-mix(in srgb,var(--rose) 70%,transparent)}
 @media (hover:hover) and (pointer:fine){
 .outline.add:hover,.outline.add:focus-visible{color:var(--on-rose);
