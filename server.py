@@ -2793,8 +2793,28 @@ def _limit_loop():
 # set of numbers on both pages, and no second caller for Anthropic to throttle.
 # Health keeps it behind the same login as this page, so the viewer's own login
 # cookie is passed along; a request without one simply gets no strip.
-HEALTH_LIMITS_URL = os.environ.get('HEALTH_LIMITS_URL',
-                                   'http://127.0.0.1:8200/api/limits')
+# Health runs as two copies (a on 8200, b on 8205) and Deploy moves it between them on every
+# release, writing the serving copy's port to this file (Caddy reads the same file). Asking 8200
+# only lost the strip whenever copy b was serving.
+HEALTH_PORT_FILE = os.environ.get('HEALTH_PORT_FILE', '/etc/caddy/slots/vps-health.port')
+HEALTH_DEFAULT_PORT = 8200
+
+
+def health_url(path):
+    """Health's address for `path`, on whichever copy is serving now."""
+    if os.environ.get('HEALTH_LIMITS_URL'):           # a fixed address, for tests
+        return os.environ['HEALTH_LIMITS_URL'].rsplit('/api/', 1)[0] + path
+    port = HEALTH_DEFAULT_PORT
+    try:
+        with open(HEALTH_PORT_FILE) as f:
+            v = int(f.read().strip())
+        if 1 <= v <= 65535:
+            port = v
+    except (OSError, ValueError):
+        pass
+    return f'http://127.0.0.1:{port}{path}'
+
+
 _limits = {'at': 0.0, 'value': None}
 _LIMITS_LOCK = threading.Lock()
 
@@ -2810,7 +2830,7 @@ def plan_limits(cookie):
             return _limits['value']
     if not cookie:
         return None
-    req = urllib.request.Request(HEALTH_LIMITS_URL,
+    req = urllib.request.Request(health_url('/api/limits'),
                                  headers={'Cookie': f'{COOKIE_NAME}={cookie}'})
     try:
         with urllib.request.urlopen(req, timeout=5) as r:
@@ -2829,7 +2849,6 @@ def plan_limits(cookie):
 # shows the plan limits loads that one file. This page is on another host, so
 # it is passed through from Health here rather than copied. Kept 5 minutes, and
 # the last good copy is kept on when Health can't be reached.
-HEALTH_USAGE_JS_URL = HEALTH_LIMITS_URL.rsplit('/api/', 1)[0] + '/usage.js'
 _usage_js = {'at': 0.0, 'value': None}
 
 
@@ -2838,7 +2857,7 @@ def usage_bar_js():
         if time.time() - _usage_js['at'] < 300 and _usage_js['value']:
             return _usage_js['value']
     try:
-        with urllib.request.urlopen(HEALTH_USAGE_JS_URL, timeout=5) as r:
+        with urllib.request.urlopen(health_url('/usage.js'), timeout=5) as r:
             value = r.read(200_000)
     except Exception as e:
         log(f'usage bar script read failed: {e!r}')

@@ -119,6 +119,10 @@ jobs:
       - name: Test a resumed card reads Starting until it is ready
         run: python3 tests/test_starting_card.py
 
+      # The usage strip follows Health to whichever of its two copies is serving.
+      - name: Test the usage strip asks the serving copy of Health
+        run: python3 tests/test_health_port.py
+
       - name: Bake version into the badge
         run: sed -i "s/__OSMOSIS_VERSION__/v${RELEASE_NUMBER}/g" server.py
 
