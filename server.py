@@ -10936,14 +10936,6 @@ html.ios-app header{padding-top:calc(clamp(20px,4vw,44px) + max(env(safe-area-in
 #mark:active{opacity:.6}
 .mark{font-size:clamp(26px,5vw,40px);font-weight:800;letter-spacing:-.035em;
   margin:0}
-/* The line under the wordmark carries the fleet summary the header used to
-   hold in a chip. */
-.tagline{margin:5px 0 0;font-size:clamp(12.5px,2vw,15px);font-weight:300;
-  color:var(--soft);font-variant-numeric:tabular-nums;
-  min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-/* Two facts side by side, told apart by weight and space instead of a dot. */
-#sub span+span{margin-left:14px}
-#sub span:first-child{color:var(--text);font-weight:500}
 .head{min-width:0}
 
 /* + New is a glass chip in shape; .add lights it in Resume's orange, since
@@ -11100,14 +11092,24 @@ main{padding-bottom:72px}
    same DOM the list used, so there is still only one markup path. The rows are
    auto/auto/auto/1fr/auto: cards stretch to the tallest in their grid row and
    the slack collects above the button, so every button in a row lines up. */
-#list{position:relative;display:grid;gap:10px;grid-template-columns:repeat(2,minmax(0,1fr))}
+#list{position:relative;display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
 
 /* Stopped sessions: one line each under their own heading, so the running
    ones are what the screen opens on and the history still fits a thumb's
    scroll. Name and when on the left, how full its context is, then Resume. */
-#list>.group-head{grid-column:1/-1;margin:14px 0 0;color:var(--soft);
-  font-size:12px;font-weight:800;letter-spacing:.12em;text-transform:uppercase}
+#list>.group-head{grid-column:1/-1;margin:14px 0 0;min-height:20px;
+  display:flex;align-items:center;justify-content:space-between;gap:12px}
 #list>.group-head:first-child{margin-top:0}
+#list>.group-head h2{margin:0;color:var(--soft);
+  font-size:12px;font-weight:800;letter-spacing:.12em;text-transform:uppercase}
+#list>.group-head .n{margin-left:4px;color:var(--text);letter-spacing:0}
+/* Stop all: a quiet ember word by the Running count, its 44pt reach kept by a
+   layer under it rather than by height, so the heading does not grow. */
+#list>.group-head .all{position:relative;margin:0;padding:0 2px;border:0;background:none;
+  font:inherit;font-size:13px;font-weight:600;cursor:pointer;touch-action:manipulation;
+  color:color-mix(in srgb,var(--ember) 70%,var(--text));-webkit-tap-highlight-color:transparent}
+#list>.group-head .all::before{content:'';position:absolute;inset:-12px -10px}
+#list>.group-head .all:active{opacity:.6}
 .row.compact{grid-column:1/-1;padding:9px 9px 9px 14px;border-radius:16px;
   grid-template-columns:auto minmax(0,1fr) auto auto;
   grid-template-rows:auto auto;
@@ -11133,7 +11135,7 @@ main{padding-bottom:72px}
   .row.compact .mem{grid-area:gauge;justify-self:end;align-self:start;
     margin:3px 12px 0 12px;font-size:12px}
   .row.compact .meta:has(.mem) .gauge{display:none}}
-.row.compact>button{grid-row:1/3;margin-top:0;width:auto;padding:0 18px}
+.row.compact>button{grid-row:1/3;margin:0;width:auto;padding:0 18px}
 .row.compact>button.go{color:color-mix(in srgb,var(--rose) 80%,var(--text));
   background:color-mix(in srgb,var(--rose) 13%,transparent);
   border-color:color-mix(in srgb,var(--rose) 36%,transparent)}
@@ -11149,19 +11151,17 @@ main{padding-bottom:72px}
   border:1px solid rgba(var(--lift),.10);
   -webkit-backdrop-filter:blur(18px) saturate(160%);
   backdrop-filter:blur(18px) saturate(160%);
-  display:grid;grid-template-columns:auto 1fr;
-  /* The spare height goes above the number, so the number, the gauge, the
-     facts and the button sit at the same height on every card in a row,
-     whether a title runs to one line or two and whether a model is shown. */
-  grid-template-rows:auto auto 1fr auto auto auto auto;
+  /* A running card is a full-width row: its name, then one line of what it is
+     doing, then how full its context is as a bar with the figure at its end.
+     Stop sits to the right of the name and facts, out of the bar's way. */
+  /* The right column is one width on every card, so the Stops line up and
+     every bar ends at the same place whatever its figure. */
+  display:grid;grid-template-columns:auto minmax(0,1fr) 96px;
+  grid-template-rows:auto auto auto;
   grid-template-areas:
-    "dot   title"
-    "model model"
-    ".     ."
-    "num   num"
-    "gauge gauge"
-    "facts facts"
-    "btn   btn";
+    "dot title btn"
+    ".   facts btn"
+    ".   gauge num";
   transition:border-color .32s ease,background .32s ease}
 /* Its own light, held behind the glass, the way each launcher tile carries its
    service's colour — except that here the colour is not the session's identity
@@ -11195,12 +11195,12 @@ main{padding-bottom:72px}
 /* display:contents dissolves the wrapper so its children land in the card's
    grid directly. */
 .meta{display:contents}
-.title{grid-area:title;font-size:14px;font-weight:800;letter-spacing:-.025em;
-  line-height:1.25;
+.title{grid-area:title;align-self:center;font-size:16px;font-weight:800;letter-spacing:-.025em;
+  line-height:1.3;
   display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
   overflow:hidden}
 .facts{grid-area:facts;align-self:start;color:var(--soft);
-  font-size:11.5px;font-weight:300;margin-top:9px;line-height:1.45;
+  font-size:11.5px;font-weight:300;margin-top:7px;line-height:1.45;
   font-variant-numeric:tabular-nums;overflow-wrap:anywhere;
   display:flex;align-items:center;gap:9px;white-space:nowrap;min-width:0;
   flex-wrap:wrap;row-gap:6px}
@@ -11228,6 +11228,9 @@ main{padding-bottom:72px}
 /* Basis 0, so a long reason is cut short on the pill's line instead of wrapping
    onto its own and making every card in the row taller. */
 .when.why{flex:1 1 0;min-width:0;max-width:max-content}
+/* On a running card the reason keeps its words and the model chip moves to a
+   second line instead: what it waits for matters more than which model it is. */
+.row:not(.compact) .when.why{flex:0 1 auto}
 .when.why b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 /* When the session last wrote: a quiet chip the same size as the state chip,
    so the time sits in the row as one of its facts instead of loose text. */
@@ -11273,24 +11276,24 @@ main{padding-bottom:72px}
    both say how heavy the session is, and there it lines up down a column. */
 .mem{display:none}
 @media (min-width:560px){
-  .mem{display:block;grid-area:num;justify-self:end;align-self:end;
-    margin-bottom:1px;color:var(--soft);font-weight:300;
-    font-variant-numeric:tabular-nums}
+  .mem{display:block;color:var(--soft);font-weight:500;font-variant-numeric:tabular-nums}
 }
 
-/* The card's hero: the one number anyone opens this page to read. */
-.ctxbig{grid-area:num;margin-top:11px;
-  font-size:28px;font-weight:800;letter-spacing:-.04em;line-height:1;
+/* How full its context is: the figure at the end of its bar. */
+.ctxbig{grid-area:num;justify-self:end;align-self:center;margin:12px 0 0 12px;
+  font-size:15px;font-weight:800;letter-spacing:-.02em;line-height:1;white-space:nowrap;
   font-variant-numeric:tabular-nums}
 /* Ember only past the wall, so it stays rare enough to mean something. Amber
    lives on the gauge alone — one signal per fact. */
 .ctxbig.over{color:var(--ember)}
-.ctxbig.none{color:var(--soft);font-size:18px;font-weight:500;letter-spacing:-.01em}
-.ctxbig.compacted{color:var(--live);font-size:15px;letter-spacing:-.015em}
-.ctxbig .unit{font-size:11px;font-weight:500;color:var(--soft);
-  letter-spacing:.06em;text-transform:uppercase;margin-left:5px}
+.ctxbig.none{color:var(--soft);font-weight:500}
+/* Compacted is not a size: a quiet mark and word, never green (green is running). */
+.ctxbig.compacted{display:inline-flex;align-items:center;gap:4px;
+  color:var(--soft);font-size:12px;font-weight:500;letter-spacing:0}
+.ctxbig.compacted svg{width:10px;height:10px;flex:none;opacity:.8}
+.ctxbig .unit{font-size:12px;font-weight:500;color:var(--soft);letter-spacing:0;margin-left:4px}
 
-.gauge{grid-area:gauge;margin-top:9px;height:4px;border-radius:999px;
+.gauge{grid-area:gauge;align-self:center;margin-top:12px;height:4px;border-radius:999px;
   background:rgba(var(--lift),.10);overflow:hidden}
 .gauge.none{visibility:hidden}
 .gauge i{display:block;height:100%;border-radius:999px;
@@ -11306,7 +11309,7 @@ main{padding-bottom:72px}
 /* ── the card's action ───────────────────────────────────────────────────
    The card is dark and its action is the light — which is the launcher's own
    logic, one step in. */
-.row>button{grid-area:btn;margin-top:12px;width:100%;height:44px;
+.row>button{grid-area:btn;align-self:center;justify-self:stretch;margin:0 0 0 14px;padding:0 10px;height:44px;
   position:relative;z-index:1;
   border-radius:14px;cursor:pointer;touch-action:manipulation;
   font-family:inherit;font-size:14px;font-weight:800;letter-spacing:-.01em;
@@ -11438,21 +11441,16 @@ dialog .actions button.danger:hover{background:var(--ember);
   /* Capped rather than full-bleed: a search field as wide as the whole grid
      reads as a page-wide input for something else entirely. */
   #find{max-width:380px}
-  #list{gap:12px;grid-template-columns:repeat(auto-fill,minmax(232px,1fr))}
+  #list{gap:12px;grid-template-columns:repeat(auto-fill,minmax(340px,1fr))}
   .row{padding:15px 16px}
-  .row .title{font-size:15px}
-  .row .ctxbig{margin-top:14px;font-size:33px}
-  .row .ctxbig.none{font-size:20px}
-  .row .ctxbig.compacted{font-size:17px}
-  .row .ctxbig .unit{font-size:11px}
-  .row .facts{font-size:12px;margin-top:11px}
+  .row .facts{font-size:12px}
   .row .mem{font-size:12px}
 }
 
 @media (min-width:860px){
   .wrap{max-width:1440px}
   #find{max-width:440px}
-  #list{gap:14px;grid-template-columns:repeat(auto-fill,minmax(304px,1fr))}
+  #list{gap:14px;grid-template-columns:repeat(auto-fill,minmax(380px,1fr))}
 
   .row{padding:17px 19px}
   /* Reaching for a card brightens its own light rather than lifting it: the
@@ -11464,17 +11462,8 @@ dialog .actions button.danger:hover{background:var(--ember);
   .row:hover::before{opacity:calc(var(--lit) + .16)}}
 
   .row>.dot{margin:8px 10px 0 0}
-  .row .title{font-size:16px}
-
-  .row .ctxbig{margin-top:17px;font-size:38px}
-  .row .ctxbig.none{font-size:22px}
-  .row .ctxbig.compacted{font-size:19px}
-  .row .ctxbig .unit{font-size:12px;margin-left:6px}
-
-  .row .gauge{margin-top:12px;height:5px}
-  .row .facts{font-size:12.5px;margin-top:12px}
-  .row .mem{font-size:12.5px;margin-bottom:3px}
-  .row>button{margin-top:16px;height:38px;font-size:13px}
+  .row .facts{font-size:12.5px}
+  .row .mem{font-size:12.5px}
   /* Wide screens: the stopped ones fill the columns as short tiles. */
   .row.compact{grid-column:auto;padding:11px 11px 11px 16px}
   .row.compact .title{font-size:15px}
@@ -11641,11 +11630,8 @@ i.g::after { content: ""; position: absolute; top: 0; bottom: 0; left: -200%; wi
 <header>
   <div class="head">
     <h1 class="mark" id="mark">Sessions</h1>
-    <p class="tagline" id="sub"><span class="ghost" aria-hidden="true"><i class="g" style="display:inline-block;vertical-align:middle;--w:150px;--h:10px"></i></span></p>
   </div>
   <div class="tools">
-    <button id="stopall" class="outline warn" hidden
-            title="Stop every running session">Stop all</button>
     <button id="new" class="outline add" title="Start a new session">+ New</button>
   </div>
 </header>
@@ -11669,7 +11655,7 @@ i.g::after { content: ""; position: absolute; top: 0; bottom: 0; left: -200%; wi
           title="Clear search">&times;</button>
 </div>
 <main id="page">
-  <div id="list"><div class="ghost" aria-hidden="true"><div class="row"><span class="dot"></span><i class="g" style="grid-area:title;--w:55%;--h:12px;margin:2.75px 0"></i><i class="g" style="grid-area:num;--w:60%;--h:22px;margin:14px 0 3px"></i><div class="gauge"></div><div class="facts"><i class="g" style="--w:40px;--h:20px;border-radius:999px"></i><i class="g" style="--w:70px;--h:20px;border-radius:999px"></i></div><i class="g" style="grid-area:btn;margin-top:12px;--h:44px;border-radius:14px"></i></div><div class="row"><span class="dot"></span><i class="g" style="grid-area:title;--w:75%;--h:12px;margin:2.75px 0"></i><i class="g" style="grid-area:num;--w:60%;--h:22px;margin:14px 0 3px"></i><div class="gauge"></div><div class="facts"><i class="g" style="--w:40px;--h:20px;border-radius:999px"></i><i class="g" style="--w:70px;--h:20px;border-radius:999px"></i></div><i class="g" style="grid-area:btn;margin-top:12px;--h:44px;border-radius:14px"></i></div><i class="g" style="--w:74px;--h:12px;margin:17px 2px 3px;grid-column:1/-1"></i><div class="row compact"><span class="dot"></span><i class="g" style="grid-area:title;--w:52%;--h:12px;margin:3px 0"></i><div class="facts"><i class="g" style="--w:64px;--h:20px;border-radius:999px"></i></div><i class="g" style="grid-area:num;--w:30px;--h:12px;margin:0 12px"></i><div class="gauge"></div><i class="g" style="grid-area:btn;--w:94px;--h:44px;border-radius:14px"></i></div><div class="row compact"><span class="dot"></span><i class="g" style="grid-area:title;--w:38%;--h:12px;margin:3px 0"></i><div class="facts"><i class="g" style="--w:64px;--h:20px;border-radius:999px"></i></div><i class="g" style="grid-area:num;--w:30px;--h:12px;margin:0 12px"></i><div class="gauge"></div><i class="g" style="grid-area:btn;--w:94px;--h:44px;border-radius:14px"></i></div><div class="row compact"><span class="dot"></span><i class="g" style="grid-area:title;--w:60%;--h:12px;margin:3px 0"></i><div class="facts"><i class="g" style="--w:64px;--h:20px;border-radius:999px"></i></div><i class="g" style="grid-area:num;--w:30px;--h:12px;margin:0 12px"></i><div class="gauge"></div><i class="g" style="grid-area:btn;--w:94px;--h:44px;border-radius:14px"></i></div><div class="row compact"><span class="dot"></span><i class="g" style="grid-area:title;--w:45%;--h:12px;margin:3px 0"></i><div class="facts"><i class="g" style="--w:64px;--h:20px;border-radius:999px"></i></div><i class="g" style="grid-area:num;--w:30px;--h:12px;margin:0 12px"></i><div class="gauge"></div><i class="g" style="grid-area:btn;--w:94px;--h:44px;border-radius:14px"></i></div><div class="row compact"><span class="dot"></span><i class="g" style="grid-area:title;--w:56%;--h:12px;margin:3px 0"></i><div class="facts"><i class="g" style="--w:64px;--h:20px;border-radius:999px"></i></div><i class="g" style="grid-area:num;--w:30px;--h:12px;margin:0 12px"></i><div class="gauge"></div><i class="g" style="grid-area:btn;--w:94px;--h:44px;border-radius:14px"></i></div></div></div><div id="empty" hidden>No sessions yet.</div>
+  <div id="list"><div class="ghost" aria-hidden="true"><i class="g" style="--w:90px;--h:12px;margin:4px 2px;grid-column:1/-1"></i><div class="row"><span class="dot"></span><i class="g" style="grid-area:title;--w:45%;--h:14px;margin:3px 0"></i><div class="facts"><i class="g" style="--w:52px;--h:20px;border-radius:999px"></i><i class="g" style="--w:80px;--h:20px;border-radius:999px"></i></div><div class="gauge"></div><i class="g" style="grid-area:num;--w:76px;--h:15px;margin:12px 0 0 12px"></i><i class="g" style="grid-area:btn;--w:74px;--h:44px;border-radius:14px;margin-left:14px"></i></div><i class="g" style="--w:74px;--h:12px;margin:17px 2px 3px;grid-column:1/-1"></i><div class="row compact"><span class="dot"></span><i class="g" style="grid-area:title;--w:52%;--h:12px;margin:3px 0"></i><div class="facts"><i class="g" style="--w:64px;--h:20px;border-radius:999px"></i></div><i class="g" style="grid-area:num;--w:30px;--h:12px;margin:0 12px"></i><div class="gauge"></div><i class="g" style="grid-area:btn;--w:94px;--h:44px;border-radius:14px"></i></div><div class="row compact"><span class="dot"></span><i class="g" style="grid-area:title;--w:38%;--h:12px;margin:3px 0"></i><div class="facts"><i class="g" style="--w:64px;--h:20px;border-radius:999px"></i></div><i class="g" style="grid-area:num;--w:30px;--h:12px;margin:0 12px"></i><div class="gauge"></div><i class="g" style="grid-area:btn;--w:94px;--h:44px;border-radius:14px"></i></div><div class="row compact"><span class="dot"></span><i class="g" style="grid-area:title;--w:60%;--h:12px;margin:3px 0"></i><div class="facts"><i class="g" style="--w:64px;--h:20px;border-radius:999px"></i></div><i class="g" style="grid-area:num;--w:30px;--h:12px;margin:0 12px"></i><div class="gauge"></div><i class="g" style="grid-area:btn;--w:94px;--h:44px;border-radius:14px"></i></div><div class="row compact"><span class="dot"></span><i class="g" style="grid-area:title;--w:45%;--h:12px;margin:3px 0"></i><div class="facts"><i class="g" style="--w:64px;--h:20px;border-radius:999px"></i></div><i class="g" style="grid-area:num;--w:30px;--h:12px;margin:0 12px"></i><div class="gauge"></div><i class="g" style="grid-area:btn;--w:94px;--h:44px;border-radius:14px"></i></div><div class="row compact"><span class="dot"></span><i class="g" style="grid-area:title;--w:56%;--h:12px;margin:3px 0"></i><div class="facts"><i class="g" style="--w:64px;--h:20px;border-radius:999px"></i></div><i class="g" style="grid-area:num;--w:30px;--h:12px;margin:0 12px"></i><div class="gauge"></div><i class="g" style="grid-area:btn;--w:94px;--h:44px;border-radius:14px"></i></div></div></div><div id="empty" hidden>No sessions yet.</div>
 </main>
 </div>
 <dialog id="newdlg">
@@ -11799,7 +11785,7 @@ function ctxTone(n, max) {
 // a session that has been compacted and 0 is one that has not said yet, and
 // neither is a quantity, so neither gets a gauge reading.
 function ctxHero(n, max) {
-  if (n === -1) return '<div class="ctxbig compacted">compacted</div>';
+  if (n === -1) return '<div class="ctxbig compacted" title="Compacted: it starts small">' + SQUEEZE + 'compacted</div>';
   if (!n) return '<div class="ctxbig none">\u2014</div>';
   return '<div class="ctxbig ' + ctxTone(n, max) + '">' + Math.round(n / 1000) + 'k' +
          '<span class="unit">of ' + Math.round(max / 1000) + 'k</span></div>';
@@ -12281,6 +12267,7 @@ function groups(sessions) {
 const byGroup = (list, g) =>
   ['run', 'help', 'stop'].flatMap(k => list.filter(s => (g.get(s.session_id) || 'stop') === k));
 const HEADS = {
+  run: ['Running', ''],
   help: ['Helpers', 'Headless claude -p runs started by hooks, not sessions. ' +
                     'They exit on their own; stopping one only aborts its task.'],
   stop: ['Stopped', ''],
@@ -12289,6 +12276,7 @@ const HEADS = {
 // A kept row's button was made by an earlier draw; it acts on the session as the
 // latest poll knows it (busy or idle decides whether Stop asks first).
 const current = s => lastSessions.find(x => x.session_id === s.session_id) || s;
+const swapped = new Set();   // rows drawn this time as a new element in a new shape
 
 function render(sessions) {
   sessions = withPromoted(sessions);
@@ -12359,10 +12347,17 @@ function render(sessions) {
   // button under a finger mid-tap, so the tap did nothing, and dropped the
   // keyboard focus.
   const next = [];
+  swapped.clear();
   const keep = (fresh) => {
     const id = fresh.dataset.id, old = olds.get(id);
     const sig = fresh.className + '|' + fresh.title + '|' + fresh.innerHTML;
-    if (!old || old.tagName !== fresh.tagName) { fresh.dataset.sig = sig; next.push(fresh); return; }
+    // A row that changes shape (a stopped row resumed into a card, a card
+    // stopped into a row) is a new element: the old one fades where it stood
+    // and the new one grows in at its place, instead of one shape jumping
+    // into the other mid-slide.
+    const reshaped = old && old.classList.contains('compact') !== fresh.classList.contains('compact');
+    if (reshaped) swapped.add(id);
+    if (!old || old.tagName !== fresh.tagName || reshaped) { fresh.dataset.sig = sig; next.push(fresh); return; }
     if (old.dataset.sig !== sig) {
       old.className = fresh.className;
       old.title = fresh.title;
@@ -12371,17 +12366,38 @@ function render(sessions) {
     }
     next.push(old);
   };
-  let headed = 'run';
+  let headed = '';
+  const nRun = sessions.filter(s => (group.get(s.session_id) || 'stop') === 'run').length;
   for (const s of sessions) {
     const part = group.get(s.session_id) || 'stop';
     const compact = part !== 'run';
     if (part !== headed) {
       headed = part;
-      const h = document.createElement('h2');
+      // Running has its count, and Stop all once there are two to stop: a rare
+      // action that takes everything away, kept beside what it stops rather
+      // than in the header next to New.
+      const h = document.createElement('div');
       h.className = 'group-head';
       h.dataset.id = '~' + part;
-      h.textContent = HEADS[part][0];
+      const t = document.createElement('h2');
+      t.textContent = HEADS[part][0];
+      if (part === 'run') {
+        const n = document.createElement('span');
+        n.className = 'n';
+        n.textContent = nRun;
+        t.append(' ', n);
+      }
       if (HEADS[part][1]) h.title = HEADS[part][1];
+      h.appendChild(t);
+      if (part === 'run' && nRun > 1 && !words.length) {
+        const all = document.createElement('button');
+        all.type = 'button';
+        all.className = 'all';
+        all.textContent = 'Stop all';
+        all.title = 'Stop every running session';
+        all.onclick = stopAll;
+        h.appendChild(all);
+      }
       keep(h);
     }
     const row = document.createElement('div');
@@ -12402,12 +12418,18 @@ function render(sessions) {
       // wrote is beside the point then, and both do not fit on a phone.
       : whenChip(s));
     const dot = boot ? ' starting' : s.live ? (s.status === 'busy' ? ' busy' : ' on') : '';
-    row.innerHTML =
-      '<span class="dot' + dot + '"></span>' +
-      '<div class="meta"><div class="title"></div><div class="badges">' + modelChip(s) +
-      compactChip(s) + '</div>' +
-      ctxHero(s.ctx, ctxMax(s)) + mem + ctxGauge(s.ctx, ctxMax(s)) +
-      '<div class="facts">' + facts + '</div></div>';
+    // A running card is one line of facts: what it is doing first, then which
+    // model, how often it compacted, and (on wider screens) its memory.
+    row.innerHTML = compact
+      ? '<span class="dot' + dot + '"></span>' +
+        '<div class="meta"><div class="title"></div><div class="badges">' + modelChip(s) +
+        compactChip(s) + '</div>' +
+        ctxHero(s.ctx, ctxMax(s)) + mem + ctxGauge(s.ctx, ctxMax(s)) +
+        '<div class="facts">' + facts + '</div></div>'
+      : '<span class="dot' + dot + '"></span>' +
+        '<div class="meta"><div class="title"></div>' +
+        '<div class="facts">' + facts + modelChip(s) + compactChip(s) + mem + '</div>' +
+        ctxGauge(s.ctx, ctxMax(s)) + ctxHero(s.ctx, ctxMax(s)) + '</div>';
     paintTitle(row.querySelector('.title'), s.title, hits.get(s.session_id));
     const was = drawnCtx.get(s.session_id);
     if (before.has(s.session_id) && was > 0 && s.ctx > 0 && was !== s.ctx) counts.push([row, was, s.ctx, ctxMax(s)]);
@@ -12519,13 +12541,13 @@ function enterLeave(before, olds, box) {
   if (!before.size) return;
   const still = calm();
   for (const el of list.children) {
-    if (before.has(el.dataset.id)) continue;
+    if (before.has(el.dataset.id) && !swapped.has(el.dataset.id)) continue;
     el.animate(still ? [{opacity: 0}, {opacity: 1}]
                      : [{opacity: 0, transform: 'scale(.97)'}, {opacity: 1, transform: 'none'}],
                {duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)'});
   }
   for (const [id, el] of olds) {
-    if (list.querySelector(':scope > [data-id="' + CSS.escape(id) + '"]')) continue;
+    if (el.parentNode === list) continue;
     const r = before.get(id);
     el.classList.add('leaving');
     Object.assign(el.style, {position: 'absolute', margin: '0', pointerEvents: 'none',
@@ -12613,7 +12635,7 @@ function statePill(s) {
 function slideFrom(before) {
   if (!before.size || calm()) return;
   for (const el of list.children) {
-    if (el.classList.contains('leaving')) continue;
+    if (el.classList.contains('leaving') || swapped.has(el.dataset.id)) continue;
     const was = before.get(el.dataset.id);
     if (!was) continue;
     const now = el.getBoundingClientRect();
@@ -12768,7 +12790,6 @@ async function stopAll() {
     refresh();
   }
 }
-document.getElementById('stopall').onclick = stopAll;
 
 // Redrawn from what the page already has, so the list narrows on the keystroke
 // rather than on the next poll.
@@ -12879,7 +12900,6 @@ function nextPoll() {
   if (!document.hidden) timer = setTimeout(refresh, changing() ? 1000 : 5000);
 }
 
-let subDrawn = '';
 async function refresh() {
   try {
     const r = await fetch('/api/sessions', {cache: 'no-store'});
@@ -12887,14 +12907,6 @@ async function refresh() {
     const j = await r.json();
     lastSessions = j.sessions || [];
     render(lastSessions);
-    // Helpers have their own heading; the count is of sessions you talk to.
-    const nLive = (j.sessions || []).filter(s => s.live && !s.helper).length;
-    document.getElementById('stopall').hidden = !(j.sessions || []).some(s => s.live);
-    // Rewritten only when it says something new, so a poll never swaps the
-    // line for an identical copy.
-    const sub = '<span>' + nLive + ' live</span>' +
-      (j.retention ? '<span>History kept ' + esc(j.retention) + '</span>' : '');
-    if (sub !== subDrawn) { document.getElementById('sub').innerHTML = subDrawn = sub; }
     renderAlerts(j.alerts || []);
     renderSignin(j.signin || null);
   } catch (e) { /* a poll that fails is not worth interrupting anyone over */ }
