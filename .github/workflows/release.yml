@@ -123,6 +123,10 @@ jobs:
       - name: Test the usage strip asks the serving copy of Health
         run: python3 tests/test_health_port.py
 
+      # A poll redraws only rows that changed, so a tap is never lost mid-press.
+      - name: Test unchanged rows keep their elements
+        run: python3 tests/test_rows_kept.py
+
       - name: Bake version into the badge
         run: sed -i "s/__OSMOSIS_VERSION__/v${RELEASE_NUMBER}/g" server.py
 

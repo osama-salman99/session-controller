@@ -12284,6 +12284,10 @@ const HEADS = {
   stop: ['Stopped', ''],
 };
 
+// A kept row's button was made by an earlier draw; it acts on the session as the
+// latest poll knows it (busy or idle decides whether Stop asks first).
+const current = s => lastSessions.find(x => x.session_id === s.session_id) || s;
+
 function render(sessions) {
   sessions = withPromoted(sessions);
   newOrder(sessions);
@@ -12346,7 +12350,25 @@ function render(sessions) {
   const box = list.getBoundingClientRect();
   const counts = [];
 
-  list.innerHTML = '';
+  // Each poll builds the rows afresh off screen, but only rows that changed
+  // reach the page: an unchanged row keeps its very element, and a changed one
+  // keeps its element and takes the new insides. Clearing the list and drawing
+  // it again on every poll (each 5 s, each second while one starts) swapped the
+  // button under a finger mid-tap, so the tap did nothing, and dropped the
+  // keyboard focus.
+  const next = [];
+  const keep = (fresh) => {
+    const id = fresh.dataset.id, old = olds.get(id);
+    const sig = fresh.className + '|' + fresh.title + '|' + fresh.innerHTML;
+    if (!old || old.tagName !== fresh.tagName) { fresh.dataset.sig = sig; next.push(fresh); return; }
+    if (old.dataset.sig !== sig) {
+      old.className = fresh.className;
+      old.title = fresh.title;
+      old.replaceChildren(...fresh.childNodes);
+      old.dataset.sig = sig;
+    }
+    next.push(old);
+  };
   let headed = 'run';
   for (const s of sessions) {
     const part = group.get(s.session_id) || 'stop';
@@ -12358,7 +12380,7 @@ function render(sessions) {
       h.dataset.id = '~' + part;
       h.textContent = HEADS[part][0];
       if (HEADS[part][1]) h.title = HEADS[part][1];
-      list.appendChild(h);
+      keep(h);
     }
     const row = document.createElement('div');
     row.dataset.id = s.session_id;
@@ -12404,11 +12426,11 @@ function render(sessions) {
     } else if (s.live) {
       btn.textContent = 'Stop';
       btn.className = 'stop';
-      btn.onclick = () => { if (!justMoved()) act('stop', s); };
+      btn.onclick = () => { if (!justMoved()) act('stop', current(s)); };
     } else {
       btn.textContent = 'Resume';
       btn.className = 'go';
-      btn.onclick = () => { if (!justMoved()) act('resume', s); };
+      btn.onclick = () => { if (!justMoved()) act('resume', current(s)); };
     }
     row.appendChild(btn);
     // A running card is a link to the session's own page in the Claude app.
@@ -12428,7 +12450,19 @@ function render(sessions) {
       // whatever used to be there.
       open.addEventListener('click', e => { if (justMoved()) e.preventDefault(); });
     }
-    list.appendChild(row);
+    keep(row);
+  }
+  // Put the rows in their order, moving only those out of place, and take away
+  // what is no longer listed (the first draw's placeholders, a session that went);
+  // enterLeave() below fades a departed card out where it stood.
+  const wanted = new Set(next);
+  for (const el of [...list.children])
+    if (!wanted.has(el) && !el.classList.contains('leaving')) el.remove();
+  let at = list.firstElementChild;
+  for (const el of next) {
+    while (at && at.classList.contains('leaving')) at = at.nextElementSibling;
+    if (el === at) { at = at.nextElementSibling; continue; }
+    list.insertBefore(el, at);
   }
   drawnCtx = new Map(sessions.map(s => [s.session_id, s.ctx]));
   // Resume moves the card to the top of the list. When that is above the
