@@ -113,6 +113,9 @@ jobs:
       - name: Test a session being compacted stays its own stopped row
         run: python3 tests/test_compacting_row.py
 
+      - name: Test a session waiting on another session shows On hold
+        run: python3 tests/test_on_hold.py
+
       - name: Bake version into the badge
         run: sed -i "s/__OSMOSIS_VERSION__/v${RELEASE_NUMBER}/g" server.py
 

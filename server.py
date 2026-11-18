@@ -74,6 +74,10 @@ PROJECT_DIR = '/home/coder/.claude/projects/-home-coder'
 # `--remote-control` resumes DO register here — verified on a resumed
 # session, which wrote a full entry including its bridgeSessionId.
 SESSIONS_DIR = '/home/coder/.claude/sessions'
+# The claims board (a claims tool): a session about to end its turn to
+# wait on something other than the user (another session's go, a deploy) says so
+# with `claims.py wait "<what>"`, and the page shows it On hold instead of Idle.
+CLAIMS_DIR = '/home/coder/.claude/shared/claims'
 # Where the pty launcher leaves its account of how a launch ended. Inside the
 # container, because that is the only filesystem both sides can see.
 LAUNCH_LOG_DIR = '/home/coder/.claude/session-controller'
@@ -1172,6 +1176,9 @@ LIVE_SCRIPT = (
     'echo ===REG; '
     f'for f in {SESSIONS_DIR}/*.json; do [ -f "$f" ] || continue; '
     'echo "--$f"; cat "$f" 2>/dev/null; echo; done; '
+    'echo ===CLAIMS; '
+    f'for f in {CLAIMS_DIR}/*.json; do [ -f "$f" ] || continue; '
+    'echo "--$f"; cat "$f" 2>/dev/null; echo; done; '
     'echo ===PROC; '
     # read is the shell's own, so these cost no new process each; this loop
     # runs for every process in the container on every refresh, and starting
@@ -1194,6 +1201,7 @@ def parse_live(lines):
     """live_sessions() from the output of LIVE_SCRIPT."""
     section = None
     reg_raw = []      # (pid, parsed json)
+    claims = {}       # session id -> what it said it is waiting for
     procs = {}        # pid -> argv string
     shells = {}       # parent pid -> number of shells running under it
     cur_file, buf = None, []
@@ -1205,6 +1213,11 @@ def parse_live(lines):
             obj = json.loads(''.join(buf))
         except ValueError:
             return
+        if section == 'claims':
+            w = obj.get('waiting') if isinstance(obj, dict) else None
+            if isinstance(w, dict) and w.get('what') and obj.get('session'):
+                claims[obj['session']] = {'what': str(w['what'])[:120], 'since': w.get('since') or 0}
+            return
         base = os.path.basename(cur_file)
         try:
             reg_raw.append((int(base[:-5]), obj))
@@ -1215,12 +1228,17 @@ def parse_live(lines):
         if line == '===REG':
             section = 'reg'
             continue
+        if line == '===CLAIMS':
+            flush()
+            cur_file, buf = None, []
+            section = 'claims'
+            continue
         if line == '===PROC':
             flush()
             cur_file, buf = None, []
             section = 'proc'
             continue
-        if section == 'reg':
+        if section in ('reg', 'claims'):
             if line.startswith('--'):
                 flush()
                 cur_file, buf = line[2:], []
@@ -1272,6 +1290,7 @@ def parse_live(lines):
             # a session worth keeping when the container is full.
             'helper': obj.get('entrypoint') == 'sdk-cli',
             'compacting': compact_run(procs[pid][0]),
+            'waiting': claims.get(session_id),
         }
     for pid, (argv, rss_mb) in procs.items():
         # A forked resume is running under a NEW id; the one in its argv belongs
@@ -1728,6 +1747,7 @@ def list_sessions(limit=30):
             'helper': (entry or {}).get('helper', False),
             'commands': (entry or {}).get('commands', 0),
             'compacting': compacting,
+            'waiting': (entry or {}).get('waiting'),
         })
 
     # Anything running that was never renamed — throwaway spawns and the
@@ -1749,6 +1769,7 @@ def list_sessions(limit=30):
             'rss_mb': entry.get('rss_mb', 0),
             'helper': entry.get('helper', False),
             'commands': entry.get('commands', 0),
+            'waiting': entry.get('waiting'),
         })
 
     # Dedupe by title, so recurring sessions that fresh-launch under the same
@@ -11168,6 +11189,13 @@ main{padding-bottom:72px}
 .state.shell{--s:var(--violet)}
 .state.starting{--s:var(--rose)}
 .state.limit{--s:var(--soft)}
+/* On hold: idle between turns but mid-task, waiting on another session or a
+   deploy. Amber like Busy, because it is not done and not to be closed. */
+.state.hold{--s:var(--amber)}
+/* Basis 0, so a long reason is cut short on the pill's line instead of wrapping
+   onto its own and making every card in the row taller. */
+.when.why{flex:1 1 0;min-width:0;max-width:max-content}
+.when.why b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 /* When the session last wrote: a quiet chip the same size as the state chip,
    so the time sits in the row as one of its facts instead of loose text. */
 .when{flex:none;display:inline-flex;align-items:center;gap:4px;padding:2px 8px;
@@ -11682,6 +11710,11 @@ function whenChip(s) {
   if (s.live) {
     if (s.status !== 'idle') return '';
     const a = ago(s.mtime);
+    if (s.waiting) {
+      const what = esc(s.waiting.what);
+      return '<span class="when why" title="Waiting for: ' + what.replace(/"/g, '&quot;') + '">' + CLOCK +
+        '<b>' + what + '</b></span>';
+    }
     return '<span class="when" title="Waiting for you since its last reply">' + CLOCK +
       (a === 'just now' ? 'idle' : 'idle ' + a.replace(' ago', '')) + '</span>';
   }
@@ -12499,6 +12532,9 @@ function statePill(s) {
            esc(when) + '</span>';
   }
   if (!s.live || !s.status) return '';
+  // Idle only between turns: it said it is waiting on something, so it is not done.
+  if (s.status === 'idle' && s.waiting)
+    return '<span class="state hold" title="Mid-task, waiting for something other than you">On hold</span>';
   const [cls, label, hint] = STATES[s.status] ||
     ['', s.status.charAt(0).toUpperCase() + s.status.slice(1).replace(/_/g, ' '), ''];
   return '<span class="state ' + cls + '"' + (hint ? ' title="' + hint + '"' : '') +
@@ -12707,7 +12743,7 @@ async function act(what, s) {
   // and whatever it was in the middle of goes with it. A session that is idle,
   // waiting on nobody and running no command has nothing to lose, so it stops
   // straight away; anything else asks first.
-  if (what === 'stop' && !(s.status === 'idle' && !s.commands)) {
+  if (what === 'stop' && !(s.status === 'idle' && !s.commands && !s.waiting)) {
     const okd = await confirmDialog(
       'Stop this session?',
       'Stops <strong>' + esc(s.title) + '</strong>. Its history is kept, so you '
