@@ -107,6 +107,9 @@ jobs:
       - name: Test the search x hides the keyboard
         run: python3 tests/test_clear_hides_keyboard.py
 
+      - name: Test every part of a short row has a place
+        run: python3 tests/test_compact_row_areas.py
+
       - name: Bake version into the badge
         run: sed -i "s/__OSMOSIS_VERSION__/v${RELEASE_NUMBER}/g" server.py
 

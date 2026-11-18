@@ -11044,6 +11044,9 @@ main{padding-bottom:72px}
 .row.compact>.dot{align-self:center;margin:0 11px 0 0}
 .row.compact .title{-webkit-line-clamp:1;font-size:14.5px}
 .row.compact .facts{margin-top:4px;flex-wrap:nowrap;overflow:hidden}
+/* A short row has no line for the model chip: its grid has no model area, so the
+   chip fell into a third row of its own under the button. */
+.row.compact .badges{display:none}
 .row.compact .ctxbig{justify-self:end;margin:0 12px 0 12px;
   font-size:14px;font-weight:800;letter-spacing:-.02em}
 .row.compact .ctxbig .unit{display:none}
