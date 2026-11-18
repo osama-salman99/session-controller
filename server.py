@@ -11212,6 +11212,12 @@ main{padding-bottom:72px}
 .dot.starting{background:var(--rose);box-shadow:0 0 8px var(--rose);
   animation:pulse 1.6s ease-in-out infinite}
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+/* The search's offer to start a session: a plus in the dot's place. */
+.dot.plus{position:relative;width:11px;height:11px;margin-left:-2px;margin-right:9px;background:none;box-shadow:none}
+.dot.plus::before,.dot.plus::after{content:'';position:absolute;left:0;right:0;top:4.5px;height:2px;
+  border-radius:1px;background:var(--rose)}
+.dot.plus::after{transform:rotate(90deg)}
+.row.startnew{border-style:dashed;border-color:color-mix(in srgb,var(--rose) 45%,transparent)}
 @media (prefers-reduced-motion:reduce){.dot{animation:none!important}}
 
 /* display:contents dissolves the wrapper so its children land in the card's
@@ -12528,6 +12534,28 @@ function render(sessions) {
     }
     keep(row);
   }
+  // A search that names no session offers to start one under that name: the
+  // name is already typed, so it is one tap instead of New, typing it again
+  // and Start. Only for a name the server would take.
+  const typed = document.getElementById('q').value.trim();
+  const offer = words.length && TITLE_OK.test(typed) &&
+    !lastSessions.some(s => (s.title || '').toLowerCase() === typed.toLowerCase());
+  if (offer) {
+    const row = document.createElement('div');
+    row.className = 'row compact startnew';
+    row.dataset.id = '~new';
+    row.innerHTML = '<span class="dot plus" aria-hidden="true"></span><div class="meta"><div class="title"></div>' +
+      '<div class="facts"><span class="when">New session</span></div></div>';
+    row.querySelector('.title').textContent = typed;
+    const btn = document.createElement('button');
+    btn.className = 'go';
+    btn.textContent = 'Start';
+    btn.setAttribute('aria-label', 'Start a new session called ' + typed);
+    btn.onclick = () => startFromSearch(typed);
+    row.appendChild(btn);
+    keep(row);
+  }
+  empty.hidden = sessions.length > 0 || !!offer;
   // Put the rows in their order, moving only those out of place, and take away
   // what is no longer listed (the first draw's placeholders, a session that went);
   // enterLeave() below fades a departed card out where it stood.
@@ -12771,18 +12799,10 @@ function confirmDialog(title, bodyHtml, okLabel, danger) {
   });
 }
 
-async function askNew() {
-  const dlg = document.getElementById('newdlg');
-  const input = document.getElementById('newtitle');
-  input.value = '';
-  openModal(dlg);
-  input.focus({preventScroll: true});
-  const ok = await new Promise(res => {
-    dlg.addEventListener('close', () => res(dlg.returnValue === 'ok'), {once: true});
-  });
-  if (!ok) return;
-  const name = input.value.trim();
-  if (!name) { toast('A new session needs a name.', true); return; }
+// The server's rule for a name (TITLE_RE): letters, digits, spaces and . + # / & ( ) - _
+const TITLE_OK = /^[\p{L}\p{N}_ .+#\/&()-]{1,60}$/u;
+
+async function startNew(name) {
   busy = true;
   try {
     const r = await fetch('/api/new', {
@@ -12798,6 +12818,32 @@ async function askNew() {
     busy = false;
     refresh();
   }
+}
+
+// Start from the search's offer: the search empties and the keyboard goes, so
+// the new card is in sight at the top as it starts.
+function startFromSearch(name) {
+  if (busy) return;
+  const q = document.getElementById('q');
+  q.value = '';
+  q.blur();
+  render(lastSessions);
+  startNew(name);
+}
+
+async function askNew() {
+  const dlg = document.getElementById('newdlg');
+  const input = document.getElementById('newtitle');
+  input.value = '';
+  openModal(dlg);
+  input.focus({preventScroll: true});
+  const ok = await new Promise(res => {
+    dlg.addEventListener('close', () => res(dlg.returnValue === 'ok'), {once: true});
+  });
+  if (!ok) return;
+  const name = input.value.trim();
+  if (!name) { toast('A new session needs a name.', true); return; }
+  startNew(name);
 }
 document.getElementById('new').onclick = askNew;
 // Enter in the name field means Start. Left to the form, it presses the first

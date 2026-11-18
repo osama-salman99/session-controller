@@ -135,6 +135,10 @@ jobs:
       - name: Test every named session is listed
         run: python3 tests/test_all_sessions_listed.py
 
+      # A search that names no session offers to start one; the page's name rule matches the server's.
+      - name: Test the search offers to start a session
+        run: python3 tests/test_search_start.py
+
       - name: Bake version into the badge
         run: sed -i "s/__OSMOSIS_VERSION__/v${RELEASE_NUMBER}/g" server.py
 
