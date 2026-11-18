@@ -1115,6 +1115,15 @@ def reclaim_container(mb):
         log(f'reclaim_container: {mb}MB requested, kernel said {e!r}')
 
 
+def memory_low(headroom_mb, available_mb):
+    """True while memory_gate would refuse a launch, so the page can say so first.
+
+    Uses the droppable headroom (the page cache the gate reclaims before it
+    decides), so it warns only when a resume would really be turned away."""
+    return ((headroom_mb is not None and headroom_mb < MIN_CONTAINER_HEADROOM_MB) or
+            (available_mb is not None and available_mb < MIN_AVAILABLE_MB))
+
+
 def memory_gate():
     """None if there is room to launch, else the reason there isn't."""
     headroom = container_headroom_mb()
@@ -11589,6 +11598,7 @@ dialog .actions button.danger:hover{background:var(--ember);
 #signin:empty{display:none}
 .alert.soon{border-color:rgba(var(--lift),.14);
   border-left-color:color-mix(in srgb,var(--ember) 55%,var(--soft))}
+.alert.memlow{border-left-color:var(--amber)}
 .alert>.key{flex:none;width:18px;height:18px;align-self:center;
   fill:none;stroke:var(--ember);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .alert:has(.steps)>.key{align-self:flex-start;margin-top:1px}
@@ -11832,6 +11842,19 @@ function ctxGauge(n, max) {
 // changed: re-creating the nodes each time would fight the user for the × and
 // restart the entry animation every five seconds.
 let alertSig = '';
+// While memory is full a resume would be refused, so say so before it is
+// tried, and name the heaviest running session: the one worth stopping.
+// It has no ×: it goes by itself once there is room again.
+function memoryAlert(low, sessions) {
+  if (!low) return [];
+  const heavy = sessions.filter(s => s.live && s.rss_mb)
+    .sort((a, b) => b.rss_mb - a.rss_mb)[0];
+  return [{key: 'memory', fixed: true, title: 'Memory is full',
+    message: 'stop a session before resuming one' +
+      // Rounded to 0.1 GB, so the card is not rebuilt on every poll's new MB.
+      (heavy ? '. Heaviest: ' + (heavy.title || 'untitled') + ', ' +
+        (Math.round(heavy.rss_mb / 100) / 10).toFixed(1) + ' GB' : '') + '.'}];
+}
 function renderAlerts(items) {
   const sig = items.map(a => a.key + '\u0000' + a.message).join('\u0001');
   if (sig === alertSig) return;
@@ -11840,12 +11863,14 @@ function renderAlerts(items) {
   box.innerHTML = '';
   for (const a of items) {
     const el = document.createElement('div');
-    el.className = 'alert';
+    el.className = 'alert' + (a.fixed ? ' soon memlow' : '');
     const body = document.createElement('div');
     body.className = 'body';
     body.innerHTML = '<span class="who"></span> <span class="what"></span>';
     body.querySelector('.who').textContent = a.title;
     body.querySelector('.what').textContent = '\u2014 ' + a.message;
+    el.appendChild(body);
+    if (a.fixed) { box.appendChild(el); continue; }
     const x = document.createElement('button');
     x.textContent = '\u00d7';
     x.title = 'Dismiss';
@@ -11861,7 +11886,6 @@ function renderAlerts(items) {
         });
       } catch (e) { /* it is gone from the page either way */ }
     };
-    el.appendChild(body);
     el.appendChild(x);
     box.appendChild(el);
   }
@@ -13005,7 +13029,7 @@ async function refresh() {
     const j = await r.json();
     lastSessions = j.sessions || [];
     render(lastSessions);
-    renderAlerts(j.alerts || []);
+    renderAlerts(memoryAlert(j.memory_low, lastSessions).concat(j.alerts || []));
     renderSignin(j.signin || null);
   } catch (e) { /* a poll that fails is not worth interrupting anyone over */ }
   nextPoll();
@@ -13392,11 +13416,14 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 log(f'/api/sessions failed: {e!r}')
                 return self._json(500, {'ok': False, 'error': str(e)})
+            avail = available_mem_mb()
+            headroom = container_headroom_mb(droppable=True)
             return self._json(200, {
                 'ok': True,
                 'sessions': sessions,
-                'available_mb': available_mem_mb(),
-                'headroom_mb': container_headroom_mb(droppable=True),
+                'available_mb': avail,
+                'headroom_mb': headroom,
+                'memory_low': memory_low(headroom, avail),
                 'alerts': alerts(),
                 'signin': signin_status(),
                 'retention': retention_text(),
