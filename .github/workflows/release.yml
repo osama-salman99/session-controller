@@ -151,6 +151,9 @@ jobs:
       # A list that stops coming says so; failing polls back off to 15 s.
       - name: A list that stops coming says so
         run: python3 tests/test_poll_offline.py
+      # Stop all leaves the helpers alone, as the Running count does.
+      - name: Stop all stops sessions, not helpers
+        run: python3 tests/test_stop_all_helpers.py
 
       - name: Bake version into the badge
         run: sed -i "s/__OSMOSIS_VERSION__/v${RELEASE_NUMBER}/g" server.py

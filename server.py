@@ -1355,8 +1355,12 @@ def stop_all():
     One at a time through stop(), not one bulk kill, so every session gets its
     stop intent marked and its TERM — a session stopped here must not be
     reported afterwards as having gone down on its own.
+
+    Helpers (a hook's headless `claude -p`, mostly the precompact distiller)
+    are left alone: the page counts them apart from Running, they end on their
+    own, and stopping one mid-run loses the summary it was writing.
     """
-    ids = list(live_sessions())
+    ids = [sid for sid, e in live_sessions().items() if not e.get('helper')]
     if not ids:
         return False, 'Nothing is running.'
     failed = []
@@ -12927,7 +12931,8 @@ document.getElementById('newtitle').onkeydown = e => {
 
 async function stopAll() {
   if (busy) return;
-  const live = lastSessions.filter(s => s.live);
+  // Helpers are not counted in Running and end on their own; the server skips them too.
+  const live = lastSessions.filter(s => s.live && !s.helper);
   if (!live.length) return;
   const names = live.map(s => '<strong>' + esc(s.title) + '</strong>').join(', ');
   const okd = await confirmDialog(
