@@ -11391,17 +11391,26 @@ button.stop:hover:not(:disabled),button.stop:focus-visible:not(:disabled){
 button:active:not(:disabled){transform:scale(.985);transition-duration:90ms}
 /* Waiting is the resting state of a press that landed, not an error — so it
    goes quiet rather than looking broken. Last, so it wins over both fills. */
-/* A full card's button while it waits holds a turning ring, not a word: the
-   state chip says Starting or Stopping, and "Stopping…" ran 13px out of the
-   button. */
-.row>button .spin{display:block;width:16px;height:16px;margin:auto;border-radius:50%;
-  border:2px solid color-mix(in srgb,var(--soft) 28%,transparent);border-top-color:var(--soft);
-  animation:spin .9s linear infinite}
-@keyframes spin{to{transform:rotate(360deg)}}
-@media (prefers-reduced-motion:reduce){.row>button .spin{animation:none}}
 button:disabled{cursor:default;color:var(--soft);
   background:rgba(var(--lift),.05);border-color:rgba(var(--lift),.10);
   box-shadow:none;transform:none}
+/* A full card's button while it waits holds a sign, not a word ("Stopping…"
+   ran 13px out of the button). The two waits must not look alike: starting is a turning ring in the brand colour, the card's own
+   Starting colour; stopping is the stop square in ember, fading in and out as
+   it winds down. Shape, colour and motion all differ, so they tell apart even
+   with motion off. After the plain disabled look, so these tints win. */
+.row>button.boot:disabled{background:color-mix(in srgb,var(--rose) 10%,transparent);
+  border-color:color-mix(in srgb,var(--rose) 30%,transparent)}
+.row>button.stop:disabled{background:color-mix(in srgb,var(--ember) 9%,transparent);
+  border-color:color-mix(in srgb,var(--ember) 26%,transparent)}
+.row>button .spin{display:block;width:16px;height:16px;margin:auto;border-radius:50%;
+  border:2px solid color-mix(in srgb,var(--rose) 24%,transparent);border-top-color:var(--rose);
+  animation:spin .9s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.row>button .halt{display:block;width:12px;height:12px;margin:auto;border-radius:3px;
+  background:color-mix(in srgb,var(--ember) 80%,var(--text));
+  animation:pulse 1.6s ease-in-out infinite}
+@media (prefers-reduced-motion:reduce){.row>button .spin,.row>button .halt{animation:none}}
 /* A running card opens that session in the Claude app when tapped anywhere
    but its Stop button. The link itself is invisible and only there for the
    keyboard; the card's press is the feedback. */
@@ -12556,17 +12565,19 @@ function render(sessions) {
     if (before.has(s.session_id) && was > 0 && s.ctx > 0 && was !== s.ctx) counts.push([row, was, s.ctx, ctxMax(s)]);
 
     const btn = document.createElement('button');
-    // Waiting on a full card: a ring, with the word for screen readers.
-    const wait = word => {
+    // Waiting on a full card: a sign, with the word for screen readers.
+    // Starting turns a ring; stopping fades a stop square.
+    const wait = (word, sign) => {
       if (compact) { btn.textContent = word + '…'; return; }
-      btn.innerHTML = '<span class="spin"></span>';
+      btn.innerHTML = '<span class="' + sign + '"></span>';
       btn.setAttribute('aria-label', word);
     };
     if (boot) {
-      wait('Starting');
+      wait('Starting', 'spin');
+      btn.className = 'boot';
       btn.disabled = true;
     } else if (s.live && stopping.has(s.session_id)) {
-      wait('Stopping');
+      wait('Stopping', 'halt');
       btn.className = 'stop';
       btn.disabled = true;
     } else if (s.compacting) {
