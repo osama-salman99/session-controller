@@ -11466,6 +11466,8 @@ dialog h2{margin:0 0 7px;font-size:18px;font-weight:800;letter-spacing:-.03em}
 dialog p{margin:0;color:var(--soft);font-size:13.5px;font-weight:300;
   line-height:1.5}
 dialog p strong{color:var(--text);font-weight:500}
+dialog p.err{margin-top:9px;color:color-mix(in srgb,var(--ember) 72%,var(--text));font-weight:400}
+dialog input[aria-invalid=true]{border-color:color-mix(in srgb,var(--ember) 60%,transparent)}
 dialog input{width:100%;margin-top:16px;height:46px;padding:0 14px;
   font-family:inherit;font-size:16px;font-weight:500;color:var(--text);
   background:var(--card);
@@ -11736,7 +11738,9 @@ i.g::after { content: ""; position: absolute; top: 0; bottom: 0; left: -200%; wi
       <h2>New session</h2>
       <p>Starts a fresh Claude session on the VPS, bridged to the app.</p>
       <input id="newtitle" maxlength="60" placeholder="What it’s for, e.g. Cart fixes"
-             autocomplete="off" autocapitalize="words" spellcheck="false">
+             autocomplete="off" autocapitalize="words" spellcheck="false"
+             aria-describedby="newerr">
+      <p id="newerr" class="err" role="alert" hidden></p>
     </div>
     <div class="actions">
       <button value="cancel">Cancel</button>
@@ -12893,7 +12897,27 @@ async function startNew(name) {
   toast(j.message || 'Starting…', !j.ok);
   busy = false;
   refresh();
+  return j;
 }
+
+// What would stop a name from starting, said in the dialog while it is still
+// open, so the typed name is not lost to a toast after it closes.
+function newProblem(name) {
+  if (!name) return 'Give it a name first.';
+  if (!TITLE_OK.test(name)) return 'Use letters, digits, spaces and . + # / & ( ) - only, up to 60.';
+  if (lastSessions.some(s => s.title === name)) return '“' + name + '” is already taken. Pick another name.';
+  return '';
+}
+function showNewProblem(msg) {
+  const input = document.getElementById('newtitle'), err = document.getElementById('newerr');
+  err.textContent = msg;
+  err.hidden = !msg;
+  if (msg) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid');
+  // The line makes the dialog taller: rest it above the keyboard again.
+  window.visualViewport?.dispatchEvent(new Event('resize'));
+}
+// A name the server turned down comes back the next time the dialog opens.
+let newDraft = '';
 
 // Start from the search's offer: the search empties and the keyboard goes, so
 // the new card is in sight at the top as it starts.
@@ -12909,7 +12933,8 @@ function startFromSearch(name) {
 async function askNew() {
   const dlg = document.getElementById('newdlg');
   const input = document.getElementById('newtitle');
-  input.value = '';
+  input.value = newDraft;
+  showNewProblem('');
   openModal(dlg);
   input.focus({preventScroll: true});
   const ok = await new Promise(res => {
@@ -12917,16 +12942,27 @@ async function askNew() {
   });
   if (!ok) return;
   const name = input.value.trim();
-  if (!name) { toast('A new session needs a name.', true); return; }
-  startNew(name);
+  if (newProblem(name)) return;
+  newDraft = '';
+  const j = await startNew(name);
+  if (!j.ok) newDraft = name;
 }
 document.getElementById('new').onclick = askNew;
+// Start with a name that cannot start keeps the dialog open and says why.
+function tryStart(e) {
+  const msg = newProblem(document.getElementById('newtitle').value.trim());
+  showNewProblem(msg);
+  if (msg) { e.preventDefault(); document.getElementById('newtitle').focus({preventScroll: true}); return; }
+  closeModal(document.getElementById('newdlg'), 'ok');
+}
+document.getElementById('newok').onclick = tryStart;
+document.getElementById('newtitle').oninput = () => showNewProblem('');
 // Enter in the name field means Start. Left to the form, it presses the first
 // button in it — Cancel — so typing a name and hitting Enter threw it away.
 document.getElementById('newtitle').onkeydown = e => {
   if (e.key !== 'Enter' || e.isComposing) return;
   e.preventDefault();
-  closeModal(document.getElementById('newdlg'), 'ok');
+  tryStart(e);
 };
 
 async function stopAll() {
