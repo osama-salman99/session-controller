@@ -11777,6 +11777,41 @@ function toast(text, bad) {
   }, 6000);
 }
 
+// Every button that changes something posts through here, so a failure reads the same plain way
+// everywhere: no connection, signed out, Sessions restarting, or the server's own reason. It
+// never throws. A reply that is not JSON (Caddy's page while a deploy restarts Sessions) used to
+// surface as "Request failed: SyntaxError: Unexpected token '<'".
+async function post(path, body) {
+  let r;
+  try {
+    r = await fetch(path, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(body || {}),
+    });
+  } catch (e) {
+    return {ok: false, message: navigator.onLine === false
+      ? 'No connection. Try again once you are back online.'
+      : 'Sessions did not answer. Try again in a moment.'};
+  }
+  // Signed out of example.test: the page itself goes to the sign-in, as a poll does.
+  if (r.status === 401) {
+    setTimeout(() => location.reload(), 1500);
+    return {ok: false, message: 'Signed out. Taking you to sign in…'};
+  }
+  let j = null;
+  try { j = await r.json(); } catch (e) { /* not JSON: said below */ }
+  if (!j || typeof j !== 'object') {
+    return {ok: false, message: r.status >= 500 ? 'Sessions is restarting. Try again in a moment.'
+      : 'That did not go through (error ' + r.status + ').'};
+  }
+  if (!j.ok && !j.message) {
+    j.message = r.status === 403 ? 'This sign-in is not allowed to do that.'
+      : j.error ? 'That did not go through: ' + j.error + '.' : 'That did not go through.';
+  }
+  return j;
+}
+
 const CLOCK = '<svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="4.9" fill="none" stroke="currentColor" stroke-width="1.3"/>' +
   '<path d="M6 3.4V6l1.8 1.2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>';
 
@@ -11899,13 +11934,7 @@ function renderAlerts(items) {
     x.onclick = async () => {
       el.remove();
       alertSig = '';   // let the next poll rebuild from whatever is left
-      try {
-        await fetch('/api/dismiss', {
-          method: 'POST',
-          headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({key: a.key}),
-        });
-      } catch (e) { /* it is gone from the page either way */ }
+      await post('/api/dismiss', {key: a.key});   // it is gone from the page either way
     };
     el.appendChild(x);
     box.appendChild(el);
@@ -11960,22 +11989,13 @@ function renderSignin(si) {
   box.appendChild(card);
 }
 
-async function signinPost(path, body) {
-  const r = await fetch(path, {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify(body || {}),
-  });
-  return r.json();
-}
+const signinPost = post;
 
 async function startSignin(btn) {
   signinPick = true;
   btn.disabled = true;
   btn.textContent = 'Starting…';
-  let j;
-  try { j = await signinPost('/api/signin/start'); }
-  catch (e) { j = {ok: false, message: 'Request failed: ' + e}; }
+  const j = await signinPost('/api/signin/start');
   if (!j.ok) {
     toast(j.message || 'Could not start the sign-in.', true);
     btn.disabled = false;
@@ -12017,9 +12037,7 @@ function showSigninSteps(url) {
     if (!code) { input.focus(); return; }
     done.disabled = true;
     done.textContent = 'Checking…';
-    let j;
-    try { j = await signinPost('/api/signin/code', {code}); }
-    catch (err) { j = {ok: false, message: 'Request failed: ' + err}; }
+    const j = await signinPost('/api/signin/code', {code});
     if (j.ok) {
       signinNow = {state: 'ok', ends: null};
       signinPick = null;
@@ -12856,20 +12874,10 @@ const TITLE_OK = /^[\p{L}\p{N}_ .+#\/&()-]{1,60}$/u;
 
 async function startNew(name) {
   busy = true;
-  try {
-    const r = await fetch('/api/new', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({title: name}),
-    });
-    const j = await r.json();
-    toast(j.message || (j.ok ? 'Done.' : 'Failed.'), !j.ok);
-  } catch (e) {
-    toast('Request failed: ' + e, true);
-  } finally {
-    busy = false;
-    refresh();
-  }
+  const j = await post('/api/new', {title: name});
+  toast(j.message || 'Starting…', !j.ok);
+  busy = false;
+  refresh();
 }
 
 // Start from the search's offer: the search empties and the keyboard goes, so
@@ -12923,22 +12931,13 @@ async function stopAll() {
   window._stopAllT = setTimeout(() => { stopping.clear(); refresh(); }, 120000);
   render(lastSessions);
   busy = true;
-  try {
-    const r = await fetch('/api/stop-all', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: '{}',
-    });
-    const j = await r.json();
-    if (!j.ok) stopping.clear();
-    toast(j.message || (j.ok ? 'Stopping…' : 'Failed.'), !j.ok);
-  } catch (e) {
-    stopping.clear();
-    toast('Request failed: ' + e, true);
-  } finally {
-    busy = false;
-    refresh();
-  }
+  const j = await post('/api/stop-all');
+  // Refused: every card goes back to what it was straight away, not at the next poll that
+  // gets through (with no connection, none does).
+  if (!j.ok) { stopping.clear(); render(lastSessions); }
+  toast(j.message || 'Stopping…', !j.ok);
+  busy = false;
+  refresh();
 }
 
 // Redrawn from what the page already has, so the list narrows on the keystroke
@@ -13013,28 +13012,20 @@ async function act(what, s) {
     render(lastSessions);
   }
   pending.add(id);
-  const undo = () => (what === 'resume' ? promoted : stopping).delete(id);
-  try {
-    const r = await fetch('/api/' + what, {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({session_id: s.session_id, title: s.title}),
-    });
-    const j = await r.json();
-    if (!j.ok) undo();
-    // Neither of these needs announcing: the card the press landed on says it
-    // itself, reading "Starting…" at the top of the list or going grey with a
-    // Resume button. A toast on top of that is a second thing to read for news
-    // the eye is already on. Only failures speak up, because nothing else on
-    // screen would say so.
-    if (!j.ok) toast(j.message || 'Failed.', true);
-  } catch (e) {
-    undo();
-    toast('Request failed: ' + e, true);
-  } finally {
-    pending.delete(id);
-    refresh();
+  const j = await post('/api/' + what, {session_id: s.session_id, title: s.title});
+  pending.delete(id);
+  // Neither success needs announcing: the card the press landed on says it
+  // itself, reading "Starting…" at the top of the list or going grey with a
+  // Resume button. A toast on top of that is a second thing to read for news
+  // the eye is already on. Only failures speak up, because nothing else on
+  // screen would say so, and the card goes back at once: left to the next
+  // poll, it said "Starting" for as long as there was no connection.
+  if (!j.ok) {
+    (what === 'resume' ? promoted : stopping).delete(id);
+    render(lastSessions);
+    toast(j.message, true);
   }
+  refresh();
 }
 
 // Every 5 s normally; every second while a card is changing (pressed Resume,

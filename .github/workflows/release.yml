@@ -145,6 +145,9 @@ jobs:
         run: python3 tests/test_memory_low.py
       - name: A repeat open of the page is a 304, only after login
         run: python3 tests/test_page_etag.py
+      # A failed press says why in plain words and its card goes back at once.
+      - name: A failed press is put back and explained
+        run: python3 tests/test_write_errors.py
 
       - name: Bake version into the badge
         run: sed -i "s/__OSMOSIS_VERSION__/v${RELEASE_NUMBER}/g" server.py
