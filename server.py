@@ -13047,23 +13047,45 @@ function changing() {
          lastSessions.some(s => s.starting || justUp(s));
 }
 
+// Polls in a row that got no list. The list on screen then is only the last one that came, so
+// a card says so: at once with no network, after a second miss otherwise (a deploy restarting
+// Sessions takes a few seconds, and one missed poll is not news). Until a poll gets through they
+// come every 15 s, not every second because a card was changing.
+let pollFails = 0, lastAlerts = [];
+function connAlert() {
+  const offline = navigator.onLine === false;
+  if (!pollFails || (pollFails < 2 && !offline)) return [];
+  return [offline
+    ? {key: 'offline', fixed: true, title: 'No connection', message: 'this list may be out of date.'}
+    : {key: 'down', fixed: true, title: 'Sessions isn’t answering', message: 'this list may be out of date. Trying again.'}];
+}
+
 function nextPoll() {
   clearTimeout(timer);
-  if (!document.hidden) timer = setTimeout(refresh, changing() ? 1000 : 5000);
+  if (!document.hidden) {
+    timer = setTimeout(refresh, pollFails >= 2 ? 15000 : pollFails ? 5000 : changing() ? 1000 : 5000);
+  }
 }
 
 async function refresh() {
   try {
     const r = await fetch('/api/sessions', {cache: 'no-store'});
     if (r.status === 401) { location.reload(); return; }
+    if (!r.ok) throw new Error('status ' + r.status);
     const j = await r.json();
+    pollFails = 0;
     lastSessions = j.sessions || [];
     render(lastSessions);
-    renderAlerts(memoryAlert(j.memory_low, lastSessions).concat(j.alerts || []));
+    lastAlerts = memoryAlert(j.memory_low, lastSessions).concat(j.alerts || []);
     renderSignin(j.signin || null);
-  } catch (e) { /* a poll that fails is not worth interrupting anyone over */ }
+  } catch (e) {
+    pollFails++;
+  }
+  renderAlerts(connAlert().concat(lastAlerts));
   nextPoll();
 }
+// Back online: ask at once rather than at the next 15 s try.
+addEventListener('online', () => { if (!document.hidden) refresh(); });
 
 // Poll while the tab is visible. A backgrounded phone tab polling every few
 // seconds is how a control page quietly becomes a battery complaint.

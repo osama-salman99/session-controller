@@ -148,6 +148,9 @@ jobs:
       # A failed press says why in plain words and its card goes back at once.
       - name: A failed press is put back and explained
         run: python3 tests/test_write_errors.py
+      # A list that stops coming says so; failing polls back off to 15 s.
+      - name: A list that stops coming says so
+        run: python3 tests/test_poll_offline.py
 
       - name: Bake version into the badge
         run: sed -i "s/__OSMOSIS_VERSION__/v${RELEASE_NUMBER}/g" server.py
