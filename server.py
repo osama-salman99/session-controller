@@ -11122,13 +11122,24 @@ main{padding-bottom:72px}
 #list>.group-head h2{margin:0;color:var(--soft);
   font-size:12px;font-weight:800;letter-spacing:.12em;text-transform:uppercase}
 #list>.group-head .n{margin-left:4px;color:var(--text);letter-spacing:0}
-/* Stop all: a quiet ember word by the Running count, its 44pt reach kept by a
-   layer under it rather than by height, so the heading does not grow. */
-#list>.group-head .all{position:relative;margin:0;padding:0 2px;border:0;background:none;
-  font:inherit;font-size:13px;font-weight:600;cursor:pointer;touch-action:manipulation;
-  color:color-mix(in srgb,var(--ember) 70%,var(--text));-webkit-tap-highlight-color:transparent}
-#list>.group-head .all::before{content:'';position:absolute;inset:-12px -10px}
-#list>.group-head .all:active{opacity:.6}
+/* Stop all: each card's Stop at a smaller size (the same ember outline), its
+   right edge on the Stop buttons' column below it. A bare red word there read
+   as stray text, out of line with everything. Negative
+   margins keep the heading's height; a layer under it keeps the 44pt reach. */
+#list>.group-head .all{position:relative;flex:none;height:28px;margin:-4px 15px -4px 0;padding:0 12px;
+  border-radius:9px;border:1px solid color-mix(in srgb,var(--ember) 34%,transparent);
+  background:color-mix(in srgb,var(--ember) 13%,transparent);
+  font:inherit;font-size:13px;font-weight:700;letter-spacing:-.01em;line-height:1;
+  cursor:pointer;touch-action:manipulation;
+  color:color-mix(in srgb,var(--ember) 66%,var(--text));-webkit-tap-highlight-color:transparent;
+  transition:background .22s ease,border-color .22s ease,color .22s ease}
+#list>.group-head .all::before{content:'';position:absolute;inset:-8px -6px}
+@media (hover:hover) and (pointer:fine){
+#list>.group-head .all:hover,#list>.group-head .all:focus-visible{
+  background:var(--ember);border-color:var(--ember);color:#190D07}}
+#list>.group-head .all:active{transform:scale(.97);transition-duration:90ms}
+@media (min-width:560px){#list>.group-head .all{margin-right:17px}}
+@media (min-width:860px){#list>.group-head .all{margin-right:20px}}
 /* Older: the heading is the button that opens and closes the fold. */
 #list>.group-head.fold h2{flex:1}
 #list>.group-head.fold button{width:100%;min-height:44px;margin:-12px 0;padding:0;border:0;background:none;
@@ -11259,6 +11270,7 @@ main{padding-bottom:72px}
 .state.wait{--s:var(--ember)}
 .state.shell{--s:var(--violet)}
 .state.starting{--s:var(--rose)}
+.state.stopping{--s:var(--ember)}
 .state.limit{--s:var(--soft)}
 /* On hold: idle between turns but mid-task, waiting on another session or a
    deploy. Amber like Busy, because it is not done and not to be closed. */
@@ -11379,6 +11391,14 @@ button.stop:hover:not(:disabled),button.stop:focus-visible:not(:disabled){
 button:active:not(:disabled){transform:scale(.985);transition-duration:90ms}
 /* Waiting is the resting state of a press that landed, not an error — so it
    goes quiet rather than looking broken. Last, so it wins over both fills. */
+/* A full card's button while it waits holds a turning ring, not a word: the
+   state chip says Starting or Stopping, and "Stopping…" ran 13px out of the
+   button. */
+.row>button .spin{display:block;width:16px;height:16px;margin:auto;border-radius:50%;
+  border:2px solid color-mix(in srgb,var(--soft) 28%,transparent);border-top-color:var(--soft);
+  animation:spin .9s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.row>button .spin{animation:none}}
 button:disabled{cursor:default;color:var(--soft);
   background:rgba(var(--lift),.05);border-color:rgba(var(--lift),.10);
   box-shadow:none;transform:none}
@@ -12518,11 +12538,17 @@ function render(sessions) {
     if (before.has(s.session_id) && was > 0 && s.ctx > 0 && was !== s.ctx) counts.push([row, was, s.ctx, ctxMax(s)]);
 
     const btn = document.createElement('button');
+    // Waiting on a full card: a ring, with the word for screen readers.
+    const wait = word => {
+      if (compact) { btn.textContent = word + '…'; return; }
+      btn.innerHTML = '<span class="spin"></span>';
+      btn.setAttribute('aria-label', word);
+    };
     if (boot) {
-      btn.textContent = 'Starting…';
+      wait('Starting');
       btn.disabled = true;
     } else if (s.live && stopping.has(s.session_id)) {
-      btn.textContent = 'Stopping…';
+      wait('Stopping');
       btn.className = 'stop';
       btn.disabled = true;
     } else if (s.compacting) {
@@ -12718,6 +12744,7 @@ function justUp(s) {
 
 function statePill(s) {
   if (booting(s)) return '<span class="state starting">Starting</span>';
+  if (s.live && stopping.has(s.session_id)) return '<span class="state stopping">Stopping</span>';
   if (s.limit_until) {
     // Hit the usage limit; the server continues it by itself at this time.
     const at = new Date(s.limit_until * 1000);

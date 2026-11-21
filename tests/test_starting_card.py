@@ -72,6 +72,7 @@ for name in ('booting', 'CLOCK', 'STATES'):
 # esc() needs a DOM; a stand-in that escapes the same way.
 src['esc'] = "function esc(t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }"
 js = '\n'.join(src[k] for k in ('esc', 'ago', 'CLOCK', 'STATES', 'justUp', 'booting', 'statePill', 'whenChip')) + '''
+const stopping = new Set();   // rows the user pressed Stop on; none here
 const out = [];
 for (const [phase, s] of STEPS) {
   const text = h => h.replace(/<[^>]*>/g, '');
