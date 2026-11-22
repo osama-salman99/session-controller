@@ -11288,6 +11288,11 @@ main{padding-bottom:72px}
 /* On hold: idle between turns but mid-task, waiting on another session or a
    deploy. Amber like Busy, because it is not done and not to be closed. */
 .state.hold{--s:var(--amber)}
+/* The list drawn from the phone's own copy while the server has not answered yet: what a running
+   session is doing right now is not known, so its dot and state show grey, not a colour that may be
+   out of date. Only if the answer is late (150 ms); it is usually in before the opening is over. */
+html.unsure .row.on .dot{background:color-mix(in srgb,var(--soft) 38%,transparent);box-shadow:none;animation:none}
+html.unsure .row.on .state{--s:var(--soft)}
 /* By day the pills sit on pale glass tinted by their own colour, where 72% of the state colour read
    2.7:1 (Busy, On hold) and 4.3:1 (Idle), measured on the real pixels. The same hues, darker, pass. */
 @media (prefers-color-scheme:light){
@@ -13092,13 +13097,22 @@ addEventListener('keydown', e => {
 });
 
 async function act(what, s) {
+  let unsure = false;
+  if (freshDone) {
+    // The rows on screen are the phone's copy: act on the session as the server has it. If the
+    // server still has not answered, a Stop always asks, as the copy may call a busy session idle.
+    await Promise.race([freshWait, new Promise(r => setTimeout(r, 3000))]);
+    s = current(s);
+    unsure = !!freshDone;
+    if (what === 'stop' ? !s.live : s.live || s.starting) return;
+  }
   const id = s.session_id;
   if (pending.has(id) || promoted.has(id) || stopping.has(id)) return;
   // Stopping is the one action that destroys something: the session goes away
   // and whatever it was in the middle of goes with it. A session that is idle,
   // waiting on nobody and running no command has nothing to lose, so it stops
   // straight away; anything else asks first.
-  if (what === 'stop' && !(s.status === 'idle' && !s.commands && !s.waiting)) {
+  if (what === 'stop' && (unsure || !(s.status === 'idle' && !s.commands && !s.waiting))) {
     const okd = await confirmDialog(
       'Stop this session?',
       'Stops <strong>' + esc(s.title) + '</strong>. Its history is kept, so you '
@@ -13158,6 +13172,51 @@ function changing() {
 // Sessions takes a few seconds, and one missed poll is not news). Until a poll gets through they
 // come every 15 s, not every second because a card was changing.
 let pollFails = 0, lastAlerts = [];
+
+// The list this phone was last shown is kept on the phone (osmosisSnap, shared by the apps, only as
+// the home-screen app), so opening the app draws it at once instead of waiting a round trip for it.
+// Names, order and figures are kept for a day. What a session is doing right now is live, so the
+// kept rows count as not yet sure until the server answers: their state greys if the answer is late,
+// and a Stop or Resume pressed meanwhile waits for it, since a session the copy calls idle may be
+// busy now (an idle one stops without asking). What is only true for the moment (starting,
+// compacting) is never kept. Alerts and the sign-in are never drawn from the copy.
+const KEPT_FOR = 864e5, NOT_KEPT = ['starting', 'compacting'];
+let keptText = null, drawnKept = null, keptWrittenAt = 0, unsureT = 0, screenStale = false, freshDone = null, freshWait = Promise.resolve();
+function slimList(sessions) {
+  return JSON.stringify(sessions.map(s => { const o = {...s}; for (const k of NOT_KEPT) delete o[k]; return o; }));
+}
+// Which cards there are, in which order and which part of the list: an answer of the same shape
+// only changes cards in place, which is safe mid-opening.
+const listShape = sessions => sessions.map(s => s.session_id + (s.live ? (s.helper ? ':h' : ':r') : '')).join();
+// What the running sessions are doing: when the answer says the same as the copy on screen, nothing
+// shown is wrong, only figures are behind.
+const liveStates = sessions => JSON.stringify(sessions.filter(s => s.live)
+  .map(s => [s.session_id, s.status, s.waiting, s.commands, s.error, s.limit_until]));
+// Written when the list changed, at most every 30 s while it keeps changing, and when the app goes away.
+function keepKept(force) {
+  if (!keptText || !window.osmosisSnap || (!force && Date.now() - keptWrittenAt < 30000)) return;
+  keptWrittenAt = Date.now();
+  try { window.osmosisSnap.keep('sessions', keptText); } catch (e) {}
+}
+function forgetKept() {
+  keptText = null;
+  try { if (window.osmosisSnap) window.osmosisSnap.forget(); } catch (e) {}
+}
+function notFresh() {
+  if (!freshDone) freshWait = new Promise(r => { freshDone = r; });
+  screenStale = true;
+  clearTimeout(unsureT);
+  unsureT = setTimeout(() => { if (screenStale) document.documentElement.classList.add('unsure'); }, 150);
+}
+// The server has answered: actions go by its list from now on.
+function dataFresh() { if (freshDone) { freshDone(); freshDone = null; } }
+// ...and the screen says nothing that is out of date.
+function nowFresh() {
+  dataFresh();
+  screenStale = false;
+  clearTimeout(unsureT);
+  document.documentElement.classList.remove('unsure');
+}
 function connAlert() {
   const offline = navigator.onLine === false;
   if (!pollFails || (pollFails < 2 && !offline)) return [];
@@ -13184,12 +13243,34 @@ function early(name, url) {
 async function refresh() {
   try {
     const r = await early('sessions', '/api/sessions');
+    if (r.status === 401 || r.status === 403) forgetKept();
     if (r.status === 401) { location.reload(); return; }
     if (!r.ok) throw new Error('status ' + r.status);
     const j = await r.json();
     pollFails = 0;
     lastSessions = j.sessions || [];
-    render(lastSessions);
+    const text = slimList(lastSessions), was = drawnKept;
+    if (text !== keptText) { const first = keptText === null || was !== null; keptText = text; keepKept(first); }
+    if (was === null) render(lastSessions);
+    else {
+      drawnKept = null;
+      // The same answer as the copy on screen changes nothing. One with the same cards in the same
+      // places is drawn at once: only figures and states change, in place. One that moves cards is
+      // drawn once the opening is over, so no card changes place mid-move, and the copy's order is
+      // not held then: the server's goes straight in. Until then the states stay grey, unless the
+      // answer says the same about them.
+      if (text !== was) {
+        const kept = JSON.parse(was);
+        dataFresh();
+        if (listShape(lastSessions) !== listShape(kept)) {
+          if (liveStates(lastSessions) === liveStates(kept)) nowFresh();
+          await new Promise(afterOpening);
+        }
+        drawnOrder = []; drawnGroup = new Map();
+        render(lastSessions);
+      }
+    }
+    nowFresh();
     if (!placed) placeBack();
     lastAlerts = memoryAlert(j.memory_low, lastSessions).concat(j.alerts || []);
     renderSignin(j.signin || null);
@@ -13206,17 +13287,24 @@ addEventListener('online', () => { if (!document.hidden) refresh(); });
 // seconds is how a control page quietly becomes a battery complaint.
 // The drifting light behind the cards stops with it, for the same reason: a
 // 48-second animation nobody is looking at is still compositing every frame.
+let hiddenAt = 0, shownAt = 0;
 function schedule() {
+  // A return fires both the page coming back and it showing again: one ask is enough.
+  if (!document.hidden && Date.now() - shownAt < 500) return;
   clearTimeout(timer);
   document.getElementById('field').classList.toggle('rest', document.hidden);
-  if (!document.hidden) {
-    refresh();
-    // The server keeps its list a second old only while a page is open, and
-    // this first answer may be the copy from before; the fresh one is ready
-    // within the second.
-    clearTimeout(window._freshT);
-    window._freshT = setTimeout(refresh, 1200);
-  }
+  if (document.hidden) { hiddenAt = Date.now(); return; }
+  shownAt = Date.now();
+  // Back after more than half a minute away: the list on screen is as old as that, so its states
+  // count as not yet sure until the answer, and its "ago" labels catch up at once.
+  if (hiddenAt && shownAt - hiddenAt > 30000 && lastSessions.length) { notFresh(); render(lastSessions); }
+  hiddenAt = 0;
+  refresh();
+  // The server keeps its list a second old only while a page is open, and
+  // this first answer may be the copy from before; the fresh one is ready
+  // within the second.
+  clearTimeout(window._freshT);
+  window._freshT = setTimeout(refresh, 1200);
 }
 document.addEventListener('visibilitychange', schedule);
 // Back from a session can bring this page back from the back/forward cache,
@@ -13273,7 +13361,25 @@ function placeBack() {
 }
 scroller.addEventListener('scroll', keepPlaceSoon, {passive: true});
 addEventListener('pagehide', keepPlace);
-document.addEventListener('visibilitychange', () => { if (document.hidden) keepPlace(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { keepPlace(); keepKept(true); } });
+addEventListener('pagehide', () => keepKept(true));
+
+// Opened from the home screen: the list this phone was last shown goes up at once, and the opening
+// starts on it instead of on the grey placeholders; the server's answer then updates it in place.
+(() => {
+  let t = null;
+  try { t = window.osmosisSnap ? window.osmosisSnap.get('sessions', KEPT_FOR) : null; } catch (e) {}
+  if (!t) return;
+  try {
+    const kept = JSON.parse(t);
+    if (!Array.isArray(kept) || !kept.length) return;
+    keptText = t; drawnKept = t; lastSessions = kept;
+    notFresh();
+    render(kept);
+    placeBack();
+    window.osmosisSnap.drawn();
+  } catch (e) {}
+})();
 
 schedule();
 
@@ -13294,13 +13400,7 @@ schedule();
     reset.hidden = left >= LOW;
     return {low: left < LOW, text: name + ' ' + left + '% left, resets in ' + when};
   };
-  const load = async () => {
-    try {
-      const r = await early('limits', '/api/limits');
-      if (!r.ok) return;
-      const L = (await r.json()).limits;
-      if (!L || !(L.fetched > 0)) { box.hidden = true; return; }
-      await customElements.whenDefined('usage-bar');
+  const draw = L => {
       const a = fill(document.getElementById('q-5h'), L.five_h || {}, '5-hour');
       const b = fill(document.getElementById('q-7d'), L.seven_d || {}, 'Weekly');
       box.className = 'quota' + (L.status === 'rejected' ? ' bad'
@@ -13310,8 +13410,35 @@ schedule();
       box.setAttribute('aria-label', label);
       box.title = L.ok ? label : 'Last check failed, showing the previous reading';
       box.hidden = false;
+  };
+  const unskel = () => { const k = document.getElementById('quotaskel'); if (k) k.remove(); };
+  // The last reading, kept on the phone like the list, goes up as soon as the bar can draw, so the
+  // opening does not wait on the placeholder strip; the fresh reading then slides the bars over.
+  // Under half an hour old only: Health reads the usage once a minute.
+  let answered = false, keptShown = false;
+  try {
+    const t = window.osmosisSnap ? window.osmosisSnap.get('limits', 1800e3) : null;
+    const L = t && JSON.parse(t);
+    if (L && L.fetched > 0) customElements.whenDefined('usage-bar').then(() => {
+      if (answered) return;
+      try { draw(L); unskel(); keptShown = true; } catch (e) {}
+    });
+  } catch (e) {}
+  const load = async () => {
+    try {
+      const r = await early('limits', '/api/limits');
+      if (r.status === 401 || r.status === 403) forgetKept();
+      if (!r.ok) return;
+      const L = (await r.json()).limits;
+      answered = true;
+      if (!L || !(L.fetched > 0)) { box.hidden = true; return; }
+      try { if (window.osmosisSnap) window.osmosisSnap.keep('limits', JSON.stringify(L)); } catch (e) {}
+      await customElements.whenDefined('usage-bar');
+      // Over the kept reading the bars slide once the opening is over, not mid-move.
+      if (keptShown) await new Promise(afterOpening);
+      draw(L);
     } catch (e) { /* no strip is better than a wrong one */ }
-    finally { const k = document.getElementById('quotaskel'); if (k) k.remove(); }
+    finally { unskel(); }
   };
   const go = () => {
     clearInterval(qtimer);

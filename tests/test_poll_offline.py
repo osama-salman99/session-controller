@@ -50,6 +50,7 @@ globalThis.clearTimeout = () => {};
 const changing = () => cardChanging;
 const render = () => {};
 let placed = true; const placeBack = () => {};   // the list's place is tested in test_place_kept.py
+let keptText = null, drawnKept = null; const slimList = () => '', keepKept = () => {}, forgetKept = () => {}, nowFresh = () => {};   // the kept copy is tested in test_kept_list.py
 const renderSignin = () => {};
 const memoryAlert = () => [];
 const renderAlerts = items => out.alerts.push(items.map(a => a.title));

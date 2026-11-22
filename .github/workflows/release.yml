@@ -138,6 +138,9 @@ jobs:
       # A reload after iOS threw the app away puts the list back where it was.
       - name: Test the list keeps its place across a reload
         run: python3 tests/test_place_kept.py
+      # Opening draws the list the phone was last shown, and that copy never lets a Stop skip its question.
+      - name: Test the kept list on opening
+        run: python3 tests/test_kept_list.py
 
       # Stopped sessions over a week old fold under Older; search still finds them.
       - name: Test older sessions fold away

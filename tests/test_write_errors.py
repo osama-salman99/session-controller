@@ -39,6 +39,7 @@ let toTop = false, lastSessions = [];
 let toasts = [], draws = [];
 const toast = (t, bad) => toasts.push([t, !!bad]);
 const render = () => draws.push(promoted.size + stopping.size);
+let freshDone = null;   // a list the server answered: the kept copy's wait is tested in test_kept_list.py
 const refresh = () => {};
 const holdHeight = () => {};   // the page keeps a stopping card's height; no cards here
 const esc = s => s;
