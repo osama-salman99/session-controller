@@ -12504,14 +12504,15 @@ function render(sessions) {
     // into the other mid-slide.
     const reshaped = old && old.classList.contains('compact') !== fresh.classList.contains('compact');
     if (reshaped) swapped.add(id);
-    if (!old || old.tagName !== fresh.tagName || reshaped) { fresh.dataset.sig = sig; next.push(fresh); return; }
+    if (!old || old.tagName !== fresh.tagName || reshaped) { fresh.dataset.sig = sig; next.push(fresh); return fresh; }
     if (old.dataset.sig !== sig) {
       old.className = fresh.className;
       old.title = fresh.title;
-      old.replaceChildren(...fresh.childNodes);
+      morph(old, fresh);
       old.dataset.sig = sig;
     }
     next.push(old);
+    return old;
   };
   let headed = '';
   const nRun = sessions.filter(s => (group.get(s.session_id) || 'stop') === 'run').length;
@@ -12601,7 +12602,7 @@ function render(sessions) {
         ctxGauge(s.ctx, ctxMax(s)) + ctxHero(s.ctx, ctxMax(s)) + '</div>';
     paintTitle(row.querySelector('.title'), s.title, hits.get(s.session_id));
     const was = drawnCtx.get(s.session_id);
-    if (before.has(s.session_id) && was > 0 && s.ctx > 0 && was !== s.ctx) counts.push([row, was, s.ctx, ctxMax(s)]);
+    const counted = before.has(s.session_id) && was > 0 && s.ctx > 0 && was !== s.ctx;
 
     const btn = document.createElement('button');
     // Waiting on a full card: a sign, with the word for screen readers.
@@ -12651,7 +12652,9 @@ function render(sessions) {
       // whatever used to be there.
       open.addEventListener('click', e => { if (justMoved()) e.preventDefault(); });
     }
-    keep(row);
+    // The count-up runs on the card on screen, which keeps its own figure and gauge.
+    const shown = keep(row);
+    if (counted) counts.push([shown, was, s.ctx, ctxMax(s)]);
   }
   // A search that names no session offers to start one under that name: the
   // name is already typed, so it is one tap instead of New, typing it again
@@ -12706,6 +12709,29 @@ function render(sessions) {
   slideFrom(before);
 }
 
+// A changed row takes the new insides into the elements it already has: a
+// text that changed is rewritten, a part that is new is added and one that
+// went is taken away, and everything else stays the very same element. Moving
+// the freshly built insides in instead put a new title, new chips and a new
+// gauge on screen at every change (a running card's memory changes on every
+// poll), so the gauge's width could not slide and anything watching the page
+// saw each part vanish and reappear.
+function morph(old, fresh) {
+  let at = old.firstChild;
+  for (const f of [...fresh.childNodes]) {
+    if (at && at.nodeType === f.nodeType && (f.nodeType !== 1 || at.tagName === f.tagName)) {
+      if (f.nodeType === 1) {
+        for (const a of [...at.attributes]) if (!f.hasAttribute(a.name)) at.removeAttribute(a.name);
+        for (const a of [...f.attributes]) if (at.getAttribute(a.name) !== a.value) at.setAttribute(a.name, a.value);
+        if (at.onclick !== f.onclick) at.onclick = f.onclick;   // a button acts as the new draw says
+        morph(at, f);
+      } else if (at.nodeValue !== f.nodeValue) at.nodeValue = f.nodeValue;
+      at = at.nextSibling;
+    } else old.insertBefore(f, at);
+  }
+  while (at) { const n = at.nextSibling; old.removeChild(at); at = n; }
+}
+
 // A context reading that changed counts up (or down) to its new figure, and
 // its gauge grows from where it was, rather than both jumping.
 function countUp(counts) {
@@ -12724,7 +12750,8 @@ function countUp(counts) {
     if (!text || text.nodeType !== 3 || a === b) return;
     const t0 = performance.now();
     const step = now => {
-      const t = Math.min(1, (now - t0) / 450), e = 1 - Math.pow(1 - t, 3);
+      // A frame's time can be a little before t0 (it is when the frame began): never count below the start.
+      const t = Math.max(0, Math.min(1, (now - t0) / 450)), e = 1 - Math.pow(1 - t, 3);
       if (!text.isConnected) return;
       text.nodeValue = Math.round(a + (b - a) * e) + 'k';
       if (t < 1) requestAnimationFrame(step);

@@ -132,6 +132,9 @@ jobs:
       # A poll redraws only rows that changed, so a tap is never lost mid-press.
       - name: Test unchanged rows keep their elements
         run: python3 tests/test_rows_kept.py
+      # A changed row takes its new insides into the elements it has, so nothing on it flickers.
+      - name: Test changed rows update in place
+        run: python3 tests/test_rows_morph.py
 
       # Stopped sessions over a week old fold under Older; search still finds them.
       - name: Test older sessions fold away
