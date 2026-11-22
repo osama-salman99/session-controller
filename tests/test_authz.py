@@ -363,6 +363,7 @@ def main():
         check('anonymous: the page redirects to the login',
               s == 302 and h.get('location', '').startswith('https://auth.example.test/?next=https%3A%2F%2F'
                                                              'session.example.test%2F'), (s, h.get('location')))
+        check('the login redirect is never kept by the phone', h.get('cache-control') == 'no-store', h.get('cache-control'))
         s, h, b = request(port, 'GET', '/api/sessions')
         check('anonymous: the API says not signed in', s == 401, s)
         s, h, b = request(port, 'POST', '/api/stop', body=b'{"session_id": "s4"}')

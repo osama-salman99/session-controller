@@ -13764,6 +13764,8 @@ class Handler(BaseHTTPRequestHandler):
             if self._proxied() and not path.startswith('/api/'):
                 self.send_response(302)
                 self.send_header('Location', AUTH_URL + '?next=' + quote(self._here(), safe=''))
+                # Never kept: a phone reopening a kept redirect would be sent to sign in when it is not needed.
+                self.send_header('Cache-Control', 'no-store')
                 self.send_header('Content-Length', '0')
                 self.end_headers()
             else:
