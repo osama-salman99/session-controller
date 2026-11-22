@@ -13030,7 +13030,10 @@ async function stopAll() {
 document.getElementById('q').oninput = () => render(lastSessions);
 // Esc clears the field before it gives up focus, which is the order someone
 // pressing it wants: the first press puts the whole list back.
+// The keyboard's search key has nothing left to do (the list narrows as you
+// type), so it puts the keyboard away and leaves the results to look at. Not while a word is still being composed (Japanese, Chinese).
 document.getElementById('q').onkeydown = e => {
+  if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); e.target.blur(); return; }
   if (e.key !== 'Escape') return;
   if (e.target.value) { e.target.value = ''; render(lastSessions); }
   else e.target.blur();

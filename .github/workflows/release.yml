@@ -106,6 +106,9 @@ jobs:
       # The search box's x puts the phone's keyboard away.
       - name: Test the search x hides the keyboard
         run: python3 tests/test_clear_hides_keyboard.py
+      # The keyboard's search key puts the keyboard away.
+      - name: Test the search key hides the keyboard
+        run: python3 tests/test_search_key_hides_keyboard.py
 
       - name: Test every part of a short row has a place
         run: python3 tests/test_compact_row_areas.py
