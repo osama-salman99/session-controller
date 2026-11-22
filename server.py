@@ -11162,7 +11162,7 @@ main{padding-bottom:72px}
 #list>.group-head.fold.open svg{transform:rotate(180deg)}
 #list>.group-head.fold button:disabled svg{display:none}
 @media (prefers-reduced-motion:reduce){#list>.group-head.fold svg{transition:none}}
-.row.compact{grid-column:1/-1;padding:9px 9px 9px 14px;border-radius:16px;
+.row.compact{grid-column:1/-1;padding-top:9px;padding-bottom:9px;border-radius:16px;
   grid-template-columns:auto minmax(0,1fr) auto auto;
   grid-template-rows:auto auto;
   grid-template-areas:
@@ -11187,7 +11187,9 @@ main{padding-bottom:72px}
   .row.compact .mem{grid-area:gauge;justify-self:end;align-self:start;
     margin:3px 12px 0 12px;font-size:12px}
   .row.compact .meta:has(.mem) .gauge{display:none}}
-.row.compact>button{grid-row:1/3;margin:0;width:auto;padding:0 18px}
+/* Resume is the same size, and the same distance from the edge, as a running
+   card's Stop: the two sat side by side 82 and 95px wide, 15 and 10px in. Only a longer word ("Compacting…") makes it wider. */
+.row.compact>button{grid-row:1/3;margin:0;width:auto;min-width:var(--btn-w)}
 .row.compact>button.go{color:color-mix(in srgb,var(--rose) 80%,var(--text));
   background:color-mix(in srgb,var(--rose) 13%,transparent);
   border-color:color-mix(in srgb,var(--rose) 36%,transparent)}
@@ -11197,6 +11199,7 @@ main{padding-bottom:72px}
 
 .row{
   position:relative;isolation:isolate;overflow:hidden;
+  --btn-w:92px;                     /* every card's button, Stop or Resume */
   --c:var(--violet);--lit:.06;      /* not running: the tile is there, unlit */
   padding:13px 14px;border-radius:20px;
   background:var(--card);
@@ -11208,7 +11211,7 @@ main{padding-bottom:72px}
      Stop sits to the right of the name and facts, out of the bar's way. */
   /* The right column is one width on every card, so the Stops line up and
      every bar ends at the same place whatever its figure. */
-  display:grid;grid-template-columns:auto minmax(0,1fr) 96px;
+  display:grid;grid-template-columns:auto minmax(0,1fr) calc(var(--btn-w) + 14px);
   grid-template-rows:auto auto auto;
   grid-template-areas:
     "dot title btn"
@@ -11552,7 +11555,7 @@ dialog .actions button.danger:hover{background:var(--ember);
   .row .facts{font-size:12.5px}
   .row .mem{font-size:12.5px}
   /* Wide screens: the stopped ones fill the columns as short tiles. */
-  .row.compact{grid-column:auto;padding:11px 11px 11px 16px}
+  .row.compact{grid-column:auto;padding-top:11px;padding-bottom:11px}
   .row.compact .title{font-size:15px}
   .row.compact .ctxbig{margin-top:0;font-size:15px}
   .row.compact .gauge{margin-top:6px}

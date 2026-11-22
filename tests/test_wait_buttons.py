@@ -69,7 +69,7 @@ for what, text, html, aria, state in json.loads(r.stdout):
         continue
     word = what.capitalize()
     sign = {'starting': 'spin', 'stopping': 'halt'}[what]
-    check(f'{what}: no word in the 82px button, its own sign', text == '' and f'class="{sign}"' in html, (text, html))
+    check(f'{what}: no word in the 92px button, its own sign', text == '' and f'class="{sign}"' in html, (text, html))
     check(f'{what}: screen readers still hear "{word}"', aria == word, aria)
     check(f'{what}: the state chip says "{word}"', state == word, state)
 
@@ -112,6 +112,20 @@ for width in ('560', '860'):
 for k in pads:
     want = f'{int(pads[k]) + 1}px'
     check(f'Stop all lines up with the Stop buttons ({k})', alls[k] == want, (alls[k], want))
+
+# 3. A stopped row's Resume is the same size and as far from the card's edge as a
+# running card's Stop (they were 95 and 82px wide, 10 and 15px in).
+btn_w = re.search(r'\n\.row\{[^}]*--btn-w:(\d+)px', css)
+col = re.search(r'grid-template-columns:auto minmax\(0,1fr\) (calc[^;]*|\d+px);', css)
+gap = re.search(r'\n\.row>button\{[^}]*margin:0 0 0 (\d+)px', css)
+check('one button width for every card', btn_w, None)
+check('a running card\'s Stop fills that width', col and gap and col.group(1) == f'calc(var(--btn-w) + {gap.group(1)}px)',
+      (col and col.group(1), gap and gap.group(1)))
+short = re.search(r'\n\.row\.compact>button\{([^}]*)\}', css)
+check('a stopped row\'s Resume is at least that wide', short and 'min-width:var(--btn-w)' in short.group(1)
+      and not re.search(r'(?:^|;)padding', short.group(1)), short and short.group(1))
+sides = [r for r in re.findall(r'\.row\.compact\{([^}]*)\}', css) if re.search(r'(?:^|[;{\s])padding(-left|-right)?:', r)]
+check('a stopped row keeps the card\'s side padding', not sides, sides)
 
 print('all good' if not bad else f'{bad} failed')
 sys.exit(1 if bad else 0)
