@@ -13190,6 +13190,7 @@ async function refresh() {
     pollFails = 0;
     lastSessions = j.sessions || [];
     render(lastSessions);
+    if (!placed) placeBack();
     lastAlerts = memoryAlert(j.memory_low, lastSessions).concat(j.alerts || []);
     renderSignin(j.signin || null);
   } catch (e) {
@@ -13221,6 +13222,59 @@ document.addEventListener('visibilitychange', schedule);
 // Back from a session can bring this page back from the back/forward cache,
 // as it was: catch up on the list at once rather than at the next poll.
 addEventListener('pageshow', e => { if (e.persisted) schedule(); });
+
+// Runs once the shared opening is over (at once when it does not play).
+function afterOpening(fn) {
+  const done = window.osmosisStartDone;
+  if (done && typeof done.then === 'function') done.then(fn, fn); else fn();
+}
+
+// Where the list was, kept for this tab. iOS throws a home-screen app away after a while in the
+// background and opening it again reloads the page, which put the list back at the top. The row at
+// the top of the screen (and how far below the top it sits) and the scroll offset are kept the
+// moment the list moves, at most every 100 ms and once more when it stops, and when the page goes
+// away; the first draw puts the list back there. Only the offset is kept while the opening plays,
+// since the rows are measured mid-move then.
+const PLACE = 'sessions-place', PLACE_FOR = 3600e3;
+const scroller = document.getElementById('page');
+let placed = false, keptAt = 0, keepT = 0, openingOver = false;
+afterOpening(() => { openingOver = true; });
+function topRow() {
+  const top = scroller.getBoundingClientRect().top;
+  for (const el of list.children) {
+    if (!el.dataset.id || el.classList.contains('leaving')) continue;
+    const r = el.getBoundingClientRect();
+    if (r.bottom > top + 1) return {id: el.dataset.id, off: r.top - top};
+  }
+  return null;
+}
+function keepPlace() {
+  clearTimeout(keepT);
+  keptAt = Date.now();
+  if (!placed) return;   // nothing drawn yet: the place kept from before still stands
+  try {
+    sessionStorage.setItem(PLACE, JSON.stringify({at: keptAt, y: scroller.scrollTop,
+      row: openingOver && scroller.scrollTop > 0 ? topRow() : null}));
+  } catch (e) {}
+}
+function keepPlaceSoon() {
+  clearTimeout(keepT);
+  const wait = 100 - (Date.now() - keptAt);
+  if (wait <= 0) keepPlace(); else keepT = setTimeout(keepPlace, wait);
+}
+function placeBack() {
+  placed = true;
+  let p = null;
+  try { p = JSON.parse(sessionStorage.getItem(PLACE) || 'null'); } catch (e) {}
+  if (!p || !(p.y > 0) || Date.now() - p.at > PLACE_FOR) return;
+  const el = p.row && [...list.children].find(x => x.dataset.id === p.row.id && !x.classList.contains('leaving'));
+  if (el) scroller.scrollTop += el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - p.row.off;
+  else scroller.scrollTop = p.y;
+}
+scroller.addEventListener('scroll', keepPlaceSoon, {passive: true});
+addEventListener('pagehide', keepPlace);
+document.addEventListener('visibilitychange', () => { if (document.hidden) keepPlace(); });
+
 schedule();
 
 // Plan usage strip. Health re-reads the quota once a minute, so asking more

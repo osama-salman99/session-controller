@@ -49,6 +49,7 @@ globalThis.setTimeout = (f, ms) => { out.delays.push(ms); return 0; };
 globalThis.clearTimeout = () => {};
 const changing = () => cardChanging;
 const render = () => {};
+let placed = true; const placeBack = () => {};   // the list's place is tested in test_place_kept.py
 const renderSignin = () => {};
 const memoryAlert = () => [];
 const renderAlerts = items => out.alerts.push(items.map(a => a.title));

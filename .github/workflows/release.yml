@@ -135,6 +135,9 @@ jobs:
       # A changed row takes its new insides into the elements it has, so nothing on it flickers.
       - name: Test changed rows update in place
         run: python3 tests/test_rows_morph.py
+      # A reload after iOS threw the app away puts the list back where it was.
+      - name: Test the list keeps its place across a reload
+        run: python3 tests/test_place_kept.py
 
       # Stopped sessions over a week old fold under Older; search still finds them.
       - name: Test older sessions fold away
