@@ -43,7 +43,7 @@ asked about at osmosis-auth (AUTH_ME_URL) and, without the privilege, gets a
 """
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import quote, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 import urllib.request
 import base64
 import calendar
@@ -13216,6 +13216,34 @@ schedule();
 # Cloudflare drops every ETag on an HTML page (it may rewrite HTML) but passes Last-Modified, so
 # the phone revalidates with If-Modified-Since. That date is when this process started, not the
 # file's: a rollback to an older server.py then still counts as newer, never as a 304.
+# The stylesheet holds up the first frame, and it used to be fetched again on every open (no-store).
+# The page now names each of its own files with a tag of that file's bytes, and a request carrying
+# the current tag is kept for a year: a release that changes the file changes the tag, and so the
+# address. A request without the tag (the launcher and Health read /brand.css) is answered as before.
+def _tag(raw):
+    return hashlib.sha256(raw if isinstance(raw, bytes) else raw.encode()).hexdigest()[:10]
+
+
+STATIC_TAGS = {'/brand.css': _tag(BRAND_CSS), '/favicon.svg': _tag(FAVICON),
+               '/favicon.png': _tag(ICON_PNGS['/favicon.png'])}
+IMMUTABLE = 'private, max-age=31536000, immutable'
+USAGE_JS_CACHE = 'private, max-age=0, stale-while-revalidate=2592000'
+
+
+def tag_files(html):
+    """The page with its own files' addresses carrying their tags."""
+    for path, tag in STATIC_TAGS.items():
+        html = html.replace(f'href="{path}"', f'href="{path}?v={tag}"')
+    return html
+
+
+def static_cache(path, query):
+    """A year for an address with the file's current tag, else not kept (as before)."""
+    tag = STATIC_TAGS.get(path)
+    return IMMUTABLE if tag and parse_qs(query).get('v') == [tag] else 'no-store'
+
+
+PAGE = tag_files(PAGE)
 PAGE_ETAG = 'W/"' + hashlib.sha256(PAGE.encode()).hexdigest()[:20] + '"'
 PAGE_CACHE = 'private, no-cache'
 PAGE_STARTED = int(time.time())
@@ -13391,6 +13419,9 @@ p{margin:14px 0 22px;color:var(--soft);font-size:16px}
 """
 
 
+NO_ACCESS_PAGE = tag_files(NO_ACCESS_PAGE)
+
+
 def no_access_page(user, here):
     logout = AUTH_URL.rstrip('/') + '/logout?next=' + quote(here, safe='')
     values = {'WHO': html.escape(user), 'LOGOUT': html.escape(logout)}
@@ -13440,6 +13471,10 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         if self.command != 'HEAD':      # a HEAD reply has no body, or it is read as the next reply
             self.wfile.write(raw)
+
+    def _static_cache(self):
+        u = urlparse(self.path)
+        return static_cache(u.path, u.query)
 
     def _json(self, code, obj):
         self._send(code, json.dumps(obj))
@@ -13550,13 +13585,13 @@ class Handler(BaseHTTPRequestHandler):
         # answering that with a login redirect just leaves the tab blank-faced.
         # There is nothing in it worth an auth check.
         if path == '/favicon.svg':
-            return self._send(200, FAVICON, 'image/svg+xml')
+            return self._send(200, FAVICON, 'image/svg+xml', cache=self._static_cache())
         if path == '/brand.css':
-            return self._send(200, BRAND_CSS, 'text/css; charset=utf-8')
+            return self._send(200, BRAND_CSS, 'text/css; charset=utf-8', cache=self._static_cache())
         # Same for the home-screen app's manifest and icons: a phone fetches them without the
         # login cookie when the page is added to its home screen.
         if path in ICON_PNGS:
-            return self._send(200, ICON_PNGS[path], 'image/png')
+            return self._send(200, ICON_PNGS[path], 'image/png', cache=self._static_cache())
         if path in FONTS:
             return self._send(200, FONTS[path], 'font/woff2', cache=FONT_CACHE)
         if path == '/manifest.json':
@@ -13599,7 +13634,10 @@ class Handler(BaseHTTPRequestHandler):
             js = usage_bar_js()
             if not js:
                 return self._send(503, 'usage bar unavailable', 'text/plain')
-            return self._send(200, js, 'application/javascript; charset=utf-8')
+            # Health's file, passed through, so it has no tag to be kept by. The phone runs the copy
+            # it has at once and fetches a fresh one behind it (a change shows on the next open): the
+            # usage strip waited on this file, fetched again on every open, before the page could open.
+            return self._send(200, js, 'application/javascript; charset=utf-8', cache=USAGE_JS_CACHE)
         return self._send(404, 'not found', 'text/plain')
 
     def do_POST(self):

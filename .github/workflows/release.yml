@@ -160,6 +160,9 @@ jobs:
       # The list and the plan usage are asked for at the top of the page, once.
       - name: The first calls start at the top of the page
         run: python3 tests/test_early_calls.py
+      # The stylesheet and icons are kept by the phone under a tag of their bytes.
+      - name: The page's own files are kept by the phone
+        run: python3 tests/test_static_cache.py
 
       - name: Bake version into the badge
         run: sed -i "s/__OSMOSIS_VERSION__/v${RELEASE_NUMBER}/g" server.py
