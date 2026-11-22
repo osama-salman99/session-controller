@@ -127,5 +127,9 @@ check('a stopped row\'s Resume is at least that wide', short and 'min-width:var(
 sides = [r for r in re.findall(r'\.row\.compact\{([^}]*)\}', css) if re.search(r'(?:^|[;{\s])padding(-left|-right)?:', r)]
 check('a stopped row keeps the card\'s side padding', not sides, sides)
 
+ghost = re.findall(r'grid-area:btn;--w:(\d+)px', page)
+check('the loading placeholder\'s buttons are that width too', ghost and btn_w and set(ghost) == {btn_w.group(1)},
+      (ghost, btn_w and btn_w.group(1)))
+
 print('all good' if not bad else f'{bad} failed')
 sys.exit(1 if bad else 0)
