@@ -13248,6 +13248,10 @@ async function refresh() {
     if (!r.ok) throw new Error('status ' + r.status);
     const j = await r.json();
     pollFails = 0;
+    if (window._askAgain) {
+      window._askAgain = false;
+      if (!(j.list_age <= 1.5)) window._freshT = setTimeout(refresh, 1000);
+    }
     lastSessions = j.sessions || [];
     const text = slimList(lastSessions), was = drawnKept;
     if (text !== keptText) { const first = keptText === null || was !== null; keptText = text; keepKept(first); }
@@ -13299,12 +13303,12 @@ function schedule() {
   // count as not yet sure until the answer, and its "ago" labels catch up at once.
   if (hiddenAt && shownAt - hiddenAt > 30000 && lastSessions.length) { notFresh(); render(lastSessions); }
   hiddenAt = 0;
-  refresh();
-  // The server keeps its list a second old only while a page is open, and
-  // this first answer may be the copy from before; the fresh one is ready
-  // within the second.
+  // The server keeps its list a second old only while a page is open, so the first answer after a
+  // while away may be an older copy; the fresh one is ready within the second. The answer says how
+  // old it is, and only an old one is asked for again (refresh), instead of every time.
   clearTimeout(window._freshT);
-  window._freshT = setTimeout(refresh, 1200);
+  window._askAgain = true;
+  refresh();
 }
 document.addEventListener('visibilitychange', schedule);
 // Back from a session can bring this page back from the back/forward cache,
@@ -13859,6 +13863,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {
                 'ok': True,
                 'sessions': sessions,
+                # How old the list is, so the page asks again only when it was not fresh.
+                'list_age': round(max(0.0, time.time() - _LIST_CACHE['at']), 1),
                 'available_mb': avail,
                 'headroom_mb': headroom,
                 'memory_low': memory_low(headroom, avail),

@@ -141,6 +141,9 @@ jobs:
       # Opening draws the list the phone was last shown, and that copy never lets a Stop skip its question.
       - name: Test the kept list on opening
         run: python3 tests/test_kept_list.py
+      # The list is asked for a second time only when the first answer was old.
+      - name: Test the second ask
+        run: python3 tests/test_ask_again.py
 
       # Stopped sessions over a week old fold under Older; search still finds them.
       - name: Test older sessions fold away
