@@ -64,6 +64,7 @@ globalThis.setTimeout = () => 0; globalThis.clearTimeout = () => {};
 const esc = s => s;
 const render = () => {};
 const refresh = () => {};
+const holdHeight = () => {};   // the page keeps a stopping card's height; no cards here
 const toast = () => {};
 const confirmDialog = async (title, body) => { out.title = title; out.body = body; return true; };
 const post = async () => ({ok: true, message: 'Stopping 2 sessions…'});

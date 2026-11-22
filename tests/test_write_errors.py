@@ -40,6 +40,7 @@ let toasts = [], draws = [];
 const toast = (t, bad) => toasts.push([t, !!bad]);
 const render = () => draws.push(promoted.size + stopping.size);
 const refresh = () => {};
+const holdHeight = () => {};   // the page keeps a stopping card's height; no cards here
 const esc = s => s;
 const confirmDialog = async () => true;
 const reply = (status, body) => async () => ({status, json: async () => (typeof body === 'string' ? JSON.parse(body) : body)});

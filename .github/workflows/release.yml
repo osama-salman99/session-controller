@@ -163,6 +163,9 @@ jobs:
       # The stylesheet and icons are kept by the phone under a tag of their bytes.
       - name: The page's own files are kept by the phone
         run: python3 tests/test_static_cache.py
+      # A card keeps its height when Stop is pressed.
+      - name: A stopping card keeps its height
+        run: python3 tests/test_stopping_card.py
 
       - name: Bake version into the badge
         run: sed -i "s/__OSMOSIS_VERSION__/v${RELEASE_NUMBER}/g" server.py

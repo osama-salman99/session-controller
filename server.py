@@ -11844,6 +11844,10 @@ function whenChip(s) {
   // Not while it starts: "29m ago", nothing, then "idle 29m" all passed by
   // under one Starting pill.
   if (s.limit_until || !s.mtime || booting(s)) return '';
+  // Nor while it stops: "Stopping" is wider than "Idle", and beside "idle 12m" it pushed the
+  // model chip onto a second line, so the card grew 26px under the finger and shoved the
+  // cards below it down.
+  if (s.live && stopping.has(s.session_id)) return '';
   if (s.live) {
     if (s.status !== 'idle') return '';
     const a = ago(s.mtime);
@@ -12262,6 +12266,15 @@ function paintTitle(el, title, spans) {
 // spring back to "Stop" as though the press had not landed. Dropped as soon as
 // the server agrees the session is gone.
 const stopping = new Set();
+// A card keeps the height it had when Stop was pressed until the stop is done: its facts line
+// changes ("Idle" and its time become "Stopping"), and on a wide screen the line then fits on one
+// row where it took two, so the card (and its row of cards) shrank and the cards below jumped up.
+function holdHeight(ids) {
+  for (const id of ids) {
+    const el = list.querySelector(':scope > .row[data-id="' + CSS.escape(id) + '"]:not(.compact)');
+    if (el) el.style.minHeight = el.getBoundingClientRect().height + 'px';
+  }
+}
 // Sessions with a Resume or Stop request still on its way. Kept per session,
 // so pressing a second card while the first is busy works too.
 const pending = new Set();
@@ -12661,6 +12674,8 @@ function render(sessions) {
     if (el === at) { at = at.nextElementSibling; continue; }
     list.insertBefore(el, at);
   }
+  // A stop that is done (or refused) lets its card take its own height again.
+  for (const el of next) if (el.style.minHeight && !stopping.has(el.dataset.id)) el.style.minHeight = '';
   drawnCtx = new Map(sessions.map(s => [s.session_id, s.ctx]));
   // Resume moves the card to the top of the list. When that is above the
   // screen (pressed far down the Stopped list), the page goes to the top with
@@ -12983,6 +12998,7 @@ async function stopAll() {
     'Stop all', true);
   if (!okd) return;
   // Every card says what the press did straight away, as a single Stop does.
+  holdHeight(live.map(s => s.session_id));
   live.forEach(s => stopping.add(s.session_id));
   clearTimeout(window._stopAllT);
   window._stopAllT = setTimeout(() => { stopping.clear(); refresh(); }, 120000);
@@ -13064,6 +13080,7 @@ async function act(what, s) {
     // Same idea on the other side: the button says what the press did, from
     // the press rather than from the poll that comes after it. The matching
     // safety net, for the request that never comes back at all.
+    holdHeight([id]);
     stopping.add(id);
     setTimeout(() => { stopping.delete(id); refresh(); }, 120000);
     render(lastSessions);
