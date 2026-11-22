@@ -11284,6 +11284,15 @@ main{padding-bottom:72px}
 /* On hold: idle between turns but mid-task, waiting on another session or a
    deploy. Amber like Busy, because it is not done and not to be closed. */
 .state.hold{--s:var(--amber)}
+/* By day the pills sit on pale glass tinted by their own colour, where 72% of the state colour read
+   2.7:1 (Busy, On hold) and 4.3:1 (Idle), measured on the real pixels. The same hues, darker, pass. */
+@media (prefers-color-scheme:light){
+  .state{color:color-mix(in srgb,var(--s) 58%,var(--text))}
+  .state.busy,.state.hold{color:color-mix(in srgb,var(--s) 45%,var(--text))}
+  /* Stop's word over the redder glass of a helper row came to 4.5:1 or just under (the doubled class
+     outranks the plain rule further down). */
+  button.stop.stop{color:color-mix(in srgb,var(--ember) 56%,var(--text))}
+}
 /* Basis 0, so a long reason is cut short on the pill's line instead of wrapping
    onto its own and making every card in the row taller. */
 .when.why{flex:1 1 0;min-width:0;max-width:max-content}
