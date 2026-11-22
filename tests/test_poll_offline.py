@@ -34,12 +34,13 @@ def stmt(start):
 
 
 parts = [block('function nextPoll('), block('async function refresh(')]
-for extra in ('let pollFails', 'function connAlert('):
+for extra in ('let pollFails', 'function connAlert(', 'function early('):
     if extra in page:
         parts.insert(0, stmt(extra) if extra.startswith('let') else block(extra))
 js = '\n'.join(parts) + r"""
 const out = {delays: [], alerts: []};
 globalThis.navigator = {onLine: true};
+globalThis.window = {};   // no early answers waiting: every poll asks
 globalThis.document = {hidden: false};
 globalThis.location = {reload() { out.reloaded = true; }};
 globalThis.addEventListener = () => {};

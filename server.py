@@ -10720,6 +10720,11 @@ PAGE = r"""<!doctype html>
 <meta name="color-scheme" content="light dark">
 <!-- The page's own background, before anything else arrives, so iOS never shows a blank light frame while it opens. -->
 <style>html{background:#190D07}@media (prefers-color-scheme: light){html{background:#FBF1EC}}</style>
+<!-- The list and the plan usage are asked for first, while the opening script, the stylesheets and the rest of the
+     page are still on their way. The start-up code at the end takes these answers (same options as its own calls, so
+     a signed-out 401 still sends the page to the sign-in). -->
+<script>try { window.__boot = { sessions: fetch('/api/sessions', {cache: 'no-store'}), limits: fetch('/api/limits', {cache: 'no-store'}) };
+  window.__boot.sessions.catch(function () {}); window.__boot.limits.catch(function () {}); } catch (e) {}</script>
 <!-- Opening from the home screen: the parts settle into place like iOS after unlocking; light mode fades up from dark. -->
 <script src="https://example.test/osmosis-start.js?2"></script>
 <script>
@@ -13108,9 +13113,17 @@ function nextPoll() {
   }
 }
 
+// The first list was asked for at the top of the page; it is taken once, and every later
+// poll asks again. A boot call that failed falls back to a fresh one.
+function early(name, url) {
+  const b = window.__boot, p = b && b[name];
+  if (p) b[name] = null;
+  return p ? p.catch(() => fetch(url, {cache: 'no-store'})) : fetch(url, {cache: 'no-store'});
+}
+
 async function refresh() {
   try {
-    const r = await fetch('/api/sessions', {cache: 'no-store'});
+    const r = await early('sessions', '/api/sessions');
     if (r.status === 401) { location.reload(); return; }
     if (!r.ok) throw new Error('status ' + r.status);
     const j = await r.json();
@@ -13169,7 +13182,7 @@ schedule();
   };
   const load = async () => {
     try {
-      const r = await fetch('/api/limits', {cache: 'no-store'});
+      const r = await early('limits', '/api/limits');
       if (!r.ok) return;
       const L = (await r.json()).limits;
       if (!L || !(L.fetched > 0)) { box.hidden = true; return; }

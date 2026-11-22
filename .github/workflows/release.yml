@@ -157,6 +157,9 @@ jobs:
       # A name that cannot start keeps the New dialog open and says why.
       - name: The New dialog keeps a name it cannot start
         run: python3 tests/test_new_dialog.py
+      # The list and the plan usage are asked for at the top of the page, once.
+      - name: The first calls start at the top of the page
+        run: python3 tests/test_early_calls.py
 
       - name: Bake version into the badge
         run: sed -i "s/__OSMOSIS_VERSION__/v${RELEASE_NUMBER}/g" server.py
