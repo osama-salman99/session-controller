@@ -3061,14 +3061,17 @@ BRAND_CSS = '''/* session's colour, the same one its icons use. */
 '''
 
 FAVICON = (
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64"><style>.i{color'
-    ':#A95C20}@media (prefers-color-scheme:dark){.i{color:#D38B6B}}</style><defs></defs><g transform="t'
-    'ranslate(32 32) scale(1.191) translate(-32 -32)"><g class="i" transform="translate(32 32) scale(0.'
-    '74) translate(-50 -50)" fill="currentColor"><mask id="sessionfm" maskUnits="userSpaceOnUse" x="0" '
-    'y="0" width="100" height="100"><rect width="100" height="100" fill="#fff"/><circle cx="40" cy="36"'
-    ' r="13.5" fill="#000"/><circle cx="60" cy="64" r="13.5" fill="#000"/></mask><path mask="url(#sessi'
-    'onfm)" d="M22 36H78M22 64H78" stroke="currentColor" stroke-width="7.5" stroke-linecap="round" fill'
-    '="none"/><circle cx="40" cy="36" r="9"/><circle cx="60" cy="64" r="9"/></g></g></svg>')
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64"><style>.i{color:#'
+    'A95C20}@media (prefers-color-scheme:dark){.i{color:#D38B6B}}</style><defs/><g transform="translate(3'
+    '2 32) scale(1.191) translate(-32 -32)"><g class="i" transform="translate(32 32) scale(0.74) translat'
+    'e(-50 -50)" fill="currentColor"><path d="M18.25,36c0,-2.071 1.679,-3.75 3.75,-3.75h5.028c-0.344,1.19'
+    '1 -0.528,2.449 -0.528,3.75c0,1.301 0.184,2.559 0.528,3.75h-5.028c-2.071,0 -3.75,-1.679 -3.75,-3.75zM'
+    '78,32.25c2.071,0 3.75,1.679 3.75,3.75c0,2.071 -1.679,3.75 -3.75,3.75h-25.028c0.344,-1.191 0.528,-2.4'
+    '49 0.528,-3.75c0,-1.301 -0.184,-2.559 -0.528,-3.75zM18.25,64c0,-2.071 1.679,-3.75 3.75,-3.75l25.028,'
+    '0c-0.344,1.191 -0.528,2.449 -0.528,3.75c0,1.301 0.184,2.559 0.528,3.75h-25.028c-2.071,0 -3.75,-1.679'
+    ' -3.75,-3.75zM78,60.25c2.071,0 3.75,1.679 3.75,3.75c0,2.071 -1.679,3.75 -3.75,3.75h-5.028c0.344,-1.1'
+    '91 0.528,-2.449 0.528,-3.75c0,-1.301 -0.184,-2.559 -0.528,-3.75z"/><circle cx="40" cy="36" r="9"/><c'
+    'ircle cx="60" cy="64" r="9"/></g></g></svg>')
 
 # The page's font, baked in for the same reason as the icons: the release publishes only this file.
 # Served from here, not Google, and asked for with the page, so the first frame is already drawn in it
