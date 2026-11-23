@@ -11571,6 +11571,14 @@ dialog .actions button.danger:hover{background:var(--ember);
   .row.compact .facts{margin-top:4px}
   .row.compact>button{margin-top:0}
 }
+/* An iPad held sideways and anything wider: three columns, as on a computer
+   (two left a 1180px iPad with half as many cards in view). */
+@media (min-width:1120px){
+  #list{grid-template-columns:repeat(3,minmax(0,1fr))}
+  /* On a window wider than the column, the Claude tile stays at the column's
+     right edge instead of drifting off into the far corner. */
+  #app{right:max(calc(14px + env(safe-area-inset-right)),calc((100vw - 1440px) / 2))}
+}
 
 /* Touch: with no hover state to reveal them the lights sit higher at rest,
    otherwise a phone only ever sees the dimmest version of the design. And a
