@@ -10876,8 +10876,8 @@ body{
      notch and the home indicator under viewport-fit=cover. */
   /* The window itself never scrolls: the name stays put and only the list
      under it moves. */
-  height:100vh;
-  height:100dvh;
+  height:calc(100vh / var(--z, 1));
+  height:calc(100dvh / var(--z, 1));
   overflow:hidden;
   display:flex;flex-direction:column;
   padding:0 calc(clamp(14px,3.4vw,40px) + env(safe-area-inset-right))
@@ -10921,12 +10921,12 @@ body{
    badge is lowered by the same difference. */
 @media (display-mode:standalone){
   html,body{overflow:hidden}
-  body{height:100vh}
+  body{height:calc(100vh / var(--z, 1))}
   .field,#floats,#app{position:absolute}
-  .wrap{position:absolute;top:0;height:100vh;width:auto;
+  .wrap{position:absolute;top:0;height:calc(100vh / var(--z, 1));width:auto;
     left:calc(clamp(14px,3.4vw,40px) + env(safe-area-inset-left));
     right:calc(clamp(14px,3.4vw,40px) + env(safe-area-inset-right))}
-  html #osmosis-ver{position:absolute;bottom:calc(24px + 100% - 100vh)}
+  html #osmosis-ver{position:absolute;bottom:calc(24px + 100% - 100vh / var(--z, 1))}
   /* Measured from the screen's real edge, not above the home bar, so the
      tile's outer curve runs alongside the screen's corner. The html in front
      makes it outrank the tile's own rule further down, which would win
@@ -10938,8 +10938,8 @@ body{
    so the scroll bar runs along the screen's edge rather than the column's, and
    cards fade out under the name instead of being cut off at a hard line. */
 #page{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;
-  margin:0 calc(50% - 50vw);
-  padding:clamp(16px,2.6vw,26px) calc(50vw - 50%)
+  margin:0 calc(50% - 50vw / var(--z, 1));
+  padding:clamp(16px,2.6vw,26px) calc(50vw / var(--z, 1) - 50%)
           max(calc(14px + 76px + 16px + env(safe-area-inset-bottom)), /* clears the Claude button */
               calc(var(--pinned-room,0px) + 16px));
   /* --pinned-room is how far up the screen the pinned cards (sign-in, launch
@@ -11471,7 +11471,7 @@ dialog{border:1px solid rgba(var(--lift),.14);border-radius:20px;
   background:var(--glass);
   -webkit-backdrop-filter:blur(22px) saturate(150%);
   backdrop-filter:blur(22px) saturate(150%);
-  color:var(--text);padding:0;max-width:min(92vw,400px);width:100%;
+  color:var(--text);padding:0;max-width:min(calc(92vw / var(--z, 1)),400px);width:100%;
   box-shadow:0 24px 70px var(--shadow)}
 dialog::backdrop{background:var(--scrim);
   -webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
@@ -11572,12 +11572,13 @@ dialog .actions button.danger:hover{background:var(--ember);
   .row.compact>button{margin-top:0}
 }
 /* An iPad held sideways and anything wider: three columns, as on a computer
-   (two left a 1180px iPad with half as many cards in view). */
+   (two left a 1180px iPad with half as many cards in view), and the page
+   fills the width, so the Claude tile stays at the cards' right edge. A big
+   monitor or TV keeps these three columns and grows as a whole (the zoom at
+   the end). */
 @media (min-width:1120px){
+  .wrap{max-width:none}
   #list{grid-template-columns:repeat(3,minmax(0,1fr))}
-  /* On a window wider than the column, the Claude tile stays at the column's
-     right edge instead of drifting off into the far corner. */
-  #app{right:max(calc(14px + env(safe-area-inset-right)),calc((100vw - 1440px) / 2))}
 }
 
 /* Touch: with no hover state to reveal them the lights sit higher at rest,
@@ -11732,6 +11733,14 @@ i.g::after { content: ""; position: absolute; top: 0; bottom: 0; left: -200%; wi
     animation: ghost 1.6s linear infinite; }
 @keyframes ghost { to { transform: translateX(66.667%); } }
 @media (prefers-reduced-motion: reduce) { i.g::after { animation: none; } }
+/* Big monitors and TVs: the page grows as a whole to fill the screen. Under zoom,
+   vw and vh still measure the real screen, so any size taken straight from them is divided by --z. */
+html{--z:1}
+@media (min-width:1800px) and (min-height:1000px){html{zoom:1.25;--z:1.25}}
+@media (min-width:2160px) and (min-height:1200px){html{zoom:1.5;--z:1.5}}
+@media (min-width:2520px) and (min-height:1400px){html{zoom:1.75;--z:1.75}}
+@media (min-width:2880px) and (min-height:1600px){html{zoom:2;--z:2}}
+@media (min-width:3600px) and (min-height:2000px){html{zoom:2.5;--z:2.5}}
 </style>
 <div class="field" id="field"></div>
 <div class="wrap">
@@ -12116,7 +12125,9 @@ window.addEventListener('hashchange', () => { signinPick = null; renderSignin();
   const fit = () => {
     const tops = pinned.filter(e => e.childElementCount > 0)
       .map(e => e.getBoundingClientRect().top);
-    const room = tops.length ? Math.max(0, Math.round(innerHeight - Math.min(...tops))) : 0;
+    // Measured in screen pixels; a big screen's zoom (the CSS) lays the page out in larger ones.
+    const zoom = document.documentElement.currentCSSZoom || 1;
+    const room = tops.length ? Math.max(0, Math.round((innerHeight - Math.min(...tops)) / zoom)) : 0;
     document.documentElement.style.setProperty('--pinned-room', room + 'px');
   };
   const ro = new ResizeObserver(fit);
@@ -13621,7 +13632,7 @@ html{background:var(--night)}
 body{background:var(--night);color:var(--text);
   font-family:'Manrope',system-ui,-apple-system,sans-serif;font-weight:300;
   font-size:16px;line-height:1.5;-webkit-font-smoothing:antialiased;
-  min-height:100vh;min-height:100dvh;display:grid;place-items:center;overflow-x:hidden;
+  min-height:calc(100vh / var(--z, 1));min-height:calc(100dvh / var(--z, 1));display:grid;place-items:center;overflow-x:hidden;
   padding:calc(24px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right))
           calc(72px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));
   -webkit-tap-highlight-color:transparent}
@@ -13655,6 +13666,14 @@ p{margin:14px 0 22px;color:var(--soft);font-size:16px}
 .out:hover,.out:focus-visible{background:var(--rose);
   box-shadow:0 0 26px color-mix(in srgb,var(--rose) 40%,transparent)}}
 @media (prefers-reduced-motion:reduce){.out{transition:none}}
+/* Big monitors and TVs: the page grows as a whole to fill the screen. Under zoom,
+   vw and vh still measure the real screen, so any size taken straight from them is divided by --z. */
+html{--z:1}
+@media (min-width:1800px) and (min-height:1000px){html{zoom:1.25;--z:1.25}}
+@media (min-width:2160px) and (min-height:1200px){html{zoom:1.5;--z:1.5}}
+@media (min-width:2520px) and (min-height:1400px){html{zoom:1.75;--z:1.75}}
+@media (min-width:2880px) and (min-height:1600px){html{zoom:2;--z:2}}
+@media (min-width:3600px) and (min-height:2000px){html{zoom:2.5;--z:2.5}}
 </style>
 <div class="field" aria-hidden="true"></div>
 <main class="tile">
