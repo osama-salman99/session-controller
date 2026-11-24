@@ -31,18 +31,6 @@ def take(start):
 
 
 problems = []
-PART_ONLY = '''
-// A running card that stops with no card passing it starts the hold too.
-{function render() {}
- let serverOrder = '', orderSince = 0, orderT = null;
- globalThis.setTimeout = () => 0; globalThis.clearTimeout = () => {};
- hold = false; drawnOrder = [];
- eval(NEWORDER);
- newOrder(BASE); drawnOrder = BASE.map(s => s.session_id); t = 300;
- newOrder(BASE); t = 700;
- newOrder(BASE.map(s => s.session_id === 'r2' ? {...s, live: false} : s));
- out.partOnly = orderSince;}
-'''
 if 'function movers(' not in page or 'function tickSoon(' not in page:
     print('FAIL: the page has no countdown for cards about to move (no movers()/tickSoon())')
     sys.exit(1)
@@ -67,8 +55,6 @@ cases = {
 }
 
 js = '\n'.join(parts) + f"""
-const NEWORDER = {json.dumps(take('function newOrder('))};
-const BASE = {json.dumps(base)};
 Date.now = () => 1e13;
 let hold = true;
 const holding = () => hold;
@@ -95,7 +81,6 @@ lastTouch = 0; t = 500; tickSoon();
 out.busy = [anim.currentTime, anim.paused];
 busy = false; t = 1500; tickSoon();
 out.counting = [anim.currentTime, anim.paused];
-""" + PART_ONLY + """
 console.log(JSON.stringify(out));
 """
 res = subprocess.run(['node', '-e', js], capture_output=True, text=True)
@@ -107,8 +92,6 @@ want = {'stopped': ['r1'], 'reused': ['s4'], 'same': [], 'free': []}
 for k, v in want.items():
     if out[k] != v:
         problems.append(f'{k}: marked {out[k]}, want {v}')
-if out['partOnly'] != 700:
-    problems.append('a running card that stops with no card passing it is not held (it changes part at once)')
 if out['busy'] != [0, True]:
     problems.append(f'while a request is out the bar is at {out["busy"]}, want full and still [0, true]')
 if out['counting'] != [1500, False]:

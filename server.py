@@ -12378,16 +12378,11 @@ let orderSince = 0;       // ...and when it last changed
 let orderT = null;
 function newOrder(sessions) {
   if (!drawnOrder.length) {   // the first list: nothing on screen to hold
-    const g = groups(sessions, false);
-    serverOrder = sessions.map(s => s.session_id + ':' + g.get(s.session_id)).join();
+    serverOrder = sessions.map(s => s.session_id).join();
     return;
   }
-  // A card that only changes part (a running session that stopped by itself,
-  // with no card passing it) is a new order too: it would change shape and go
-  // under another heading straight away.
-  const shown = new Set(drawnOrder), g = groups(sessions, false);
-  const order = sessions.map(s => s.session_id).filter(id => shown.has(id))
-    .map(id => id + ':' + g.get(id)).join();
+  const shown = new Set(drawnOrder);
+  const order = sessions.map(s => s.session_id).filter(id => shown.has(id)).join();
   if (order === serverOrder) return;
   serverOrder = order;
   orderSince = performance.now();
