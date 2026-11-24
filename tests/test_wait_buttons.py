@@ -3,7 +3,8 @@
 A full card's button is 82px wide with 60px for its word, and "Stopping…" is 84px at its size,
 so it ran 13px out of the button ("Starting…" 6px). Now the button holds a turning ring and the
 state chip says Starting or Stopping. The two waits must not look alike: starting
-turns a ring in the brand colour, stopping fades an ember stop square. Stop all was a bare red word whose right edge sat 15px past
+fills Resume's play triangle in the brand colour (a turning ring said "loading"),
+stopping fades an ember stop square. Stop all was a bare red word whose right edge sat 15px past
 the Stop buttons; it is now a small Stop-style button on their column, at every screen width.
 Run: python3 tests/test_wait_buttons.py
 """
@@ -68,17 +69,17 @@ for what, text, html, aria, state in json.loads(r.stdout):
         check(f'{what}: keeps its word', text == 'Starting…', text)
         continue
     word = what.capitalize()
-    sign = {'starting': 'spin', 'stopping': 'halt'}[what]
+    sign = {'starting': 'rise', 'stopping': 'halt'}[what]
     check(f'{what}: no word in the 92px button, its own sign', text == '' and f'class="{sign}"' in html, (text, html))
     check(f'{what}: screen readers still hear "{word}"', aria == word, aria)
     check(f'{what}: the state chip says "{word}"', state == word, state)
 
 # 1b. The two signs differ in shape, colour and motion.
 css0 = re.sub(r'/\*.*?\*/', '', page, flags=re.S)
-spin = re.search(r'\.row>button \.spin\{([^}]*)\}', css0)
+rise = re.search(r'\.row>button \.rise\{([^}]*)\}', css0)
 halt = re.search(r'\.row>button \.halt\{([^}]*)\}', css0)
-check('starting turns a brand-coloured ring', spin and 'border-radius:50%' in spin.group(1) and '--rose' in spin.group(1)
-      and 'animation:spin' in spin.group(1), spin and spin.group(1))
+check('starting fills a brand-coloured play triangle', rise and 'mask:' in rise.group(1) and '--rose' in rise.group(1)
+      and 'animation:rise' in rise.group(1) and 'border-radius' not in rise.group(1), rise and rise.group(1))
 check('stopping fades an ember square', halt and 'border-radius:50%' not in halt.group(1) and '--ember' in halt.group(1)
       and 'animation:pulse' in halt.group(1), halt and halt.group(1))
 check('the two button tints differ', re.search(r'\.row>button\.boot:disabled\{[^}]*--rose', css0)
