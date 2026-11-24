@@ -11907,8 +11907,9 @@ function whenChip(s) {
       return '<span class="when why" title="Waiting for: ' + what.replace(/"/g, '&quot;') + '">' + CLOCK +
         '<b>' + what + '</b></span>';
     }
-    return '<span class="when" title="Waiting for you since its last reply">' + CLOCK +
-      (a === 'just now' ? 'idle' : 'idle ' + a.replace(' ago', '')) + '</span>';
+    // The pill beside it already says Idle, so the time says only how long: "7h", not "idle 7h".
+    return '<span class="when" title="Idle since its last reply">' + CLOCK +
+      (a === 'just now' ? 'now' : a.replace(' ago', '')) + '</span>';
   }
   return '<span class="when" title="Last reply">' + CLOCK + ago(s.mtime) + '</span>';
 }

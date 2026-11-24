@@ -89,7 +89,7 @@ for phase, pill, when, boot in seen[:3]:
     check(f'{phase}: the card reads Starting', pill == 'Starting' and boot, (pill, boot))
     check(f'{phase}: no time chip while it starts', when == '-', when)
 phase, pill, when, boot = seen[3]
-check('bridged: the card reads Idle with its time', pill == 'Idle' and not boot and when.startswith('idle'),
+check('bridged: the card reads Idle with its time', pill == 'Idle' and not boot and when == '29m',
       seen[3])
 
 print('all good' if not bad else f'{bad} failed')

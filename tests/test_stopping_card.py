@@ -51,7 +51,7 @@ if res.returncode:
     sys.exit(1)
 out = json.loads(res.stdout)
 bad = []
-if 'idle 12m' not in out['idle']:
+if '12m<' not in out['idle'] or 'idle 12m' in out['idle']:
     bad.append('an idle card shows how long it has waited: ' + out['idle'])
 if 'Cart deploy' not in out['held']:
     bad.append('a card on hold shows what it waits for: ' + out['held'])
