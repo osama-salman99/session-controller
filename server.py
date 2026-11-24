@@ -11235,6 +11235,10 @@ main{padding-bottom:72px}
     ".   facts btn"
     ".   gauge num";
   transition:border-color .32s ease,background .32s ease}
+/* The countdown on a card the held list is about to move: flush with its bottom
+   edge (the rounded corners clip it), out of the way of the context bar. */
+.row>.soon{position:absolute;left:0;right:0;bottom:0;height:3px;z-index:1;
+  pointer-events:none;background:rgba(var(--lift),.55);transform-origin:left center}
 /* Its own light, held behind the glass, the way each launcher tile carries its
    service's colour — except that here the colour is not the session's identity
    but its state, so which sessions are running reads across a whole grid
@@ -12369,11 +12373,16 @@ let orderSince = 0;       // ...and when it last changed
 let orderT = null;
 function newOrder(sessions) {
   if (!drawnOrder.length) {   // the first list: nothing on screen to hold
-    serverOrder = sessions.map(s => s.session_id).join();
+    const g = groups(sessions, false);
+    serverOrder = sessions.map(s => s.session_id + ':' + g.get(s.session_id)).join();
     return;
   }
-  const shown = new Set(drawnOrder);
-  const order = sessions.map(s => s.session_id).filter(id => shown.has(id)).join();
+  // A card that only changes part (a running session that stopped by itself,
+  // with no card passing it) is a new order too: it would change shape and go
+  // under another heading straight away.
+  const shown = new Set(drawnOrder), g = groups(sessions, false);
+  const order = sessions.map(s => s.session_id).filter(id => shown.has(id))
+    .map(id => id + ':' + g.get(id)).join();
   if (order === serverOrder) return;
   serverOrder = order;
   orderSince = performance.now();
@@ -12384,6 +12393,7 @@ function touched() {
   lastTouch = performance.now();
   clearTimeout(settleT);
   settleT = setTimeout(() => render(lastSessions), HOLD_MS + 50);
+  if (!soonT) soonT = requestAnimationFrame(() => { soonT = 0; tickSoon(); });
 }
 for (const ev of ['pointerdown', 'pointermove', 'wheel', 'touchstart',
                   'keydown', 'scroll'])
@@ -12417,6 +12427,70 @@ function heldOrder(sessions) {
     .map(x => x.s);
 }
 
+// Which cards on screen the hold is keeping out of their place: the ones that
+// will slide, change part or fold away when it ends. A card that changes part
+// always counts; within the list, only the fewest cards that have to move
+// count (the ones outside the longest run already in the right order), so one
+// card leaving the top marks that card, not every card closing the gap.
+function movers(raw, shown, shownGroup) {
+  const out = new Set();
+  if (!holding() || !drawnOrder.length) return out;
+  const g = groups(raw, false);
+  const truth = byGroup(raw, g).map(s => s.session_id);
+  const pos = new Map(truth.map((id, i) => [id, i]));
+  const was = new Set(drawnOrder);
+  const ids = shown.map(s => s.session_id).filter(id => was.has(id) && pos.has(id));
+  for (const id of ids) if (g.get(id) !== shownGroup.get(id)) out.add(id);
+  const rest = ids.filter(id => !out.has(id)), p = rest.map(id => pos.get(id));
+  const tails = [], prev = new Array(p.length);
+  for (let i = 0; i < p.length; i++) {
+    let lo = 0, hi = tails.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (p[tails[m]] < p[i]) lo = m + 1; else hi = m; }
+    prev[i] = lo ? tails[lo - 1] : -1;
+    tails[lo] = i;
+  }
+  const stay = new Set();
+  for (let i = tails.length ? tails[tails.length - 1] : -1; i >= 0; i = prev[i]) stay.add(i);
+  rest.forEach((id, i) => { if (!stay.has(i)) out.add(id); });
+  return out;
+}
+
+// A card about to move carries a thin bar along its bottom edge that runs out
+// exactly when the hold ends and the card goes. It stays full and still while
+// the hold is not counting down (a finger on the page, a request on its way, a
+// dialog open), so it always tells the truth about when the card will move.
+// With reduced motion it fades instead of shrinking.
+let soonT = 0;
+function paintSoon(ids) {
+  for (const el of list.children) {
+    if (!el.classList.contains('row') || el.classList.contains('leaving')) continue;
+    let bar = el.querySelector(':scope>.soon');
+    if (!ids.has(el.dataset.id)) { bar?.remove(); continue; }
+    if (!bar) {
+      bar = document.createElement('i');
+      bar.className = 'soon';
+      bar.setAttribute('aria-hidden', 'true');
+      el.appendChild(bar);
+    }
+  }
+  tickSoon();
+}
+function tickSoon() {
+  const bars = list.querySelectorAll('.row>.soon');
+  if (!bars.length) return;
+  const still = busy || pending.size > 0 || !!document.querySelector('dialog[open]');
+  const left = still ? HOLD_MS
+    : Math.max(0, Math.min(HOLD_MS, Math.max(lastTouch, orderSince) + HOLD_MS - performance.now()));
+  for (const b of bars) {
+    if (!b._run || !b.isConnected || b._run.playState === 'idle')
+      b._run = b.animate(calm() ? [{opacity: 1}, {opacity: .2}]
+                                : [{transform: 'scaleX(1)'}, {transform: 'scaleX(0)'}],
+                         {duration: HOLD_MS, easing: 'linear', fill: 'both'});
+    b._run.currentTime = HOLD_MS - left;
+    if (still) b._run.pause(); else b._run.play();
+  }
+}
+
 // A tap that lands on a button which only just moved under the finger was
 // meant for whatever used to be there.
 function justMoved() { return performance.now() - reorderedAt < 500; }
@@ -12434,8 +12508,8 @@ const running = s => s.live || s.starting;
 // with a Stop button the moment the process appeared, while its label still
 // said Starting for a few seconds more.
 const booting = s => s.starting || justUp(s);
-function groups(sessions) {
-  const hold = holding(), g = new Map();
+function groups(sessions, hold = holding()) {
+  const g = new Map();
   for (const s of sessions) {
     const id = s.session_id;
     g.set(id, booting(s) ? 'run'
@@ -12469,9 +12543,11 @@ const swapped = new Set();   // rows drawn this time as a new element in a new s
 function render(sessions) {
   sessions = withPromoted(sessions);
   newOrder(sessions);
+  const raw = sessions;
   sessions = heldOrder(sessions);
   const group = groups(sessions);
   sessions = byGroup(sessions, group);
+  const soon = movers(raw, sessions, group);
   drawnGroup = group;
   const order = sessions.map(s => s.session_id);
   if (drawnOrder.length && order.join() !== drawnOrder.join())
@@ -12748,6 +12824,7 @@ function render(sessions) {
   countUp(counts);
   enterLeave(before, olds, box);
   slideFrom(before);
+  paintSoon(soon);
 }
 
 // A changed row takes the new insides into the elements it already has: a
