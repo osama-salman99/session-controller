@@ -1207,6 +1207,19 @@ LIVE_SCRIPT = (
 )
 
 
+# A session on hold waits for something that wakes it: a deploy, a test, another session's go. Those
+# take minutes. A hold older than this is a wait on the outside world (a letter, the user's call),
+# which nothing on the VPS will answer, so the card goes back to Idle instead of looking busy for days.
+HOLD_MAX_S = 2 * 3600
+
+
+def fresh_hold(since):
+    try:
+        return time.time() - float(since or 0) <= HOLD_MAX_S
+    except (TypeError, ValueError):
+        return False
+
+
 def parse_live(lines):
     """live_sessions() from the output of LIVE_SCRIPT."""
     section = None
@@ -1225,7 +1238,7 @@ def parse_live(lines):
             return
         if section == 'claims':
             w = obj.get('waiting') if isinstance(obj, dict) else None
-            if isinstance(w, dict) and w.get('what') and obj.get('session'):
+            if isinstance(w, dict) and w.get('what') and obj.get('session') and fresh_hold(w.get('since')):
                 claims[obj['session']] = {'what': str(w['what'])[:120], 'since': w.get('since') or 0}
             return
         base = os.path.basename(cur_file)

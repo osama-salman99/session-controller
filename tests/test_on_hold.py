@@ -10,6 +10,7 @@ import importlib.util
 import json
 import os
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location('server', os.path.join(HERE, '..', 'server.py'))
@@ -36,7 +37,7 @@ lines = ['===REG',
          '===CLAIMS',
          f'--{board}/{vps}.json',
          json.dumps({'session': vps, 'task': 'Upgrade check', 'status': 'idle',
-                     'waiting': {'what': "Security session's go", 'since': 5, 'stops': 3}}),
+                     'waiting': {'what': "Security session's go", 'since': int(time.time()) - 600, 'stops': 3}}),
          f'--{board}/{other}.json',
          json.dumps({'session': other, 'task': 'Cart fix', 'status': 'idle'}),
          '===PROC',
@@ -48,6 +49,12 @@ check('the waiting session carries what it waits for',
       (live.get(vps) or {}).get('waiting', {}) and live[vps]['waiting'].get('what') == "Security session's go",
       live.get(vps))
 check('a claim with no wait is plain idle', not (live.get(other) or {}).get('waiting'), live.get(other))
+stale = [json.dumps({'session': vps, 'task': 'Report', 'status': 'idle',
+                     'waiting': {'what': "the reviewer's answer", 'since': int(time.time()) - 7 * 3600, 'stops': 0}})
+         if x.startswith('{"session": "' + vps) else x for x in lines]
+old_wait = server.parse_live(stale)
+check('a hold seven hours old is a wait on the outside world: back to Idle',
+      not (old_wait.get(vps) or {}).get('waiting'), old_wait.get(vps))
 
 path = f'{server.PROJECT_DIR}/{vps}.jsonl'
 server.scan = lambda: ({path: (1000.0, 0)}, live)
