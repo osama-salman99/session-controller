@@ -11236,13 +11236,13 @@ main{padding-bottom:72px}
     ".   gauge num";
   transition:border-color .32s ease,background .32s ease}
 /* The countdown on a card the held list is about to move: the card's own outline,
-   lit in its state colour, runs out around the frame from the top-left corner
-   (clockwise from there) and is gone the moment the card moves. */
+   lit in its state colour, starts and ends at the very tip of the top-left corner;
+   it runs out back towards that tip and is gone the moment the card moves. */
 .row>.soon{position:absolute;inset:0;z-index:1;pointer-events:none}
 /* Run out by the time a card moves: never lit again while it slides or folds away. */
 .row.leaving>.soon{display:none}
 .row>.soon svg{position:absolute;inset:1px;width:calc(100% - 2px);height:calc(100% - 2px);overflow:visible}
-.row>.soon rect{fill:none;stroke-width:2;stroke-linecap:round;stroke-dasharray:1 1;
+.row>.soon path{fill:none;stroke-width:2;stroke-linecap:round;stroke-dasharray:1 1;
   stroke:color-mix(in srgb,var(--c) 85%,var(--text));
   filter:drop-shadow(0 0 3px color-mix(in srgb,var(--c) 80%,transparent))}
 /* Its own light, held behind the glass, the way each launcher tile carries its
@@ -12484,15 +12484,27 @@ function paintSoon(ids) {
       bar = document.createElement('i');
       bar.className = 'soon';
       bar.setAttribute('aria-hidden', 'true');
-      bar.innerHTML = '<svg><rect width="100%" height="100%" pathLength="1"/></svg>';
+      bar.innerHTML = '<svg><path pathLength="1"/></svg>';
       el.appendChild(bar);
+      new ResizeObserver(() => shapeSoon(el, bar)).observe(bar);
     }
-    // Follows the card's own corners, which are smaller on a one-line card.
-    const r = Math.max(0, parseFloat(getComputedStyle(el).borderTopLeftRadius) - 2) + '';
-    const rect = bar.querySelector('rect');
-    if (rect.getAttribute('rx') !== r) { rect.setAttribute('rx', r); rect.setAttribute('ry', r); }
+    shapeSoon(el, bar);
   }
   tickSoon();
+}
+// The outline as one line that starts at the tip of the top-left corner (the middle of
+// its curve), goes round clockwise and comes back to that same tip.
+function framePath(w, h, r) {
+  r = Math.max(0, Math.min(r, w / 2, h / 2));
+  const n = v => +v.toFixed(2), k = n(r * (1 - Math.SQRT1_2)), a = `A${n(r)} ${n(r)} 0 0 1`;
+  return `M${k} ${k}${a} ${n(r)} 0H${n(w - r)}${a} ${n(w)} ${n(r)}V${n(h - r)}${a} ${n(w - r)} ${n(h)}`
+    + `H${n(r)}${a} 0 ${n(h - r)}V${n(r)}${a} ${k} ${k}`;
+}
+function shapeSoon(el, bar) {   // follows the card's size and its corners (smaller on a one-line card)
+  const r = parseFloat(getComputedStyle(el).borderTopLeftRadius) - 2;
+  const d = framePath(bar.clientWidth - 2, bar.clientHeight - 2, r || 0);
+  const path = bar.querySelector('path');
+  if (path.getAttribute('d') !== d) path.setAttribute('d', d);
 }
 // When the wait starts again (a finger back on the page) the bar grows back
 // to full over REFILL_MS instead of jumping there, then runs out over HOLD_MS;
@@ -12513,7 +12525,7 @@ function tickSoon() {
     : Math.max(0, Math.min(TOUCH_MS, Math.max(lastTouch + TOUCH_MS, orderSince + HOLD_MS) - performance.now()));
   const draw = v => calm() ? {opacity: .2 + .8 * v} : {strokeDashoffset: String(+(1 - v).toFixed(4))};
   for (const bar of bars) {
-    const b = bar.querySelector('rect');   // the outline is what runs out
+    const b = bar.querySelector('path');   // the outline is what runs out
     if (!b) continue;
     const live = b._run && bar.isConnected && b._run.playState !== 'idle';
     const shown = live ? soonShown(b) : 1;

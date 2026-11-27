@@ -118,13 +118,24 @@ else:
     # The card's outline, lit in its state colour,
     # runs out around the frame; not a flat grey strip along the bottom edge.
     bar_css = page[page.index('.row>.soon{'):page.index('}', page.index('.row>.soon{'))]
-    rect_css = page[page.index('.row>.soon rect{'):page.index('}', page.index('.row>.soon rect{'))] \
-        if '.row>.soon rect{' in page else ''
+    rect_css = page[page.index('.row>.soon path{'):page.index('}', page.index('.row>.soon path{'))] \
+        if '.row>.soon path{' in page else ''
     for want, why in (('var(--c)', "in the card's state colour"), ('drop-shadow', 'with a glow'),
                       ('stroke-dasharray', 'as an outline that runs out')):
         if want not in rect_css:
             problems.append(f'the countdown is not drawn {why} around the card (no {want!r})')
 want_refill = [['0.75', '0', '1'], 2320]
+# The outline starts and ends
+# at the tip of the top-left corner (the middle of its curve), not where the top edge begins.
+if 'function framePath(' not in page:
+    problems.append('the outline does not start at the corner: no framePath() drawing it from there')
+else:
+    fp = subprocess.run(['node', '-e', take('function framePath(') + '\nconsole.log(framePath(300, 100, 18))'],
+                        capture_output=True, text=True).stdout.strip()
+    tip = round(18 * (1 - 0.5 ** 0.5), 2)
+    nums = re.findall(r'-?[\d.]+', fp)
+    if not fp.startswith(f'M{tip} {tip}') or [float(x) for x in nums[-2:]] != [tip, tip]:
+        problems.append(f'the outline should start and end at the corner tip ({tip}, {tip}); it is {fp!r}')
 if out['refill'] != want_refill:
     problems.append(f'a touch while the bar is a quarter full gives {out["refill"]}, want it to grow '
                     f'from a quarter back to full, then run out over 2 s: {want_refill}')
