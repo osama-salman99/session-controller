@@ -11235,13 +11235,16 @@ main{padding-bottom:72px}
     ".   facts btn"
     ".   gauge num";
   transition:border-color .32s ease,background .32s ease}
-/* The countdown on a card the held list is about to move: a thin glowing line in
-   the card's own state colour, kept in from the rounded corners, fading in from
-   the left to a bright head that runs out towards the left. */
-.row>.soon{position:absolute;left:16px;right:16px;bottom:5px;height:2px;z-index:1;
-  border-radius:2px;pointer-events:none;transform-origin:left center;
-  background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--c) 85%,var(--text)));
-  box-shadow:0 0 9px color-mix(in srgb,var(--c) 75%,transparent)}
+/* The countdown on a card the held list is about to move: the card's own outline,
+   lit in its state colour, runs out around the frame from the top-left corner
+   (clockwise from there) and is gone the moment the card moves. */
+.row>.soon{position:absolute;inset:0;z-index:1;pointer-events:none}
+/* Run out by the time a card moves: never lit again while it slides or folds away. */
+.row.leaving>.soon{display:none}
+.row>.soon svg{position:absolute;inset:1px;width:calc(100% - 2px);height:calc(100% - 2px);overflow:visible}
+.row>.soon rect{fill:none;stroke-width:2;stroke-linecap:round;stroke-dasharray:1 1;
+  stroke:color-mix(in srgb,var(--c) 85%,var(--text));
+  filter:drop-shadow(0 0 3px color-mix(in srgb,var(--c) 80%,transparent))}
 /* Its own light, held behind the glass, the way each launcher tile carries its
    service's colour — except that here the colour is not the session's identity
    but its state, so which sessions are running reads across a whole grid
@@ -12466,7 +12469,7 @@ function movers(raw, shown, shownGroup) {
   return out;
 }
 
-// A card about to move carries a thin bar along its bottom edge that runs out
+// A card about to move has its outline lit, and the lit part runs out
 // exactly when the hold ends and the card goes. It stays full and still while
 // the hold is not counting down (a finger on the page, a request on its way, a
 // dialog open), so it always tells the truth about when the card will move.
@@ -12481,8 +12484,13 @@ function paintSoon(ids) {
       bar = document.createElement('i');
       bar.className = 'soon';
       bar.setAttribute('aria-hidden', 'true');
+      bar.innerHTML = '<svg><rect width="100%" height="100%" pathLength="1"/></svg>';
       el.appendChild(bar);
     }
+    // Follows the card's own corners, which are smaller on a one-line card.
+    const r = Math.max(0, parseFloat(getComputedStyle(el).borderTopLeftRadius) - 2) + '';
+    const rect = bar.querySelector('rect');
+    if (rect.getAttribute('rx') !== r) { rect.setAttribute('rx', r); rect.setAttribute('ry', r); }
   }
   tickSoon();
 }
@@ -12490,11 +12498,11 @@ function paintSoon(ids) {
 // to full over REFILL_MS instead of jumping there, then runs out over HOLD_MS;
 // the card moves exactly when it runs out.
 const REFILL_EASE = 'cubic-bezier(.2,.7,.3,1)';
-function soonShown(b) {   // how full the bar looks right now, 0 to 1
-  const cs = getComputedStyle(b);
+function soonShown(el) {   // how much of the outline is lit right now, 0 to 1
+  const cs = getComputedStyle(el);
   if (calm()) return (parseFloat(cs.opacity) - .2) / .8;
-  const m = /matrix\(([^,]+)/.exec(cs.transform);
-  return m ? parseFloat(m[1]) : 1;
+  const off = parseFloat(cs.strokeDashoffset);
+  return isNaN(off) ? 1 : 1 - off;
 }
 function tickSoon() {
   const bars = list.querySelectorAll('.row>.soon');
@@ -12503,9 +12511,11 @@ function tickSoon() {
   // Time until the card moves; over HOLD_MS while a touch's refill is still under way.
   const left = still ? HOLD_MS
     : Math.max(0, Math.min(TOUCH_MS, Math.max(lastTouch + TOUCH_MS, orderSince + HOLD_MS) - performance.now()));
-  const draw = v => calm() ? {opacity: .2 + .8 * v} : {transform: `scaleX(${v})`};
-  for (const b of bars) {
-    const live = b._run && b.isConnected && b._run.playState !== 'idle';
+  const draw = v => calm() ? {opacity: .2 + .8 * v} : {strokeDashoffset: String(+(1 - v).toFixed(4))};
+  for (const bar of bars) {
+    const b = bar.querySelector('rect');   // the outline is what runs out
+    if (!b) continue;
+    const live = b._run && bar.isConnected && b._run.playState !== 'idle';
     const shown = live ? soonShown(b) : 1;
     if (still || left > HOLD_MS) {   // filling back up to full
       b._run?.cancel();

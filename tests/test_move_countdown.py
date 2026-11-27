@@ -74,22 +74,23 @@ const pending = new Set(); let busy = true, lastTouch = 0, orderSince = 0, t = 0
 globalThis.performance = {{now: () => t}};
 globalThis.document = {{querySelector: () => null}};
 const calm = () => false;
-let looks = 'matrix(1, 0, 0, 1, 0, 0)', made = [];
-globalThis.getComputedStyle = () => ({{transform: looks, opacity: '1'}});
+let looks = '0', made = [];
+globalThis.getComputedStyle = () => ({{strokeDashoffset: looks, opacity: '1'}});
 const mk = () => ({{currentTime: null, playState: 'running', paused: false,
   pause() {{ this.paused = true; }}, play() {{ this.paused = false; }}, cancel() {{ this.playState = 'idle'; }}}});
 let anim = mk();
-const bar = {{isConnected: true, animate: (k, o) => {{ made.push([k, o]); return anim = mk(); }}}};
+const line = {{animate: (k, o) => {{ made.push([k, o]); return anim = mk(); }}}};
+const bar = {{isConnected: true, querySelector: () => line}};
 const list = {{querySelectorAll: () => [bar]}};
 lastTouch = 0; t = 500; tickSoon();
 const k = made.length ? made[made.length - 1][0] : [];
-out.busy = (anim.paused && anim.currentTime === 0) || (k.length && k[k.length - 1].transform === 'scaleX(1)');
+out.busy = (anim.paused && anim.currentTime === 0) || (k.length && k[k.length - 1].strokeDashoffset === '0');
 busy = false; t = TOUCH_MS - 500; tickSoon();
 out.counting = [anim.currentTime, anim.paused];
 // A finger lands when the bar is a quarter full: it grows back from there all the way to full,
 // smoothly, then runs out over the usual 2 s.
-looks = 'matrix(0.25, 0, 0, 1, 0, 0)'; lastTouch = t; made = []; tickSoon();
-out.refill = made.length ? [made[0][0].map(f => f.transform), made[0][1].duration] : null;
+looks = '0.75px'; lastTouch = t; made = []; tickSoon();
+out.refill = made.length ? [made[0][0].map(f => f.strokeDashoffset), made[0][1].duration] : null;
 console.log(JSON.stringify(out));
 """
 res = subprocess.run(['node', '-e', js], capture_output=True, text=True)
@@ -114,14 +115,16 @@ if 'tickSoon()' not in take('function touched('):
 if '.row>.soon{' not in page:
     problems.append('no style for the bar')
 else:
-    # A glowing line in the card's state colour,
-    # kept in from the rounded corners, not a flat grey strip along the edge.
+    # The card's outline, lit in its state colour,
+    # runs out around the frame; not a flat grey strip along the bottom edge.
     bar_css = page[page.index('.row>.soon{'):page.index('}', page.index('.row>.soon{'))]
-    for want, why in (('var(--c)', "in the card's state colour"), ('box-shadow', 'with a glow'),
-                      ('left:16px', 'kept in from the rounded corners')):
-        if want not in bar_css:
-            problems.append(f'the bar is not drawn {why} (its style has no {want!r})')
-want_refill = [['scaleX(0.25)', 'scaleX(1)', 'scaleX(0)'], 2320]
+    rect_css = page[page.index('.row>.soon rect{'):page.index('}', page.index('.row>.soon rect{'))] \
+        if '.row>.soon rect{' in page else ''
+    for want, why in (('var(--c)', "in the card's state colour"), ('drop-shadow', 'with a glow'),
+                      ('stroke-dasharray', 'as an outline that runs out')):
+        if want not in rect_css:
+            problems.append(f'the countdown is not drawn {why} around the card (no {want!r})')
+want_refill = [['0.75', '0', '1'], 2320]
 if out['refill'] != want_refill:
     problems.append(f'a touch while the bar is a quarter full gives {out["refill"]}, want it to grow '
                     f'from a quarter back to full, then run out over 2 s: {want_refill}')
