@@ -11235,10 +11235,13 @@ main{padding-bottom:72px}
     ".   facts btn"
     ".   gauge num";
   transition:border-color .32s ease,background .32s ease}
-/* The countdown on a card the held list is about to move: flush with its bottom
-   edge (the rounded corners clip it), out of the way of the context bar. */
-.row>.soon{position:absolute;left:0;right:0;bottom:0;height:3px;z-index:1;
-  pointer-events:none;background:rgba(var(--lift),.55);transform-origin:left center}
+/* The countdown on a card the held list is about to move: a thin glowing line in
+   the card's own state colour, kept in from the rounded corners, fading in from
+   the left to a bright head that runs out towards the left. */
+.row>.soon{position:absolute;left:16px;right:16px;bottom:5px;height:2px;z-index:1;
+  border-radius:2px;pointer-events:none;transform-origin:left center;
+  background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--c) 85%,var(--text)));
+  box-shadow:0 0 9px color-mix(in srgb,var(--c) 75%,transparent)}
 /* Its own light, held behind the glass, the way each launcher tile carries its
    service's colour — except that here the colour is not the session's identity
    but its state, so which sessions are running reads across a whole grid

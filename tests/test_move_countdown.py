@@ -113,6 +113,14 @@ if 'tickSoon()' not in take('function touched('):
     problems.append('a touch does not restart the countdown')
 if '.row>.soon{' not in page:
     problems.append('no style for the bar')
+else:
+    # A glowing line in the card's state colour,
+    # kept in from the rounded corners, not a flat grey strip along the edge.
+    bar_css = page[page.index('.row>.soon{'):page.index('}', page.index('.row>.soon{'))]
+    for want, why in (('var(--c)', "in the card's state colour"), ('box-shadow', 'with a glow'),
+                      ('left:16px', 'kept in from the rounded corners')):
+        if want not in bar_css:
+            problems.append(f'the bar is not drawn {why} (its style has no {want!r})')
 want_refill = [['scaleX(0.25)', 'scaleX(1)', 'scaleX(0)'], 2320]
 if out['refill'] != want_refill:
     problems.append(f'a touch while the bar is a quarter full gives {out["refill"]}, want it to grow '
