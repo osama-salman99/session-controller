@@ -12389,7 +12389,11 @@ function newOrder(sessions) {
   clearTimeout(orderT);
   orderT = setTimeout(() => render(lastSessions), HOLD_MS + 50);
 }
-function touched() {
+// A mouse is left out: its pointer moving or clicking somewhere else on the
+// page kept restarting the wait on a desktop, so a card never got to move. A card a mouse is about to click is still safe: a click
+// in the half second after a card moves is ignored (justMoved).
+function touched(e) {
+  if (e && e.pointerType === 'mouse') return;
   lastTouch = performance.now();
   clearTimeout(settleT);
   settleT = setTimeout(() => render(lastSessions), HOLD_MS + 50);
