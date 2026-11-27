@@ -37,7 +37,8 @@ if 'function movers(' not in page or 'function tickSoon(' not in page:
 
 parts = [take('function justUp('), take('const booting ='), take('const running ='),
          take('function groups('), take('function heldOrder('), take('function movers('),
-         take('function tickSoon('), 'const isOld = () => false;',
+         take('function tickSoon('), (take('function soonShown(') if 'function soonShown(' in page else ''),
+         'const REFILL_MS = 320, REFILL_EASE = "ease";', 'const isOld = () => false;',
          'const byGroup = ' + page.split('const byGroup = ', 1)[1].split(';', 1)[0]]
 
 run = lambda i: {'session_id': f'r{i}', 'live': True, 'starting': False, 'bridged': True, 'started': 1}
@@ -73,14 +74,22 @@ const HOLD_MS = 2000, pending = new Set(); let busy = true, lastTouch = 0, order
 globalThis.performance = {{now: () => t}};
 globalThis.document = {{querySelector: () => null}};
 const calm = () => false;
-const anim = {{currentTime: null, playState: 'running', paused: false,
-  pause() {{ this.paused = true; }}, play() {{ this.paused = false; }}}};
-const bar = {{isConnected: true, animate: () => anim}};
+let looks = 'matrix(1, 0, 0, 1, 0, 0)', made = [];
+globalThis.getComputedStyle = () => ({{transform: looks, opacity: '1'}});
+const mk = () => ({{currentTime: null, playState: 'running', paused: false,
+  pause() {{ this.paused = true; }}, play() {{ this.paused = false; }}, cancel() {{ this.playState = 'idle'; }}}});
+let anim = mk();
+const bar = {{isConnected: true, animate: (k, o) => {{ made.push([k, o]); return anim; }}}};
 const list = {{querySelectorAll: () => [bar]}};
 lastTouch = 0; t = 500; tickSoon();
 out.busy = [anim.currentTime, anim.paused];
 busy = false; t = 1500; tickSoon();
 out.counting = [anim.currentTime, anim.paused];
+// A finger lands when the bar is a quarter full: it grows back from there, smoothly, and still
+// runs out exactly 2 s after the touch.
+looks = 'matrix(0.25, 0, 0, 1, 0, 0)'; lastTouch = t; made = []; anim = mk(); tickSoon();
+out.refill = made.length ? [made[0][0][0].transform, made[0][0][made[0][0].length - 1].transform,
+                            made[0][1].duration] : null;
 console.log(JSON.stringify(out));
 """
 res = subprocess.run(['node', '-e', js], capture_output=True, text=True)
@@ -104,6 +113,10 @@ if 'tickSoon()' not in take('function touched('):
     problems.append('a touch does not restart the countdown')
 if '.row>.soon{' not in page:
     problems.append('no style for the bar')
+if out['refill'] != ['scaleX(0.25)', 'scaleX(0)', 2000]:
+    problems.append(f'a touch while the bar is a quarter full gives {out["refill"]}, '
+                    "want it to grow back from a quarter and run out 2 s later "
+                    "['scaleX(0.25)', 'scaleX(0)', 2000]")
 if problems:
     print('FAIL: ' + '\n  '.join(problems))
     sys.exit(1)
