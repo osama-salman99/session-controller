@@ -38,7 +38,7 @@ if 'function movers(' not in page or 'function tickSoon(' not in page:
 parts = [take('function justUp('), take('const booting ='), take('const running ='),
          take('function groups('), take('function heldOrder('), take('function movers('),
          take('function tickSoon('), (take('function soonShown(') if 'function soonShown(' in page else ''),
-         'const REFILL_MS = 320, REFILL_EASE = "ease";', 'const isOld = () => false;',
+         take('const HOLD_MS ='), take('const REFILL_EASE ='), take('const REFILL_MS ='), take('const TOUCH_MS ='), 'const isOld = () => false;',
          'const byGroup = ' + page.split('const byGroup = ', 1)[1].split(';', 1)[0]]
 
 run = lambda i: {'session_id': f'r{i}', 'live': True, 'starting': False, 'bridged': True, 'started': 1}
@@ -70,7 +70,7 @@ for (const [name, raw] of Object.entries({json.dumps(cases)})) {{
 hold = false;
 out.free = [...movers({json.dumps(cases['stopped'])}, {json.dumps(cases['stopped'])}, new Map())];
 // The bar: full and still while a request is out, then at the time left.
-const HOLD_MS = 2000, pending = new Set(); let busy = true, lastTouch = 0, orderSince = 0, t = 0;
+const pending = new Set(); let busy = true, lastTouch = 0, orderSince = 0, t = 0;
 globalThis.performance = {{now: () => t}};
 globalThis.document = {{querySelector: () => null}};
 const calm = () => false;
@@ -79,17 +79,17 @@ globalThis.getComputedStyle = () => ({{transform: looks, opacity: '1'}});
 const mk = () => ({{currentTime: null, playState: 'running', paused: false,
   pause() {{ this.paused = true; }}, play() {{ this.paused = false; }}, cancel() {{ this.playState = 'idle'; }}}});
 let anim = mk();
-const bar = {{isConnected: true, animate: (k, o) => {{ made.push([k, o]); return anim; }}}};
+const bar = {{isConnected: true, animate: (k, o) => {{ made.push([k, o]); return anim = mk(); }}}};
 const list = {{querySelectorAll: () => [bar]}};
 lastTouch = 0; t = 500; tickSoon();
-out.busy = [anim.currentTime, anim.paused];
-busy = false; t = 1500; tickSoon();
+const k = made.length ? made[made.length - 1][0] : [];
+out.busy = (anim.paused && anim.currentTime === 0) || (k.length && k[k.length - 1].transform === 'scaleX(1)');
+busy = false; t = TOUCH_MS - 500; tickSoon();
 out.counting = [anim.currentTime, anim.paused];
-// A finger lands when the bar is a quarter full: it grows back from there, smoothly, and still
-// runs out exactly 2 s after the touch.
-looks = 'matrix(0.25, 0, 0, 1, 0, 0)'; lastTouch = t; made = []; anim = mk(); tickSoon();
-out.refill = made.length ? [made[0][0][0].transform, made[0][0][made[0][0].length - 1].transform,
-                            made[0][1].duration] : null;
+// A finger lands when the bar is a quarter full: it grows back from there all the way to full,
+// smoothly, then runs out over the usual 2 s.
+looks = 'matrix(0.25, 0, 0, 1, 0, 0)'; lastTouch = t; made = []; tickSoon();
+out.refill = made.length ? [made[0][0].map(f => f.transform), made[0][1].duration] : null;
 console.log(JSON.stringify(out));
 """
 res = subprocess.run(['node', '-e', js], capture_output=True, text=True)
@@ -101,10 +101,10 @@ want = {'stopped': ['r1'], 'reused': ['s4'], 'same': [], 'free': []}
 for k, v in want.items():
     if out[k] != v:
         problems.append(f'{k}: marked {out[k]}, want {v}')
-if out['busy'] != [0, True]:
-    problems.append(f'while a request is out the bar is at {out["busy"]}, want full and still [0, true]')
+if not out['busy']:
+    problems.append('while a request is out the bar does not stay full')
 if out['counting'] != [1500, False]:
-    problems.append(f'1.5 s after the last touch the bar is at {out["counting"]}, want [1500, false]')
+    problems.append(f'1.5 s into the countdown the bar is at {out["counting"]}, want [1500, false]')
 render = take('function render(')
 for what in ('movers(raw, sessions, group)', 'paintSoon(soon)'):
     if what not in render:
@@ -113,10 +113,10 @@ if 'tickSoon()' not in take('function touched('):
     problems.append('a touch does not restart the countdown')
 if '.row>.soon{' not in page:
     problems.append('no style for the bar')
-if out['refill'] != ['scaleX(0.25)', 'scaleX(0)', 2000]:
-    problems.append(f'a touch while the bar is a quarter full gives {out["refill"]}, '
-                    "want it to grow back from a quarter and run out 2 s later "
-                    "['scaleX(0.25)', 'scaleX(0)', 2000]")
+want_refill = [['scaleX(0.25)', 'scaleX(1)', 'scaleX(0)'], 2320]
+if out['refill'] != want_refill:
+    problems.append(f'a touch while the bar is a quarter full gives {out["refill"]}, want it to grow '
+                    f'from a quarter back to full, then run out over 2 s: {want_refill}')
 if problems:
     print('FAIL: ' + '\n  '.join(problems))
     sys.exit(1)

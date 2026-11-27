@@ -12369,6 +12369,10 @@ function withPromoted(sessions) {
 // send its card jumping straight away. Each newer order starts the wait
 // again, and the cards then move once, straight to the latest one.
 const HOLD_MS = 2000;
+// After a touch the countdown bar first grows back to full over REFILL_MS,
+// then runs out over HOLD_MS, so a touch holds the order a little longer.
+const REFILL_MS = 320;
+const TOUCH_MS = REFILL_MS + HOLD_MS;
 let lastTouch = 0;
 let drawnOrder = [];      // session ids, in the order last put on screen
 let reorderedAt = 0;      // when a card last changed place
@@ -12396,7 +12400,7 @@ function touched(e) {
   if (e && e.pointerType === 'mouse') return;
   lastTouch = performance.now();
   clearTimeout(settleT);
-  settleT = setTimeout(() => render(lastSessions), HOLD_MS + 50);
+  settleT = setTimeout(() => render(lastSessions), TOUCH_MS + 50);
   if (!soonT) soonT = requestAnimationFrame(() => { soonT = 0; tickSoon(); });
 }
 for (const ev of ['pointerdown', 'pointermove', 'wheel', 'touchstart',
@@ -12404,7 +12408,7 @@ for (const ev of ['pointerdown', 'pointermove', 'wheel', 'touchstart',
   addEventListener(ev, touched, {passive: true, capture: true});
 
 function holding() {
-  return busy || pending.size > 0 || performance.now() - lastTouch < HOLD_MS ||
+  return busy || pending.size > 0 || performance.now() - lastTouch < TOUCH_MS ||
     performance.now() - orderSince < HOLD_MS ||
     !!document.querySelector('dialog[open]');
 }
@@ -12480,9 +12484,8 @@ function paintSoon(ids) {
   tickSoon();
 }
 // When the wait starts again (a finger back on the page) the bar grows back
-// to where it now stands over REFILL_MS, then runs out from there, instead of
-// jumping to full. The card still moves exactly when the bar runs out.
-const REFILL_MS = 320;
+// to full over REFILL_MS instead of jumping there, then runs out over HOLD_MS;
+// the card moves exactly when it runs out.
 const REFILL_EASE = 'cubic-bezier(.2,.7,.3,1)';
 function soonShown(b) {   // how full the bar looks right now, 0 to 1
   const cs = getComputedStyle(b);
@@ -12494,25 +12497,21 @@ function tickSoon() {
   const bars = list.querySelectorAll('.row>.soon');
   if (!bars.length) return;
   const still = busy || pending.size > 0 || !!document.querySelector('dialog[open]');
+  // Time until the card moves; over HOLD_MS while a touch's refill is still under way.
   const left = still ? HOLD_MS
-    : Math.max(0, Math.min(HOLD_MS, Math.max(lastTouch, orderSince) + HOLD_MS - performance.now()));
-  const to = left / HOLD_MS;
+    : Math.max(0, Math.min(TOUCH_MS, Math.max(lastTouch + TOUCH_MS, orderSince + HOLD_MS) - performance.now()));
   const draw = v => calm() ? {opacity: .2 + .8 * v} : {transform: `scaleX(${v})`};
   for (const b of bars) {
     const live = b._run && b.isConnected && b._run.playState !== 'idle';
-    const shown = live ? soonShown(b) : to;
-    if (shown < to - .01) {   // the wait started again: grow back, smoothly
-      b._run.cancel();
-      if (still) {
-        b._run = b.animate([draw(shown), draw(1)],
-                           {duration: REFILL_MS, easing: REFILL_EASE, fill: 'forwards'});
-      } else {
-        const r = Math.min(REFILL_MS, left);
-        b._run = b.animate([{...draw(shown), easing: REFILL_EASE},
-                            {...draw((left - r) / HOLD_MS), offset: r / left, easing: 'linear'},
-                            draw(0)],
-                           {duration: left, fill: 'both'});
-      }
+    const shown = live ? soonShown(b) : 1;
+    if (still || left > HOLD_MS) {   // filling back up to full
+      b._run?.cancel();
+      b._run = still
+        ? b.animate([draw(shown), draw(1)], {duration: REFILL_MS, easing: REFILL_EASE, fill: 'forwards'})
+        : b.animate([{...draw(shown), easing: REFILL_EASE},
+                     {...draw(1), offset: (left - HOLD_MS) / left, easing: 'linear'},
+                     draw(0)],
+                    {duration: left, fill: 'both'});
       b._run.refill = true;
       continue;
     }
@@ -12521,7 +12520,7 @@ function tickSoon() {
       b._run = b.animate([draw(1), draw(0)], {duration: HOLD_MS, easing: 'linear', fill: 'both'});
     }
     b._run.currentTime = HOLD_MS - left;
-    if (still) b._run.pause(); else b._run.play();
+    b._run.play();
   }
 }
 
