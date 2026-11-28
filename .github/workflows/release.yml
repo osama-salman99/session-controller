@@ -199,6 +199,9 @@ jobs:
       # The New session box has no explaining sentence and its keyboard key says Go.
       - name: Test the New session box is short and its key says Go
         run: python3 tests/test_new_box_short.py
+      # Every route the server answers is in the README's endpoint table.
+      - name: Test the README lists every route
+        run: python3 tests/test_readme_routes.py
 
       - name: Bake version into the badge
         run: sed -i "s/__OSMOSIS_VERSION__/v${RELEASE_NUMBER}/g" server.py

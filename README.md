@@ -79,11 +79,17 @@ sessions seconds after they bridged.
 |---|---|
 | `GET /` | the page |
 | `GET /api/sessions` | rows: title, id, live, status, ctx, mtime |
+| `GET /api/limits` | the account's usage, fetched from Health and kept 30 s |
+| `GET /usage.js` | Health's shared usage strip, fetched and kept 5 min |
 | `POST /api/new` | `{title}` — start a fresh session |
 | `POST /api/resume` | `{session_id, title}` |
 | `POST /api/stop` | `{session_id}` — SIGTERM, never KILL |
+| `POST /api/stop-all` | stop every running session (helpers skipped), each as its own Stop would |
+| `POST /api/dismiss` | `{key}` — drop a launch record, so the × on an alert sticks |
+| `POST /api/signin/start` | start `claude auth login`, answer the link to open |
+| `POST /api/signin/code` | `{code}` — hand the pasted code to the waiting sign-in |
 | `GET /healthz`, `/api/version`, `/version.json` | build version, no auth |
-| `GET /favicon.svg`, `/favicon.png`, icons, `/manifest.json`, `/brand.css` | no auth |
+| `GET /favicon.svg`, icons, fonts, `/manifest.json`, `/brand.css` | no auth |
 
 Auth is the shared `osmosis_sso` cookie; unauthenticated browsers are redirected
 to `auth.example.test` with `?next` back here. A direct loopback read with no
