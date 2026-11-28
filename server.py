@@ -11059,8 +11059,7 @@ main{padding-bottom:72px}
    account's state (green, amber when warned, red when over the limit).
    It sits between the header and the list, outside the part that scrolls, so
    it stays in view however far down the list you are. */
-.quota{--clock:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round'%3E%3Ccircle cx='8' cy='8' r='6.2'/%3E%3Cpath d='M8 4.6V8l2.3 1.5'/%3E%3C/svg%3E");
-  flex:none;display:flex;align-items:center;gap:14px;
+.quota{flex:none;display:flex;align-items:center;gap:14px;
   margin:12px 0 0;padding:0 14px;min-height:44px;border-radius:14px;
   background:var(--card);border:1px solid rgba(var(--lift),.12);
   color:var(--soft);text-decoration:none;font-size:12px;font-weight:500;
@@ -11073,26 +11072,17 @@ main{padding-bottom:72px}
 .quota .ql{flex:none;width:8px;height:8px;border-radius:50%;background:var(--live)}
 .quota.warn .ql{background:var(--amber)}
 .quota.bad .ql{background:var(--ember)}
-/* One line for both windows: the name, its bar, what is left. When to expect
-   the reset only shows while that window is low, which is when it matters. */
+/* One line for both windows: the name, its bar, what is left. The bar's mark
+   is where even use would be by now, and its colour is the pace, so whether to
+   slow down reads at a glance; the reset time is in the strip's tooltip. */
 .quota .qw{flex:1 1 0;min-width:0;display:flex;align-items:center;gap:7px;white-space:nowrap}
 .quota .qw usage-bar{flex:1 1 auto;min-width:28px}
 .quota .qw b{font-weight:800;color:var(--text);font-variant-numeric:tabular-nums}
-.quota .qw .qr{display:inline-flex;align-items:center;gap:4px;font-variant-numeric:tabular-nums}
-.quota .qw .qr::before{content:"";width:11px;height:11px;background:currentColor;
-  -webkit-mask:var(--clock) center/contain no-repeat;mask:var(--clock) center/contain no-repeat}
-.quota .qw .qr[hidden]{display:none}
-/* Amber mixed into the text colour, so it still reads as text on the light glass. */
-.quota.low-5h #q-5h b,.quota.low-7d #q-7d b{color:color-mix(in srgb,var(--amber) 55%,var(--text))}
-/* Too narrow for bar and reset side by side: a low window keeps its amber
-   figure and reset, and lets its bar go. */
-@media (max-width:389px){.quota{gap:12px}
-  .quota.low-5h #q-5h usage-bar,.quota.low-7d #q-7d usage-bar{display:none}}
-@media (max-width:339px){.quota .qw .qr::before{display:none}}
+@media (max-width:389px){.quota{gap:12px}}
 /* The bar itself is Health's shared one (usage.js); this only gives it the
    page's colours. */
 .quota usage-bar{--ub-track:rgba(var(--lift),.10);--ub-ok:var(--live);
-  --ub-warn:var(--amber);--ub-bad:var(--ember)}
+  --ub-warn:var(--amber);--ub-bad:var(--ember);--ub-mark:var(--text)}
 
 /* ── search ───────────────────────────────────────────────────────────── */
 /* Pinned with the usage strip above the list, so it is always in reach. */
@@ -11784,8 +11774,8 @@ html{--z:1}
 <a class="quota" id="quota" href="https://health.example.test/claude" hidden
    title="Live plan usage, the same figures as /usage">
   <span class="ql"></span>
-  <span class="qw" id="q-5h"><span>5h</span><usage-bar span="18000"></usage-bar><b></b><span class="qr" hidden></span></span>
-  <span class="qw" id="q-7d"><span>Week</span><usage-bar span="604800"></usage-bar><b></b><span class="qr" hidden></span></span>
+  <span class="qw" id="q-5h"><span>5h</span><usage-bar span="18000"></usage-bar><b></b></span>
+  <span class="qw" id="q-7d"><span>Week</span><usage-bar span="604800"></usage-bar><b></b></span>
 </a>
 <div id="find">
   <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor"
@@ -13563,24 +13553,18 @@ schedule();
 (() => {
   const box = document.getElementById('quota');
   let qtimer;
-  // A window counts as low under a quarter left; only then is its reset shown.
-  const LOW = 25;
   const fill = (el, w, name) => {
     const left = Math.round(100 - 100 * (w.utilization || 0));
     const when = customElements.get('usage-bar').until(w.reset);
     el.querySelector('b').textContent = left + '%';
     el.querySelector('usage-bar').update(w);
-    const reset = el.querySelector('.qr');
-    reset.textContent = when;
-    reset.hidden = left >= LOW;
-    return {low: left < LOW, text: name + ' ' + left + '% left, resets in ' + when};
+    return {text: name + ' ' + left + '% left, resets in ' + when};
   };
   const draw = L => {
       const a = fill(document.getElementById('q-5h'), L.five_h || {}, '5-hour');
       const b = fill(document.getElementById('q-7d'), L.seven_d || {}, 'Weekly');
       box.className = 'quota' + (L.status === 'rejected' ? ' bad'
-        : L.status === 'allowed_warning' ? ' warn' : '')
-        + (a.low ? ' low-5h' : '') + (b.low ? ' low-7d' : '');
+        : L.status === 'allowed_warning' ? ' warn' : '');
       const label = 'Claude usage: ' + a.text + '; ' + b.text;
       box.setAttribute('aria-label', label);
       box.title = L.ok ? label : 'Last check failed, showing the previous reading';
