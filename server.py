@@ -11033,16 +11033,24 @@ button{font-family:inherit}
   backdrop-filter:blur(18px) saturate(150%);
   border:1px solid color-mix(in srgb,var(--rose) 30%,transparent);
   box-shadow:0 14px 40px var(--shadow);
-  transition:border-color .22s ease,box-shadow .22s ease,transform .15s ease}
+  transition:border-color .22s ease,box-shadow .22s ease,
+    transform .32s cubic-bezier(.3,1.35,.5,1),opacity .18s ease-out}
+/* The tile sits on the column where every card's Stop and Resume live, so it
+   steps down out of the way while the list scrolls down and comes back on the
+   way up and near either end (the rule for floating buttons, as Home
+   Control does it). */
+#app.away{transform:translateY(calc(100% + 20px + env(safe-area-inset-bottom)));
+  opacity:0;pointer-events:none;
+  transition:transform .24s cubic-bezier(.4,0,.6,1),opacity .2s ease-in}
 /* The logo fills just over half the tile, the share an app mark takes in its
    icon, and its frame is the drawing's own 24 units so no ray tip is cut off. */
 #app svg{width:40px;height:40px;transition:transform .35s ease}
-#app:active{transform:scale(.94)}
+#app:active{transform:scale(.94);transition:transform .15s ease}
 @media (hover:hover) and (pointer:fine){
 #app:hover,#app:focus-visible{border-color:color-mix(in srgb,var(--rose) 60%,transparent);
   box-shadow:0 14px 40px var(--shadow),0 0 26px color-mix(in srgb,var(--rose) 30%,transparent)}
 #app:hover svg{transform:rotate(30deg)}}
-@media (prefers-reduced-motion:reduce){#app,#app svg{transition:none}}
+@media (prefers-reduced-motion:reduce){#app,#app.away,#app svg{transition:none}}
 .outline.warn{color:color-mix(in srgb,var(--ember) 66%,var(--text));
   background:color-mix(in srgb,var(--ember) 13%,transparent);
   border-color:color-mix(in srgb,var(--ember) 34%,transparent)}
@@ -13490,7 +13498,7 @@ function afterOpening(fn) {
 // since the rows are measured mid-move then.
 const PLACE = 'sessions-place', PLACE_FOR = 3600e3;
 const scroller = document.getElementById('page');
-let placed = false, keptAt = 0, keepT = 0, openingOver = false;
+let placed = false, keptAt = 0, keepT = 0, openingOver = false, tileY = 0;
 afterOpening(() => { openingOver = true; });
 function topRow() {
   const top = scroller.getBoundingClientRect().top;
@@ -13523,8 +13531,22 @@ function placeBack() {
   const el = p.row && [...list.children].find(x => x.dataset.id === p.row.id && !x.classList.contains('leaving'));
   if (el) scroller.scrollTop += el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - p.row.off;
   else scroller.scrollTop = p.y;
+  tileY = scroller.scrollTop;   // the list put back where it was is not a scroll down
+}
+// The Claude tile goes away after 12 px of scrolling down and comes back after 12 px up,
+// or within 40 px of the top or the end, where nothing scrolls under it any more.
+const tile = document.getElementById('app');
+function tileAside() {
+  const y = scroller.scrollTop, end = scroller.scrollHeight - scroller.clientHeight;
+  let away = tile.classList.contains('away');
+  if (y < 40 || y > end - 40) { away = false; tileY = y; }
+  else if (y - tileY > 12) { away = true; tileY = y; }
+  else if (tileY - y > 12) { away = false; tileY = y; }
+  else if (away ? y > tileY : y < tileY) tileY = y;
+  tile.classList.toggle('away', away);
 }
 scroller.addEventListener('scroll', keepPlaceSoon, {passive: true});
+scroller.addEventListener('scroll', tileAside, {passive: true});
 addEventListener('pagehide', keepPlace);
 document.addEventListener('visibilitychange', () => { if (document.hidden) { keepPlace(); keepKept(true); } });
 addEventListener('pagehide', () => keepKept(true));
