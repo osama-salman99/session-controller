@@ -181,6 +181,15 @@ jobs:
       # A card keeps its height when Stop is pressed.
       - name: A stopping card keeps its height
         run: python3 tests/test_stopping_card.py
+      # An idle card says Idle once; the time beside it says only how long.
+      - name: An idle card says Idle once
+        run: python3 tests/test_idle_once.py
+      # A mouse click or move does not restart the wait before cards move; a finger still does.
+      - name: A mouse does not hold the list
+        run: python3 tests/test_mouse_hold.py
+      # A card about to move shows a bar that runs out when it moves.
+      - name: A card about to move shows its countdown
+        run: python3 tests/test_move_countdown.py
 
       - name: Bake version into the badge
         run: sed -i "s/__OSMOSIS_VERSION__/v${RELEASE_NUMBER}/g" server.py
