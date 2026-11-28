@@ -11056,8 +11056,7 @@ main{padding-bottom:72px}
 /* ── plan usage ───────────────────────────────────────────────────────────
    The two bars from Health's Claude usage strip, in this page's own colours:
    how much of the plan is left before deciding what to start. The dot is the
-   worst of the two bars' pace and the account's own state, so it never reads
-   green beside a red bar.
+   account's state (green, amber when warned, red when over the limit).
    It sits between the header and the list, outside the part that scrolls, so
    it stays in view however far down the list you are. */
 .quota{flex:none;display:flex;align-items:center;gap:14px;
@@ -13558,16 +13557,14 @@ schedule();
     const left = Math.round(100 - 100 * (w.utilization || 0));
     const when = customElements.get('usage-bar').until(w.reset);
     el.querySelector('b').textContent = left + '%';
-    const bar = el.querySelector('usage-bar');
-    bar.update(w);
-    return {state: customElements.get('usage-bar').pace(w, Number(bar.getAttribute('span'))).state, text: name + ' ' + left + '% left, resets in ' + when};
+    el.querySelector('usage-bar').update(w);
+    return {text: name + ' ' + left + '% left, resets in ' + when};
   };
   const draw = L => {
       const a = fill(document.getElementById('q-5h'), L.five_h || {}, '5-hour');
       const b = fill(document.getElementById('q-7d'), L.seven_d || {}, 'Weekly');
-      const states = [a.state, b.state];
-      box.className = 'quota' + (L.status === 'rejected' || states.includes('bad') ? ' bad'
-        : L.status === 'allowed_warning' || states.includes('warn') ? ' warn' : '');
+      box.className = 'quota' + (L.status === 'rejected' ? ' bad'
+        : L.status === 'allowed_warning' ? ' warn' : '');
       const label = 'Claude usage: ' + a.text + '; ' + b.text;
       box.setAttribute('aria-label', label);
       box.title = L.ok ? label : 'Last check failed, showing the previous reading';
