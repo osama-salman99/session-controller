@@ -11805,9 +11805,8 @@ html{--z:1}
   <form method="dialog">
     <div class="body">
       <h2>New session</h2>
-      <p>Starts a fresh Claude session on the VPS, bridged to the app.</p>
       <input id="newtitle" maxlength="60" placeholder="What it’s for, e.g. Cart fixes"
-             autocomplete="off" autocapitalize="words" spellcheck="false"
+             autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="go"
              aria-describedby="newerr">
       <p id="newerr" class="err" role="alert" hidden></p>
     </div>

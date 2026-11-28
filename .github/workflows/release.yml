@@ -196,6 +196,9 @@ jobs:
       # A card with no context reading yet shows no lone dash where the figure goes.
       - name: Test no lone dash on a card without a reading
         run: python3 tests/test_no_lone_dash.py
+      # The New session box has no explaining sentence and its keyboard key says Go.
+      - name: Test the New session box is short and its key says Go
+        run: python3 tests/test_new_box_short.py
 
       - name: Bake version into the badge
         run: sed -i "s/__OSMOSIS_VERSION__/v${RELEASE_NUMBER}/g" server.py
