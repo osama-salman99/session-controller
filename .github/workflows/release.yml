@@ -193,6 +193,9 @@ jobs:
       # The Claude tile steps aside while the list scrolls down, so it never covers a Stop or Resume.
       - name: Test the Claude tile steps aside
         run: python3 tests/test_tile_steps_aside.py
+      # A card with no context reading yet shows no lone dash where the figure goes.
+      - name: Test no lone dash on a card without a reading
+        run: python3 tests/test_no_lone_dash.py
 
       - name: Bake version into the badge
         run: sed -i "s/__OSMOSIS_VERSION__/v${RELEASE_NUMBER}/g" server.py

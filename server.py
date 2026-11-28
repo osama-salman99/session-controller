@@ -11971,7 +11971,8 @@ function ctxTone(n, max) {
 // neither is a quantity, so neither gets a gauge reading.
 function ctxHero(n, max) {
   if (n === -1) return '<div class="ctxbig compacted" title="Compacted: it starts small">' + SQUEEZE + 'compacted</div>';
-  if (!n) return '<div class="ctxbig none">\u2014</div>';
+  // No reading yet: the slot stays, blank, at the height a figure takes, so the card keeps its size.
+  if (!n) return '<div class="ctxbig none" aria-hidden="true">\u00a0</div>';
   return '<div class="ctxbig ' + ctxTone(n, max) + '">' + Math.round(n / 1000) + 'k' +
          '<span class="unit">of ' + Math.round(max / 1000) + 'k</span></div>';
 }
