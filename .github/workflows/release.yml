@@ -64,6 +64,10 @@ jobs:
       - name: Test the model and effort read from transcripts
         run: python3 tests/test_model_effort.py
 
+      # A restart keeps the model and effort picked for that session by hand.
+      - name: Test a resume keeps the picked model
+        run: python3 tests/test_resume_keeps_model.py
+
       # A card's time is the last real reply; compactions write to idle transcripts.
       - name: Test the last-reply time read from transcripts
         run: python3 tests/test_last_reply.py

@@ -258,7 +258,8 @@ def claude_binary():
 def fleet_pin():
     """The fleet's `model` and `effortLevel` from ~/.claude/settings.json.
 
-    Every launch passes these explicitly. Without them a switch of the fleet
+    Every launch passes these explicitly (a resume can keep a model or effort
+    picked by hand instead, see pick_model). Without them a switch of the fleet
     model never reaches an existing session: `claude --resume` restores the
     model and effort the session was LAST on, and settings.json only seeds
     brand-new sessions — so Restart all brought every session back on the old
@@ -275,6 +276,156 @@ def fleet_pin():
     effort = plan_effort() or effort
     return (model if isinstance(model, str) and model else None,
             effort if isinstance(effort, str) and effort else None)
+
+
+# The efforts plan_effort() and settings.json hand out. A session on any other
+# effort (low, xhigh, max) was set that way by hand.
+PIN_EFFORTS = ('medium', 'high')
+
+
+def model_family(model):
+    """'claude-opus-5-5' -> 'opus'; None for anything that is not a model id."""
+    m = re.match(r'claude-([a-z]+)', model or '')
+    return m.group(1) if m else None
+
+
+def pick_model(pin, last, picked=(None, None)):
+    """The model and effort a resumed session should launch with.
+
+    `pin` is the fleet's (model, effort), `last` the (model, effort) of the
+    session's last real turn, `picked` the (model, effort) the user last
+    switched this session to by hand (read_picks). Passing the pin alone took
+    away a model the user had picked for that one session: a session switched
+    to Fable came back on Opus after every restart.
+
+    A hand-picked model wins; failing that, the last turn's. Either one in the
+    pin's family (Opus) just means "the fleet default" and moves to the pin, so
+    a fleet switch still reaches it; another family (Fable, Sonnet, Haiku)
+    stays. A hand-picked effort always stays. Otherwise the last turn's effort
+    stays when it is one the pin never hands out (low, xhigh, max), or when the
+    session is staying off the pin's model; else the pin's.
+    """
+    pin_model, pin_effort = pin
+    last_model, last_effort = last
+    picked_model, picked_effort = picked
+    model = pin_model
+    want = picked_model or last_model
+    if want and model_family(want) and model_family(want) != model_family(pin_model):
+        model = want
+    if picked_effort:
+        return model, picked_effort
+    if last_effort and (last_effort not in PIN_EFFORTS or model != pin_model):
+        return model, last_effort
+    return model, pin_effort
+
+
+def session_model(session_id):
+    """(model, effort) of the session's last real turn, read like the card's
+    chip (CTX_AWK over the transcript's tail); (None, None) if unknown."""
+    if not SESSION_ID_RE.match(session_id or ''):
+        return None, None
+    path = shlex.quote(f'{PROJECT_DIR}/{session_id}.jsonl')
+    r = docker_exec('sh', '-c', f"tail -c {CTX_TAIL_BYTES} {path} 2>/dev/null | awk '{CTX_AWK}'",
+                    timeout=30)
+    return parse_model_lines(r.stdout.splitlines() if r.returncode == 0 else [])
+
+
+def parse_model_lines(lines):
+    """CTX_AWK's MODEL and EFFORT lines -> (model, effort)."""
+    got = {'MODEL': None, 'EFFORT': None}
+    for line in lines:
+        kind, _, val = line.partition(' ')
+        if kind in got and val:
+            got[kind] = val.strip()
+    return got['MODEL'], got['EFFORT']
+
+
+# The model and effort each session was last switched to by hand, kept here
+# because launch() deletes the debug log a pick is written in. Keyed by session
+# id and by 'title:<name>', so a session forked to a new id keeps its pick.
+MODEL_PICKS_PATH = '/home/coder/.claude/state/model-picks.json'
+PICK_EFFORTS = ('low', 'medium', 'high', 'xhigh', 'max')
+PICK_MODEL_RE = re.compile(r'^claude-[a-z0-9.-]{1,60}$')
+
+# Prints "<time> MODEL <id>" and "<time> EFFORT <level>" for every hand pick in
+# the debug logs named after $1 (the session id). A pick from the app or a typed
+# /model shows as `[engine] send set_model`, but so does the launch's own
+# --model, always the first one in a log, so that one is skipped. An effort is
+# only ever "applied" by a pick. A new-<title> log counts only when its launch
+# record names this session: that is where a session started from the page
+# wrote its picks until its first resume.
+PICKS_SH = r'''
+id=$1; shift
+for f in "$@"; do
+  case $f in */new-*) grep -qsF -- "$id" "${f%.debug*}.log" || continue ;; esac
+  [ -f "$f" ] || continue
+  awk '/\[engine\] send set_model model=/ { if (n++) { t = $1; sub(/.*model=/, ""); print t, "MODEL", $1 } }
+       /apply_flag_settings applied effort=/ { t = $1; sub(/.*effort=/, ""); print t, "EFFORT", $1 }' "$f"
+done
+'''
+
+
+def parse_picks(lines):
+    """PICKS_SH output -> {'model': [time, id], 'effort': [time, level]}, the
+    newest of each; a kind with no valid pick is left out."""
+    out = {}
+    for line in lines:
+        parts = line.split()
+        if len(parts) != 3:
+            continue
+        t, kind, val = parts
+        ok = (kind == 'MODEL' and PICK_MODEL_RE.match(val)) or \
+             (kind == 'EFFORT' and val in PICK_EFFORTS)
+        key = kind.lower()
+        if ok and (key not in out or t >= out[key][0]):
+            out[key] = [t, val]
+    return out
+
+
+def read_picks(session_id, title):
+    """Remember the picks in this session's debug logs and return the newest
+    (model, effort) picked for it by hand, (None, None) where there is none."""
+    files = [f'{LAUNCH_LOG_DIR}/{session_id}.debug', f'{LAUNCH_LOG_DIR}/{session_id}.debug.1']
+    if title:
+        k = launch_key('', title)
+        files += [f'{LAUNCH_LOG_DIR}/{k}.debug', f'{LAUNCH_LOG_DIR}/{k}.debug.1']
+    r = docker_exec('sh', '-c', PICKS_SH, 'sh', session_id, *files, timeout=30)
+    found = parse_picks(r.stdout.splitlines() if r.returncode == 0 else [])
+    store = _read_json(MODEL_PICKS_PATH)
+    keys = [session_id] + ([f'title:{title}'] if title else [])
+    rec = {}
+    for src in [found] + [store.get(k) for k in keys]:
+        for kind in ('model', 'effort'):
+            v = (src or {}).get(kind) if isinstance(src, dict) else None
+            if isinstance(v, list) and len(v) == 2 and (kind not in rec or v[0] > rec[kind][0]):
+                rec[kind] = v
+    if rec and any(store.get(k) != rec for k in keys):
+        for k in keys:
+            store[k] = rec
+        body = json.dumps(store, indent=1, sort_keys=True)
+        docker_exec('sh', '-c', 'mkdir -p "$(dirname "$1")" && cat > "$1.$$" && mv "$1.$$" "$1"',
+                    'sh', MODEL_PICKS_PATH, input=body, timeout=15)
+    return (rec.get('model') or [None, None])[1], (rec.get('effort') or [None, None])[1]
+
+
+def launch_model(session_id, title=''):
+    """The --model and --effort for a launch: the fleet pin for a new
+    session, pick_model() for a resume. Called before launch() deletes the
+    session's debug log, so a pick written there is saved first."""
+    pin = fleet_pin()
+    if not SESSION_ID_RE.match(session_id or ''):
+        return pin
+    try:
+        picked = read_picks(session_id, title)
+    except Exception as e:      # unreadable logs must not stop the launch
+        log(f'launch_model: could not read the picks ({type(e).__name__})')
+        picked = (None, None)
+    try:
+        last = session_model(session_id)
+    except Exception as e:      # an unreadable transcript must not stop the launch
+        log(f'launch_model: could not read the last model ({type(e).__name__}); using the pin')
+        last = (None, None)
+    return pick_model(pin, last, picked)
 
 
 def plan_effort():
@@ -935,6 +1086,9 @@ def launch(session_id, title, fork=False, prompt=None):
     # --debug-file writes to the file only; it does not put debug output on the
     # screen, so a session launched this way looks no different to sit in.
     dbg_path = f'{LAUNCH_LOG_DIR}/{key}.debug'
+    # Before the old debug log goes: it holds any model or effort the user
+    # picked for this session since its last launch (launch_model saves them).
+    model, effort = launch_model(session_id, title)
     docker_exec('rm', '-f', log_path, dbg_path, timeout=15)
     args = [
         'docker', 'exec', '-d', '-u', 'coder',
@@ -968,7 +1122,6 @@ def launch(session_id, title, fork=False, prompt=None):
     # the session came back correctly, bridged and idle, but registered as
     # `workspace-2` — so from the outside "Health" looked like it had failed to
     # resume when in fact it was running under a name nobody recognised.
-    model, effort = fleet_pin()
     if model:
         args += ['--model', model]
     if effort:
