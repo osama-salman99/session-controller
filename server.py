@@ -11215,35 +11215,57 @@ button{font-family:inherit}
 main{padding-bottom:72px}
 
 /* ── plan usage ───────────────────────────────────────────────────────────
-   The two bars from Health's Claude usage strip, in this page's own colours:
-   how much of the plan is left before deciding what to start. The dot is the
-   account's state (green, amber when warned, red when over the limit).
-   It sits between the header and the list, outside the part that scrolls, so
-   it stays in view however far down the list you are. */
-.quota{flex:none;display:flex;align-items:center;gap:14px;
-  margin:12px 0 0;padding:0 14px;min-height:44px;border-radius:14px;
-  background:var(--card);border:1px solid rgba(var(--lift),.12);
-  color:var(--soft);text-decoration:none;font-size:12px;font-weight:500;
+   Health's limit rings (5-hour, weekly, each model's weekly limit), folded
+   away under one 44pt heading until asked for. While folded, a window
+   in trouble shows as the rings' own warning chip in the heading, so a limit
+   running out is never hidden. It sits between the header and the list,
+   outside the part that scrolls. */
+.quota{flex:none;margin:12px 0 0;border-radius:14px;
+  background:var(--card);border:1px solid rgba(var(--lift),.12);color:var(--soft);
   transition:border-color .22s ease,background .22s ease}
 .quota[hidden]{display:none}
+.ghost .quota{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 14px}
 @media (hover:hover) and (pointer:fine){
-  .quota:hover{border-color:rgba(var(--lift),.22);background:var(--card-hi)}
+  .quota:hover{border-color:rgba(var(--lift),.22)}
 }
-.quota:active{background:var(--card-hi)}
-.quota .ql{flex:none;width:8px;height:8px;border-radius:50%;background:var(--live)}
-.quota.warn .ql{background:var(--amber)}
-.quota.bad .ql{background:var(--ember)}
-/* One line for both windows: the name, its bar, what is left. The bar's mark
-   is where even use would be by now, and its colour is the pace, so whether to
-   slow down reads at a glance; the reset time is in the strip's tooltip. */
-.quota .qw{flex:1 1 0;min-width:0;display:flex;align-items:center;gap:7px;white-space:nowrap}
-.quota .qw usage-bar{flex:1 1 auto;min-width:28px}
-.quota .qw b{font-weight:800;color:var(--text);font-variant-numeric:tabular-nums}
-@media (max-width:389px){.quota{gap:12px}}
-/* The bar itself is Health's shared one (usage.js); this only gives it the
-   page's colours. */
-.quota usage-bar{--ub-track:rgba(var(--lift),.10);--ub-ok:var(--live);
-  --ub-warn:var(--amber);--ub-bad:var(--ember);--ub-mark:var(--text)}
+.quota .qh{width:100%;min-height:44px;margin:0;padding:0 14px;border:0;border-radius:inherit;background:none;
+  display:flex;align-items:center;gap:8px;cursor:pointer;touch-action:manipulation;
+  font:inherit;font-size:12px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;
+  color:var(--soft);text-align:left;-webkit-tap-highlight-color:transparent}
+.quota .qh:active{opacity:.6}
+.quota .qh>svg{width:12px;height:12px;flex:none;margin-left:auto;transition:transform .25s ease}
+.quota.open .qh>svg{transform:rotate(180deg)}
+/* The warning chips, drawn like the ring's own (usage.js); gone while open,
+   where the rings say it themselves. */
+.quota .qc{display:flex;gap:6px;min-width:0;transition:opacity .2s ease}
+.quota.open .qc{opacity:0}
+.quota .qc span{display:inline-flex;align-items:center;gap:4px;padding:3px 8px 3px 6px;border-radius:999px;
+  font-size:11.5px;font-weight:700;letter-spacing:0;text-transform:none;white-space:nowrap}
+.quota .qc svg{width:12px;height:12px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;
+  stroke-linecap:round;stroke-linejoin:round}
+.quota .qc .warn{color:color-mix(in srgb,var(--amber) 72%,var(--text));
+  background:color-mix(in srgb,var(--amber) 15%,transparent)}
+.quota .qc .bad{color:color-mix(in srgb,var(--ember) 70%,var(--text));
+  background:color-mix(in srgb,var(--ember) 14%,transparent)}
+/* Opening grows the card smoothly to the rings' height; folded, the rings are
+   out of the tab order too. */
+.quota .qb{display:grid;grid-template-rows:0fr;transition:grid-template-rows .3s cubic-bezier(.33,.9,.4,1)}
+.quota.open .qb{grid-template-rows:1fr}
+.quota .qi{min-height:0;overflow:hidden;visibility:hidden;transition:visibility 0s .3s}
+.quota.open .qi{visibility:visible;transition:none}
+.quota .rings{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:start;gap:4px;
+  max-width:520px;margin:0 auto;padding:2px 8px 16px}
+@media (prefers-reduced-motion:reduce){
+  .quota .qb,.quota .qh>svg,.quota .qc{transition:none}
+}
+/* The ring itself is Health's shared one (usage.js); this gives it the page's
+   colours. The gap behind the even-use tick is the card's colour. */
+.quota usage-ring{--ur-ok:var(--live);--ur-warn:var(--amber);--ur-bad:var(--ember);
+  --ur-track:rgba(var(--lift),.10);--ur-tick:var(--text);--ur-gap:color-mix(in srgb,#fff 4.5%,var(--night));
+  --ur-ink:var(--text);--ur-soft:var(--soft);--ur-faint:color-mix(in srgb,var(--soft) 80%,transparent);
+  --ur-warn-ink:color-mix(in srgb,var(--amber) 72%,var(--text));--ur-warn-bg:color-mix(in srgb,var(--amber) 15%,transparent);
+  --ur-bad-ink:color-mix(in srgb,var(--ember) 70%,var(--text));--ur-bad-bg:color-mix(in srgb,var(--ember) 14%,transparent)}
+@media (prefers-color-scheme:light){.quota usage-ring{--ur-gap:color-mix(in srgb,#fff 40%,var(--night))}}
 
 /* ── search ───────────────────────────────────────────────────────────── */
 /* Pinned with the usage strip above the list, so it is always in reach. */
@@ -11931,13 +11953,11 @@ html{--z:1}
     <button id="new" class="outline add" title="Start a new session">+ New</button>
   </div>
 </header>
-<div class="ghost" id="quotaskel" aria-hidden="true"><div class="quota"><i class="g" style="--w:8px;--h:8px;border-radius:50%"></i><i class="g" style="--h:10px;flex:1"></i><i class="g" style="--h:10px;flex:1"></i></div></div>
-<a class="quota" id="quota" href="https://health.example.test/claude" hidden
-   title="Live plan usage, the same figures as /usage">
-  <span class="ql"></span>
-  <span class="qw" id="q-5h"><span>5h</span><usage-bar span="18000"></usage-bar><b></b></span>
-  <span class="qw" id="q-7d"><span>Week</span><usage-bar span="604800"></usage-bar><b></b></span>
-</a>
+<div class="ghost" id="quotaskel" aria-hidden="true"><div class="quota"><i class="g" style="--w:52px;--h:10px"></i></div></div>
+<section class="quota" id="quota" hidden>
+  <button type="button" class="qh" id="quota-head" aria-expanded="false" aria-controls="quota-body"><span>Usage</span><span class="qc" id="quota-chips"></span><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+  <div class="qb" id="quota-body"><div class="qi"><div class="rings" id="rings"></div></div></div>
+</section>
 <div id="find">
   <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor"
        stroke-width="2" stroke-linecap="round">
@@ -13723,37 +13743,58 @@ addEventListener('pagehide', () => keepKept(true));
 
 schedule();
 
-// Plan usage strip. Health re-reads the quota once a minute, so asking more
-// often would only fetch the same numbers again.
+// Plan usage: Health's limit rings under a heading that opens them. Health
+// re-reads the quota once a minute, so asking more often would only fetch the
+// same numbers again.
 (() => {
-  const box = document.getElementById('quota');
-  let qtimer;
-  const fill = (el, w, name) => {
-    const left = Math.round(100 - 100 * (w.utilization || 0));
-    const when = customElements.get('usage-bar').until(w.reset);
-    el.querySelector('b').textContent = left + '%';
-    el.querySelector('usage-bar').update(w);
-    return {text: name + ' ' + left + '% left, resets in ' + when};
+  const box = document.getElementById('quota'), head = document.getElementById('quota-head');
+  const chips = document.getElementById('quota-chips'), rings = document.getElementById('rings');
+  const ICON = {bad: '<path d="M8 3v6.5M8 12.6v.1"/>',
+    warn: '<path d="M4.5 2h7M4.5 14h7M5.5 2c0 3.5 5 3.5 5 6s-5 2.5-5 6M10.5 2c0 3.5-5 3.5-5 6"/>'};
+  let qtimer, open = false;
+  // Folded on every opening of the page, like Older.
+  head.onclick = () => {
+    open = !open;
+    box.classList.toggle('open', open);
+    head.setAttribute('aria-expanded', String(open));
   };
   const draw = L => {
-      const a = fill(document.getElementById('q-5h'), L.five_h || {}, '5-hour');
-      const b = fill(document.getElementById('q-7d'), L.seven_d || {}, 'Weekly');
-      box.className = 'quota' + (L.status === 'rejected' ? ' bad'
-        : L.status === 'allowed_warning' ? ' warn' : '');
-      const label = 'Claude usage: ' + a.text + '; ' + b.text;
-      box.setAttribute('aria-label', label);
-      box.title = L.ok ? label : 'Last check failed, showing the previous reading';
-      box.hidden = false;
+    const now = Date.now() / 1000;
+    const wins = [['5h', '5-hour', 18000, L.five_h], ['7d', 'Weekly', 604800, L.seven_d]]
+      .concat((L.models || []).map(m => ['m:' + m.name, m.name, 604800, m]));
+    rings.style.gridTemplateColumns = 'repeat(' + wins.length + ',minmax(0,1fr))';
+    const have = new Map([...rings.children].map(el => [el.dataset.key, el]));
+    const bad = [];
+    wins.forEach(([key, name, span, w], i) => {
+      let el = have.get(key);
+      if (!el) { el = document.createElement('usage-ring'); el.dataset.key = key; }
+      have.delete(key);
+      el.setAttribute('name', name); el.setAttribute('span', String(span));
+      if (rings.children[i] !== el) rings.insertBefore(el, rings.children[i] || null);
+      el.update(w && w.utilization !== undefined ? w : null, now);
+      const lv = el.classList.contains('bad') ? 'bad' : el.classList.contains('warn') ? 'warn' : '';
+      if (lv) bad.push([lv, name]);
+    });
+    for (const el of have.values()) el.remove();
+    chips.innerHTML = bad.map(([lv, name]) => '<span class="' + lv + '"><svg viewBox="0 0 16 16" aria-hidden="true">'
+      + ICON[lv] + '</svg>' + name.replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';') + '</span>').join('');
+    head.setAttribute('aria-label', 'Usage' + (bad.length ? ', running low: ' + bad.map(b => b[1]).join(', ') : ''));
+    box.hidden = false;
   };
   const unskel = () => { const k = document.getElementById('quotaskel'); if (k) k.remove(); };
-  // The last reading, kept on the phone like the list, goes up as soon as the bar can draw, so the
-  // opening does not wait on the placeholder strip; the fresh reading then slides the bars over.
+  // The ring comes from Health's usage.js, which the phone keeps and refreshes
+  // behind the page: the first opening after the ring was added can still run
+  // the old copy. Then the section stays away until the next opening.
+  const ready = Promise.race([customElements.whenDefined('usage-ring').then(() => true),
+    new Promise(ok => setTimeout(() => ok(false), 5000))]);
+  // The last reading, kept on the phone like the list, goes up as soon as the ring can draw, so the
+  // opening does not wait on the placeholder; the fresh reading then moves the rings over.
   // Under half an hour old only: Health reads the usage once a minute.
   let answered = false, keptShown = false;
   try {
     const t = window.osmosisSnap ? window.osmosisSnap.get('limits', 1800e3) : null;
     const L = t && JSON.parse(t);
-    if (L && L.fetched > 0) customElements.whenDefined('usage-bar').then(() => {
+    if (L && L.fetched > 0) customElements.whenDefined('usage-ring').then(() => {
       if (answered) return;
       try { draw(L); unskel(); keptShown = true; } catch (e) {}
     });
@@ -13767,11 +13808,11 @@ schedule();
       answered = true;
       if (!L || !(L.fetched > 0)) { box.hidden = true; return; }
       try { if (window.osmosisSnap) window.osmosisSnap.keep('limits', JSON.stringify(L)); } catch (e) {}
-      await customElements.whenDefined('usage-bar');
-      // Over the kept reading the bars slide once the opening is over, not mid-move.
+      if (!(await ready)) return;
+      // Over the kept reading the rings move once the opening is over, not mid-move.
       if (keptShown) await new Promise(afterOpening);
       draw(L);
-    } catch (e) { /* no strip is better than a wrong one */ }
+    } catch (e) { /* no rings are better than wrong ones */ }
     finally { unskel(); }
   };
   const go = () => {

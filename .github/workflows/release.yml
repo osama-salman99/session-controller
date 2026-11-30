@@ -206,6 +206,9 @@ jobs:
       # Every route the server answers is in the README's endpoint table.
       - name: Test the README lists every route
         run: python3 tests/test_readme_routes.py
+      # Plan usage is Health's rings, folded until opened.
+      - name: Test the usage rings start folded
+        run: python3 tests/test_usage_rings.py
 
       - name: Bake version into the badge
         run: sed -i "s/__OSMOSIS_VERSION__/v${RELEASE_NUMBER}/g" server.py

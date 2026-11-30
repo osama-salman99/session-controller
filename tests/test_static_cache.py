@@ -20,7 +20,7 @@ sys.path.insert(0, HERE)
 import test_authz as t   # its cookie minting and raw-socket client; importing it runs nothing
 server = t.server
 server.log = lambda *_: None
-server.usage_bar_js = lambda: b'customElements.define("usage-bar", class extends HTMLElement {});'
+server.usage_bar_js = lambda: b'customElements.define("usage-ring", class extends HTMLElement {});'
 httpd = server.Server(('127.0.0.1', 0), server.Handler)
 port = httpd.server_address[1]
 threading.Thread(target=httpd.serve_forever, daemon=True).start()
