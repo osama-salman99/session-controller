@@ -11656,8 +11656,16 @@ button:disabled{cursor:default;color:var(--soft);
 @media (hover:hover) and (pointer:fine){
 .row.on:hover{border-color:color-mix(in srgb,var(--live) 55%,transparent)}}
 .row.on:has(a.open:focus-visible){outline:2px solid var(--rose);outline-offset:2px}
-a.open{position:absolute;inset:0;z-index:0;border-radius:inherit;
+a.open,.row .open{position:absolute;inset:0;z-index:0;border-radius:inherit;
   -webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;outline:none}
+/* A starting card takes a tap as "open it in the Claude app once it is up": the
+   same press as a running card, and a small arrow in its Starting pill marks the
+   one card that will open. */
+.row.starting:has(.open){cursor:pointer;-webkit-tap-highlight-color:transparent;transition:transform .15s ease}
+.row.starting:has(.open):active{transform:scale(.985);transition-duration:90ms}
+.row.starting:has(.open:focus-visible){outline:2px solid var(--rose);outline-offset:2px}
+.state .to{width:8px;height:8px;margin-left:4px;vertical-align:0;fill:none;stroke:currentColor;
+  stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 
 /* The letters that answered what was typed. Orange, because this is the page
    responding to a keystroke — the same job the colour has everywhere else —
@@ -12776,6 +12784,7 @@ const swapped = new Set();   // rows drawn this time as a new element in a new s
 
 function render(sessions) {
   sessions = withPromoted(sessions);
+  openIfUp(sessions);
   newOrder(sessions);
   const raw = sessions;
   sessions = heldOrder(sessions);
@@ -12933,7 +12942,7 @@ function render(sessions) {
     // card's hero number.
     const mem = s.live && s.rss_mb
       ? '<span class="mem" title="Memory in use">' + s.rss_mb + ' MB</span>' : '';
-    const facts = statePill(s) + (s.error
+    const facts = statePill(s, !!openWhenUp && openWhenUp.id === s.session_id) + (s.error
       ? '<span class="err" title="' + esc(s.error).replace(/"/g, '&quot;') + '">' + esc(s.error) + '</span>'
       // A session waiting out the limit says when it resumes; when it last
       // wrote is beside the point then, and both do not fit on a phone.
@@ -13002,6 +13011,19 @@ function render(sessions) {
       // A tap landing while the cards are still sliding was meant for
       // whatever used to be there.
       open.addEventListener('click', e => { if (justMoved()) e.preventDefault(); });
+    } else if (boot && !s.helper) {
+      const want = document.createElement('span');
+      const on = !!openWhenUp && openWhenUp.id === s.session_id;
+      want.className = 'open';
+      want.setAttribute('role', 'button');
+      want.tabIndex = 0;
+      want.setAttribute('aria-pressed', String(on));
+      want.setAttribute('aria-label', 'Open ' + s.title + ' in the Claude app once it has started');
+      want.onclick = wantOpenTap;
+      want.onkeydown = wantOpenKey;
+      row.appendChild(want);
+      row.title = on ? 'Opens in the Claude app once started. Tap again to cancel.'
+        : 'Tap to open it in the Claude app once started';
     }
     // The count-up runs on the card on screen, which keeps its own figure and gauge.
     const shown = keep(row);
@@ -13187,12 +13209,42 @@ function modelChip(s) {
 // bridge is there, for its first minute (a session without one stays usable).
 // A helper never connects to the Claude app, so it is never "starting": counting it
 // as one put every new helper among the running sessions for its first minute.
+// Tapping a starting card asks for that session to open in the Claude app the moment
+// it can (its bridge is up), instead of waiting on the card and tapping again. One card at a time, as several opening by themselves would be a mess:
+// tapping another card moves the wish there, tapping the same card again drops it. A
+// start that fails or is stopped drops it too, and so do 5 minutes without it coming up.
+let openWhenUp = null;   // {id, at}
+function wantOpenTap(e) {
+  if (justMoved()) return;
+  const id = e.currentTarget.closest('.row').dataset.id;
+  openWhenUp = openWhenUp && openWhenUp.id === id ? null : {id, at: Date.now()};
+  render(lastSessions);
+}
+function wantOpenKey(e) {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  e.preventDefault();
+  wantOpenTap(e);
+}
+function openIfUp(sessions) {
+  if (!openWhenUp) return;
+  const s = sessions.find(x => x.session_id === openWhenUp.id);
+  if (!s || (!s.live && !s.starting) || Date.now() - openWhenUp.at > 300000) { openWhenUp = null; return; }
+  if (booting(s) || !s.live || !/^session_[A-Za-z0-9]+$/.test(s.bridge_id || '')) return;
+  openWhenUp = null;
+  const url = 'https://claude.ai/code/' + s.bridge_id;
+  // A new tab where the browser allows one without a tap (as the card's own link
+  // does); where it does not, this page goes there itself.
+  const w = window.open(url, '_blank');
+  if (w) { try { w.opener = null; } catch (_) {} } else location.assign(url);
+}
+
 function justUp(s) {
   return s.live && !s.helper && !s.bridged && s.started && Date.now() - s.started < 60000;
 }
 
-function statePill(s) {
-  if (booting(s)) return '<span class="state starting">Starting</span>';
+function statePill(s, marked) {
+  if (booting(s)) return '<span class="state starting">Starting' + (marked
+    ? '<svg class="to" viewBox="0 0 8 8" aria-hidden="true"><path d="M1.5 6.5l5-5M2.5 1.5h4v4"/></svg>' : '') + '</span>';
   if (s.live && stopping.has(s.session_id)) return '<span class="state stopping">Stopping</span>';
   if (s.limit_until) {
     // Hit the usage limit; the server continues it by itself at this time.
