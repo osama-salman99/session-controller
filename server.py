@@ -11224,22 +11224,22 @@ main{padding-bottom:72px}
   background:var(--card);border:1px solid rgba(var(--lift),.12);color:var(--soft);
   transition:border-color .22s ease,background .22s ease}
 .quota[hidden]{display:none}
-.ghost .quota{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 14px}
+.ghost .quota{display:flex;align-items:center;justify-content:center;gap:10px;min-height:44px;padding:0 14px}
 @media (hover:hover) and (pointer:fine){
   .quota:hover{border-color:rgba(var(--lift),.22)}
 }
-.quota .qh{width:100%;min-height:44px;margin:0;padding:0 14px;border:0;border-radius:inherit;background:none;
-  display:flex;align-items:center;gap:8px;cursor:pointer;touch-action:manipulation;
+.quota .qh{position:relative;width:100%;min-height:44px;margin:0;padding:0 34px;border:0;border-radius:inherit;background:none;
+  display:flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;touch-action:manipulation;
   font:inherit;font-size:12px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;
   color:var(--soft);text-align:left;-webkit-tap-highlight-color:transparent}
 .quota .qh:active{opacity:.6}
-.quota .qh>svg{width:12px;height:12px;flex:none;margin-left:auto;transition:transform .25s ease}
+/* No heading word: the small rings sit in the middle of the card, the arrow at its edge. */
+.quota .qh>svg{position:absolute;right:14px;top:50%;margin-top:-6px;width:12px;height:12px;transition:transform .25s ease}
 .quota.open .qh>svg{transform:rotate(180deg)}
 /* Folded, each limit is a small copy of its ring: the arc in the ring's colour
    and what is left, in the rings' order, so the glance needs no opening. They
    fade while open, where the big rings say it. */
-.quota .qh>svg{margin-left:12px}
-.quota .qc{display:flex;align-items:center;gap:12px;min-width:0;margin-left:auto;transition:opacity .2s ease}
+.quota .qc{display:flex;align-items:center;gap:12px;min-width:0;transition:opacity .2s ease}
 .quota.open .qc{opacity:0}
 .quota .qc span{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;font-weight:700;
   letter-spacing:0;text-transform:none;white-space:nowrap;color:var(--text);font-variant-numeric:tabular-nums}
@@ -11968,7 +11968,7 @@ html{--z:1}
 </header>
 <div class="ghost" id="quotaskel" aria-hidden="true"><div class="quota"><i class="g" style="--w:52px;--h:10px"></i></div></div>
 <section class="quota" id="quota" hidden>
-  <button type="button" class="qh" id="quota-head" aria-expanded="false" aria-controls="quota-body"><span>Usage</span><span class="qc" id="quota-chips"></span><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+  <button type="button" class="qh" id="quota-head" aria-expanded="false" aria-controls="quota-body"><span class="qc" id="quota-chips"></span><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
   <div class="qb" id="quota-body"><div class="qi"><div class="rings" id="rings"></div></div></div>
 </section>
 <div id="find">
