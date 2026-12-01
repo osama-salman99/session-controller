@@ -11268,6 +11268,7 @@ main{padding-bottom:72px}
 .quota usage-ring{--ur-ok:var(--live);--ur-warn:var(--amber);--ur-bad:var(--ember);
   --ur-track:rgba(var(--lift),.10);--ur-tick:var(--text);--ur-gap:color-mix(in srgb,#fff 4.5%,var(--night));
   --ur-ink:var(--text);--ur-soft:var(--soft);--ur-faint:color-mix(in srgb,var(--soft) 80%,transparent);
+  --ur-ok-ink:color-mix(in srgb,var(--live) 72%,var(--text));--ur-ok-bg:color-mix(in srgb,var(--live) 15%,transparent);
   --ur-warn-ink:color-mix(in srgb,var(--amber) 72%,var(--text));--ur-warn-bg:color-mix(in srgb,var(--amber) 15%,transparent);
   --ur-bad-ink:color-mix(in srgb,var(--ember) 70%,var(--text));--ur-bad-bg:color-mix(in srgb,var(--ember) 14%,transparent)}
 @media (prefers-color-scheme:light){.quota usage-ring{--ur-gap:color-mix(in srgb,#fff 40%,var(--night))}}
