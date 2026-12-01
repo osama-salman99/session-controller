@@ -11235,18 +11235,23 @@ main{padding-bottom:72px}
 .quota .qh:active{opacity:.6}
 .quota .qh>svg{width:12px;height:12px;flex:none;margin-left:auto;transition:transform .25s ease}
 .quota.open .qh>svg{transform:rotate(180deg)}
-/* The warning chips, drawn like the ring's own (usage.js); gone while open,
-   where the rings say it themselves. */
-.quota .qc{display:flex;gap:6px;min-width:0;transition:opacity .2s ease}
+/* Folded, each limit is a small copy of its ring: the arc in the ring's colour
+   and what is left, in the rings' order, so the glance needs no opening. They
+   fade while open, where the big rings say it. */
+.quota .qh>svg{margin-left:12px}
+.quota .qc{display:flex;align-items:center;gap:12px;min-width:0;margin-left:auto;transition:opacity .2s ease}
 .quota.open .qc{opacity:0}
-.quota .qc span{display:inline-flex;align-items:center;gap:4px;padding:3px 8px 3px 6px;border-radius:999px;
-  font-size:11.5px;font-weight:700;letter-spacing:0;text-transform:none;white-space:nowrap}
-.quota .qc svg{width:12px;height:12px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;
-  stroke-linecap:round;stroke-linejoin:round}
-.quota .qc .warn{color:color-mix(in srgb,var(--amber) 72%,var(--text));
-  background:color-mix(in srgb,var(--amber) 15%,transparent)}
-.quota .qc .bad{color:color-mix(in srgb,var(--ember) 70%,var(--text));
-  background:color-mix(in srgb,var(--ember) 14%,transparent)}
+.quota .qc span{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;font-weight:700;
+  letter-spacing:0;text-transform:none;white-space:nowrap;color:var(--text);font-variant-numeric:tabular-nums}
+.quota .qc svg{width:18px;height:18px;flex:none;transform:rotate(-90deg);overflow:visible}
+.quota .qc circle{fill:none;stroke-width:3}
+.quota .qc .t{stroke:rgba(var(--lift),.14)}
+.quota .qc .f{stroke:var(--live);stroke-linecap:round}
+.quota .qc .warn .f{stroke:var(--amber)}
+.quota .qc .bad .f{stroke:var(--ember)}
+.quota .qc .warn{color:color-mix(in srgb,var(--amber) 72%,var(--text))}
+.quota .qc .bad{color:color-mix(in srgb,var(--ember) 70%,var(--text))}
+.quota .qc .none{color:var(--soft)}
 /* Opening grows the card smoothly to the rings' height; folded, the rings are
    out of the tab order too. */
 .quota .qb{display:grid;grid-template-rows:0fr;transition:grid-template-rows .3s cubic-bezier(.33,.9,.4,1)}
@@ -13749,8 +13754,7 @@ schedule();
 (() => {
   const box = document.getElementById('quota'), head = document.getElementById('quota-head');
   const chips = document.getElementById('quota-chips'), rings = document.getElementById('rings');
-  const ICON = {bad: '<path d="M8 3v6.5M8 12.6v.1"/>',
-    warn: '<path d="M4.5 2h7M4.5 14h7M5.5 2c0 3.5 5 3.5 5 6s-5 2.5-5 6M10.5 2c0 3.5-5 3.5-5 6"/>'};
+  const MINI = 2 * Math.PI * 7;
   let qtimer, open = false;
   // Folded on every opening of the page, like Older.
   head.onclick = () => {
@@ -13764,7 +13768,7 @@ schedule();
       .concat((L.models || []).map(m => ['m:' + m.name, m.name, 604800, m]));
     rings.style.gridTemplateColumns = 'repeat(' + wins.length + ',minmax(0,1fr))';
     const have = new Map([...rings.children].map(el => [el.dataset.key, el]));
-    const bad = [];
+    const bad = [], mini = [];
     wins.forEach(([key, name, span, w], i) => {
       let el = have.get(key);
       if (!el) { el = document.createElement('usage-ring'); el.dataset.key = key; }
@@ -13774,10 +13778,15 @@ schedule();
       el.update(w && w.utilization !== undefined ? w : null, now);
       const lv = el.classList.contains('bad') ? 'bad' : el.classList.contains('warn') ? 'warn' : '';
       if (lv) bad.push([lv, name]);
+      const ok = !!w && w.utilization !== undefined;
+      const left = ok ? Math.max(0, Math.round(100 - 100 * w.utilization)) : 0;
+      mini.push('<span class="' + (ok ? lv : 'none') + '"><svg viewBox="0 0 18 18" aria-hidden="true">'
+        + '<circle class="t" cx="9" cy="9" r="7"/>' + (left > 0 ? '<circle class="f" cx="9" cy="9" r="7" stroke-dasharray="'
+        + MINI.toFixed(2) + '" stroke-dashoffset="' + (MINI * (1 - left / 100)).toFixed(2) + '"/>' : '')
+        + '</svg>' + (ok ? left + '%' : '—') + '</span>');
     });
     for (const el of have.values()) el.remove();
-    chips.innerHTML = bad.map(([lv, name]) => '<span class="' + lv + '"><svg viewBox="0 0 16 16" aria-hidden="true">'
-      + ICON[lv] + '</svg>' + name.replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';') + '</span>').join('');
+    chips.innerHTML = mini.join('');
     head.setAttribute('aria-label', 'Usage' + (bad.length ? ', running low: ' + bad.map(b => b[1]).join(', ') : ''));
     box.hidden = false;
   };

@@ -38,5 +38,9 @@ if "localStorage" in page.split('// Plan usage:', 1)[-1].split('})();', 1)[0]:
     bad.append('the fold is remembered, so it would not start folded')
 if "customElements.whenDefined('usage-ring')" not in page or 'setTimeout(() => ok(false)' not in page:
     bad.append('no way out while the phone runs the old usage.js')
+# Folded, the heading shows each limit as a small ring with what is left, not pills only for the windows in trouble.
+js = page.split('// Plan usage:', 1)[-1]
+if "mini.push(" not in js or "chips.innerHTML = mini.join('')" not in js:
+    bad.append('the folded heading does not show a small ring per limit')
 print('FAIL: ' + '; '.join(bad) if bad else 'PASS')
 sys.exit(1 if bad else 0)
