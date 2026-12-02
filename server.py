@@ -11665,6 +11665,13 @@ a.open,.row .open{position:absolute;inset:0;z-index:0;border-radius:inherit;
 .row.starting:has(.open){cursor:pointer;-webkit-tap-highlight-color:transparent;transition:transform .15s ease}
 .row.starting:has(.open):active{transform:scale(.985);transition-duration:90ms}
 .row.starting:has(.open:focus-visible){outline:2px solid var(--rose);outline-offset:2px}
+/* On a phone only a finger on a link hands a session to the Claude app: a page
+   that opens it by itself lands in iOS's in-app browser instead. So there the card that was waiting turns green and breathes,
+   arrow still in its pill, until it is tapped. */
+@keyframes row-go{0%,100%{box-shadow:0 0 0 0 transparent}
+  50%{box-shadow:0 0 0 1px var(--live),0 0 22px 2px rgb(from var(--live) r g b / .4)}}
+.row.go{--lit:.5;border-color:var(--live);animation:row-go 1.6s ease-in-out infinite}
+@media (prefers-reduced-motion:reduce){.row.go{animation:none;box-shadow:0 0 0 1px var(--live)}}
 .state .to{width:8px;height:8px;margin-left:4px;vertical-align:0;fill:none;stroke:currentColor;
   stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 
@@ -12936,14 +12943,16 @@ function render(sessions) {
     const boot = booting(s);
     row.className = 'row' + (boot ? ' starting' : s.live ? ' on' : '') +
                     (s.error && !s.live && !s.starting ? ' bad' : '') +
-                    (compact ? ' compact' : '');
+                    (compact ? ' compact' : '') + (goCard(s, boot) ? ' go' : '');
     // RSS only for live rows, and only in MB: when the container is full the
     // question is always "which of these do I stop", and that is the number
     // that answers it. The context reading is not repeated here — it is the
     // card's hero number.
     const mem = s.live && s.rss_mb
       ? '<span class="mem" title="Memory in use">' + s.rss_mb + ' MB</span>' : '';
-    const facts = statePill(s, !!openWhenUp && openWhenUp.id === s.session_id) + (s.error
+    let pill = statePill(s, !!openWhenUp && openWhenUp.id === s.session_id);
+    if (goCard(s, boot)) pill = pill.replace(/<\/span>$/, TO_ARROW + '</span>');
+    const facts = pill + (s.error
       ? '<span class="err" title="' + esc(s.error).replace(/"/g, '&quot;') + '">' + esc(s.error) + '</span>'
       // A session waiting out the limit says when it resumes; when it last
       // wrote is beside the point then, and both do not fit on a phone.
@@ -13011,7 +13020,13 @@ function render(sessions) {
       row.title = 'Open in the Claude app';
       // A tap landing while the cards are still sliding was meant for
       // whatever used to be there.
-      open.addEventListener('click', e => { if (justMoved()) e.preventDefault(); });
+      open.addEventListener('click', e => {
+        if (justMoved()) { e.preventDefault(); return; }
+        if (readyToOpen && readyToOpen.id === s.session_id) {
+          readyToOpen = null;
+          e.currentTarget.closest('.row').classList.remove('go');
+        }
+      });
     } else if (boot && !s.helper) {
       const want = document.createElement('span');
       const on = !!openWhenUp && openWhenUp.id === s.session_id;
@@ -13215,6 +13230,12 @@ function modelChip(s) {
 // tapping another card moves the wish there, tapping the same card again drops it. A
 // start that fails or is stopped drops it too, and so do 5 minutes without it coming up.
 let openWhenUp = null;   // {id, at}
+// On a phone the wish ends in the card lighting up for a tap instead (see openIfUp).
+let readyToOpen = null;  // {id, at}
+const TO_ARROW = '<svg class="to" viewBox="0 0 8 8" aria-hidden="true"><path d="M1.5 6.5l5-5M2.5 1.5h4v4"/></svg>';
+function goCard(s, boot) {
+  return !!readyToOpen && readyToOpen.id === s.session_id && s.live && !boot;
+}
 function wantOpenTap(e) {
   if (justMoved()) return;
   const id = e.currentTarget.closest('.row').dataset.id;
@@ -13227,11 +13248,23 @@ function wantOpenKey(e) {
   wantOpenTap(e);
 }
 function openIfUp(sessions) {
+  // The lit card goes dark after two minutes, or once the session is gone.
+  if (readyToOpen && (Date.now() - readyToOpen.at > 120000 ||
+      !sessions.some(x => x.session_id === readyToOpen.id && x.live))) readyToOpen = null;
   if (!openWhenUp) return;
   const s = sessions.find(x => x.session_id === openWhenUp.id);
   if (!s || (!s.live && !s.starting) || Date.now() - openWhenUp.at > 300000) { openWhenUp = null; return; }
   if (booting(s) || !s.live || !/^session_[A-Za-z0-9]+$/.test(s.bridge_id || '')) return;
   openWhenUp = null;
+  // On a phone or tablet, iOS gives a claude.ai address to the Claude app only
+  // when a finger taps the link: opened from here it showed claude.ai's sign-in
+  // page in the in-app browser. So the card lights up for that
+  // tap instead, and is brought into view.
+  if (matchMedia('(pointer: coarse)').matches) {
+    readyToOpen = {id: s.session_id, at: Date.now()};
+    requestAnimationFrame(() => document.querySelector('.row.go')?.scrollIntoView({block: 'nearest', behavior: 'smooth'}));
+    return;
+  }
   const url = 'https://claude.ai/code/' + s.bridge_id;
   // A new tab where the browser allows one without a tap (as the card's own link
   // does); where it does not, this page goes there itself.
@@ -13244,8 +13277,7 @@ function justUp(s) {
 }
 
 function statePill(s, marked) {
-  if (booting(s)) return '<span class="state starting">Starting' + (marked
-    ? '<svg class="to" viewBox="0 0 8 8" aria-hidden="true"><path d="M1.5 6.5l5-5M2.5 1.5h4v4"/></svg>' : '') + '</span>';
+  if (booting(s)) return '<span class="state starting">Starting' + (marked ? TO_ARROW : '') + '</span>';
   if (s.live && stopping.has(s.session_id)) return '<span class="state stopping">Stopping</span>';
   if (s.limit_until) {
     // Hit the usage limit; the server continues it by itself at this time.

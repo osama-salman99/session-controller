@@ -2,7 +2,7 @@
 
 Only one session at a time, and a small icon shows which card was tapped.
 Runs the page's own functions in node: a tap on a starting card, the polls while it
-comes up, and the open once its bridge is there; a second card's tap moves the wish, a second tap
+comes up, and the open once its bridge is there (on a phone, the card lit up for a tap instead); a second card's tap moves the wish, a second tap
 on the same card drops it, and a failed start drops it.
 Run: python3 tests/test_open_when_up.py
 """
@@ -34,7 +34,11 @@ if 'function openIfUp(' not in page:
     sys.exit(1)
 
 parts = [take('function justUp('), 'const booting = ' + page.split('const booting = ', 1)[1].split('\n', 1)[0],
-         'let openWhenUp = null;', take('function wantOpenTap('), take('function openIfUp('),
+         'let openWhenUp = null;', 'let readyToOpen = null;',
+         ('const TO_ARROW = ' + page.split('const TO_ARROW = ', 1)[1].split('\n', 1)[0]
+          if 'const TO_ARROW = ' in page else 'const TO_ARROW = "";'),
+         take('function goCard(') if 'function goCard(' in page else 'const goCard = () => false;',
+         take('function wantOpenTap('), take('function openIfUp('),
          take('function statePill(')]
 now = 10_000_000
 
@@ -53,6 +57,9 @@ const render = s => openIfUp(s);
 const opened = [];
 const window = {{open: (u, t) => {{ opened.push(u); return {{}}; }}}};
 const location = {{assign: u => opened.push('page:' + u)}};
+let coarse = false;
+const matchMedia = q => ({{matches: coarse && /coarse/.test(q)}});
+const requestAnimationFrame = f => {{}};
 const marked = id => statePill(boot(id), !!openWhenUp && openWhenUp.id === id).includes('class="to"');
 const tap = id => wantOpenTap({{currentTarget: {{closest: () => ({{dataset: {{id}}}})}}}});
 const out = {{}};
@@ -98,6 +105,23 @@ step([boot(A)]);
 tap(A);
 step([ready(A)]);
 out.fallback = JSON.stringify(opened);
+
+// 6. On a phone a page opening claude.ai by itself lands in iOS's in-app browser, not the
+//    Claude app: nothing opens; the card lights up for a tap,
+//    with the arrow in its pill, and goes dark after two minutes.
+opened.length = 0;
+window.open = (u, t) => {{ opened.push(u); return {{}}; }};
+coarse = true;
+step([boot(A), boot(B)]);
+tap(A);
+step([ready(A), boot(B)]);
+out.phoneNoOpen = opened.length === 0;
+out.phoneLit = goCard(ready(A), false) && !goCard(boot(B), true);
+const later = Date.now;
+Date.now = () => {now} + 121000;
+step([ready(A), boot(B)]);
+out.phoneDark = !goCard(ready(A), false);
+Date.now = later;
 console.log(JSON.stringify(out));
 """
 r = subprocess.run(['node', '-e', js], capture_output=True, text=True)
@@ -108,7 +132,7 @@ got = json.loads(r.stdout)
 want = {'markA': True, 'noMarkB': True, 'waitedForBridge': True,
         'openedA': json.dumps(['https://claude.ai/code/session_A1x']).replace(' ', ''),
         'moved': True, 'openedB': json.dumps(['https://claude.ai/code/session_B2x']).replace(' ', ''),
-        'cancelled': True, 'failedDrops': True,
+        'cancelled': True, 'failedDrops': True, 'phoneNoOpen': True, 'phoneLit': True, 'phoneDark': True,
         'fallback': json.dumps(['page:https://claude.ai/code/session_A1x']).replace(' ', '')}
 bad = [f'{k}: got {got.get(k)!r}, want {v!r}' for k, v in want.items() if got.get(k) != v]
 print('FAIL: ' + '; '.join(bad) if bad else 'PASS')
