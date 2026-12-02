@@ -10917,9 +10917,20 @@ PAGE = r"""<!doctype html>
   /* iOS may not report the page as a home-screen app in its first frame either, so the page also
      marks itself from navigator.standalone, which is set from the start, and the header uses that. */
   var upright = matchMedia('(orientation: portrait)');
-  function mark() { root.classList.toggle('ios-app', navigator.standalone === true && upright.matches); }
+  /* As the home-screen app the page always fills the whole screen, but iOS sometimes lays it out
+     shorter than that (812 of 874, and once 786): the list and the light
+     then stopped above a flat dark strip. The screen's own height is always right, so the page takes
+     its height from that (--app-h), only while it spans the whole screen width (not a smaller iPad window). */
+  function mark() {
+    var on = navigator.standalone === true && upright.matches;
+    root.classList.toggle('ios-app', on);
+    if (on && Math.abs(innerWidth - Math.min(screen.width, screen.height)) < 2) {
+      root.style.setProperty('--app-h', Math.max(screen.width, screen.height) + 'px');
+    } else { root.style.removeProperty('--app-h'); }
+  }
   mark();
   if (upright.addEventListener) { upright.addEventListener('change', mark); }
+  addEventListener('resize', mark);
   function look() {
     var top = Math.round(probe.getBoundingClientRect().height);
     if (top > 0 && (app.matches || (navigator.standalone === true && upright.matches))) {
@@ -11080,25 +11091,36 @@ body{
   max-width:1180px;width:100%;margin:0 auto;
   display:flex;flex-direction:column}
 
-/* A home-screen app on iOS lays the page out 62pt short of the screen (812 of
-   874) and cuts off anything fixed or sized to the window there, which left a
-   dark band at the bottom. 100vh is the real height there, so the body, the
-   light, the page and the messages take that instead (as Care does), and the
-   badge is lowered by the same difference. */
+/* A home-screen app on iOS lays the page out short of the screen (812 of 874,
+   once 786) and cuts off anything fixed or sized to the window there, which left
+   a dark band at the bottom. So the body, the light, the page and the messages
+   take the screen's own height (--app-h, set in the head; 100vh where it is not
+   set, as Care does), and the badge is lowered by the same difference. The same
+   rules hang off html.ios-app too, which the head sets from the first frame,
+   because iOS does not always report the page as a home-screen app (the header
+   already does this). */
 @media (display-mode:standalone){
   html,body{overflow:hidden}
-  body{height:calc(100vh / var(--z, 1))}
+  body{height:calc(var(--app-h, 100vh) / var(--z, 1))}
   .field,#floats,#app{position:absolute}
-  .wrap{position:absolute;top:0;height:calc(100vh / var(--z, 1));width:auto;
+  .wrap{position:absolute;top:0;height:calc(var(--app-h, 100vh) / var(--z, 1));width:auto;
     left:calc(clamp(14px,3.4vw,40px) + env(safe-area-inset-left));
     right:calc(clamp(14px,3.4vw,40px) + env(safe-area-inset-right))}
-  html #osmosis-ver{position:absolute;bottom:calc(24px + 100% - 100vh / var(--z, 1))}
+  html #osmosis-ver{position:absolute;bottom:calc(24px + 100% - var(--app-h, 100vh) / var(--z, 1))}
   /* Measured from the screen's real edge, not above the home bar, so the
      tile's outer curve runs alongside the screen's corner. The html in front
      makes it outrank the tile's own rule further down, which would win
      otherwise and leave it 34pt too high. */
   html #app{bottom:14px}
 }
+html.ios-app,html.ios-app body{overflow:hidden}
+html.ios-app body{height:calc(var(--app-h, 100vh) / var(--z, 1))}
+html.ios-app .field,html.ios-app #floats,html.ios-app #app{position:absolute}
+html.ios-app .wrap{position:absolute;top:0;height:calc(var(--app-h, 100vh) / var(--z, 1));width:auto;
+  left:calc(clamp(14px,3.4vw,40px) + env(safe-area-inset-left));
+  right:calc(clamp(14px,3.4vw,40px) + env(safe-area-inset-right))}
+html.ios-app #osmosis-ver{position:absolute;bottom:calc(24px + 100% - var(--app-h, 100vh) / var(--z, 1))}
+html.ios-app #app{bottom:14px}
 
 /* The list under the name is the only thing that scrolls. Full window width,
    so the scroll bar runs along the screen's edge rather than the column's, and

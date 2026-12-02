@@ -212,6 +212,8 @@ jobs:
       # A tapped starting card opens in the Claude app once it is up, one at a time.
       - name: Test a tapped starting card opens when ready
         run: python3 tests/test_open_when_up.py
+      - name: Test the home-screen app reaches the bottom of the screen
+        run: python3 tests/test_full_screen_app.py
 
       - name: Bake version into the badge
         run: sed -i "s/__OSMOSIS_VERSION__/v${RELEASE_NUMBER}/g" server.py
