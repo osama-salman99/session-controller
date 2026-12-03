@@ -214,6 +214,9 @@ jobs:
         run: python3 tests/test_open_when_up.py
       - name: Test the home-screen app reaches the bottom of the screen
         run: python3 tests/test_full_screen_app.py
+      # A resumed session's starting card opens it in the Claude app at the tap.
+      - name: Test a starting card opens its session at the tap
+        run: python3 tests/test_open_at_tap.py
 
       - name: Bake version into the badge
         run: sed -i "s/__OSMOSIS_VERSION__/v${RELEASE_NUMBER}/g" server.py

@@ -1571,6 +1571,7 @@ def jsonl_mtimes():
 _CTX_CACHE = {}          # transcript path -> (mtime, tokens)
 _MODEL_CACHE = {}        # transcript path -> (model, effort) of its last real turn
 _LAST_CACHE = {}         # transcript path -> epoch seconds of its last real reply
+_LINK_CACHE = {}         # transcript path -> 'session_…', its page in the Claude app
 CTX_TAIL_BYTES = 1_000_000
 CTX_BATCH = 40           # files per shell invocation; see the argv cap below
 CTX_KEYS = ('input_tokens', 'cache_read_input_tokens',
@@ -1605,11 +1606,17 @@ CTX_WARN = 200_000       # the point past which compacting pays for itself
 # write to idle transcripts, so a session last used at midnight read "2h ago"
 # after a midday compaction. The record's own timestamp comes after
 # its message, so the last match on the line is it, not a key inside a tool call.
+# ...and the session's page in the Claude app: a session keeps the same one for
+# life, and its transcript repeats it in a "bridge-session" record every few dozen
+# KB, so a tail always has it. A session being resumed can then be opened in the
+# app at the tap, before it is up (see the page's linkOf).
 _CTX_KEYS_RE = '|'.join(CTX_KEYS)
 CTX_AWK = (f'/"type":"assistant"/ && /"usage"/ && /"({_CTX_KEYS_RE})":[1-9]/ '
            '{ u=$0; un=NR } '
            f'/{COMPACT_RECORD}/ {{ sn=NR }} '
-           'END { if (match(u, /"model":"[^"]+"/)) print "MODEL " substr(u, RSTART+9, RLENGTH-10); '
+           '/"type":"bridge-session"/ { b=$0 } '
+           'END { if (match(b, /"bridgeSessionId":"cse_[A-Za-z0-9]+"/)) print "BRIDGE " substr(b, RSTART+23, RLENGTH-24); '
+           'if (match(u, /"model":"[^"]+"/)) print "MODEL " substr(u, RSTART+9, RLENGTH-10); '
            'v=u; e=""; while (match(v, /"effort":"[a-z]+"/)) '
            '{ e=substr(v, RSTART+10, RLENGTH-11); v=substr(v, RSTART+RLENGTH) } '
            'if (e != "") print "EFFORT " e; '
@@ -1645,6 +1652,8 @@ def store_context(states, lines):
             models.setdefault(cur, [None, None])
         elif cur is not None and line.startswith('LAST '):
             lasts[cur] = iso_epoch(line[5:])
+        elif cur is not None and line.startswith('BRIDGE ') and cur in states:
+            _LINK_CACHE[cur] = 'session_' + line[7:]
         elif cur is not None and line.startswith(('MODEL ', 'EFFORT ')):
             kind, _, val = line.partition(' ')
             models[cur][kind == 'EFFORT'] = val
@@ -2027,6 +2036,7 @@ def list_sessions(limit=LIST_LIMIT):
         s['ctx'] = _CTX_CACHE.get(paths[s['session_id']], (None, 0))[1]
         s['model'], s['effort'] = _MODEL_CACHE.get(paths[s['session_id']], (None, None))
         s['mtime'] = _LAST_CACHE.get(paths[s['session_id']]) or s['mtime']
+        s['link_id'] = s['bridge_id'] or _LINK_CACHE.get(paths[s['session_id']], '')
         s['error'] = launch_error(s['session_id'])
         s['limit_until'] = _LIMIT_WAITS.get(s['session_id'])
         s['ctx_max'] = window_for(s.get('title'))
@@ -11681,9 +11691,10 @@ button:disabled{cursor:default;color:var(--soft);
 .row.on:has(a.open:focus-visible){outline:2px solid var(--rose);outline-offset:2px}
 a.open,.row .open{position:absolute;inset:0;z-index:0;border-radius:inherit;
   -webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;outline:none}
-/* A starting card takes a tap as "open it in the Claude app once it is up": the
-   same press as a running card, and a small arrow in its Starting pill marks the
-   one card that will open. */
+/* A starting card opens in the Claude app at a tap when its page there is known
+   (a resume); a brand-new one takes the tap as "open it once it is up": the same
+   press as a running card, and a small arrow in its Starting pill marks the one
+   card that will open. */
 .row.starting:has(.open){cursor:pointer;-webkit-tap-highlight-color:transparent;transition:transform .15s ease}
 .row.starting:has(.open):active{transform:scale(.985);transition-duration:90ms}
 .row.starting:has(.open:focus-visible){outline:2px solid var(--rose);outline-offset:2px}
@@ -13027,28 +13038,22 @@ function render(sessions) {
       btn.onclick = () => { if (!justMoved()) act('resume', current(s)); };
     }
     row.appendChild(btn);
-    // A running card is a link to the session's own page in the Claude app.
-    // The id is checked for its shape because it goes into a link. A tap on
-    // Stop, or one landing while the cards are still sliding into a new
+    // A running card is a link to the session's own page in the Claude app, and
+    // so is a resumed one while it starts: its page is the one it had before, so
+    // a tap opens it in the app at once and it comes alive there when it is up.
+    // A tap on Stop, or one landing while the cards are still sliding into a new
     // order, does not open it.
-    if (s.live && !boot && /^session_[A-Za-z0-9]+$/.test(s.bridge_id || '')) {
+    const link = boot ? (s.helper ? '' : linkOf(s)) : s.live ? linkOf(s) : '';
+    if (link) {
       const open = document.createElement('a');
       open.className = 'open';
-      open.href = 'https://claude.ai/code/' + s.bridge_id;
+      open.href = link;
       open.target = '_blank';
       open.rel = 'noopener';
       open.setAttribute('aria-label', 'Open ' + s.title + ' in the Claude app');
       row.appendChild(open);
-      row.title = 'Open in the Claude app';
-      // A tap landing while the cards are still sliding was meant for
-      // whatever used to be there.
-      open.addEventListener('click', e => {
-        if (justMoved()) { e.preventDefault(); return; }
-        if (readyToOpen && readyToOpen.id === s.session_id) {
-          readyToOpen = null;
-          e.currentTarget.closest('.row').classList.remove('go');
-        }
-      });
+      row.title = boot ? 'Open in the Claude app; it connects once started' : 'Open in the Claude app';
+      open.addEventListener('click', openTap);
     } else if (boot && !s.helper) {
       const want = document.createElement('span');
       const on = !!openWhenUp && openWhenUp.id === s.session_id;
@@ -13248,13 +13253,32 @@ function modelChip(s) {
 // A helper never connects to the Claude app, so it is never "starting": counting it
 // as one put every new helper among the running sessions for its first minute.
 // Tapping a starting card asks for that session to open in the Claude app the moment
-// it can (its bridge is up), instead of waiting on the card and tapping again. One card at a time, as several opening by themselves would be a mess:
+// it can (its bridge is up), instead of waiting on the card and tapping again. A resumed session's card is a plain link instead (its page is known,
+// linkOf): on a phone only a tap reaches the Claude app, and a card that lit up for a
+// second tap just pulsed at the user. So this wish is for a session
+// with no page yet, one just started from New. One card at a time, as several opening by themselves would be a mess:
 // tapping another card moves the wish there, tapping the same card again drops it. A
 // start that fails or is stopped drops it too, and so do 5 minutes without it coming up.
 let openWhenUp = null;   // {id, at}
 // On a phone the wish ends in the card lighting up for a tap instead (see openIfUp).
 let readyToOpen = null;  // {id, at}
 const TO_ARROW = '<svg class="to" viewBox="0 0 8 8" aria-hidden="true"><path d="M1.5 6.5l5-5M2.5 1.5h4v4"/></svg>';
+// The address of a session's page in the Claude app, or '' when it has none yet
+// (a brand-new session gets one only once it is up). The id is checked for its
+// shape because it goes into a link.
+function linkOf(s) {
+  const id = (s.live && s.bridge_id) || s.link_id || '';
+  return /^session_[A-Za-z0-9]+$/.test(id) ? 'https://claude.ai/code/' + id : '';
+}
+// A tap on a card's link: it has been opened, so nothing is left to open or light
+// up for it. A tap landing while the cards are still sliding was meant for
+// whatever used to be there.
+function openTap(e) {
+  if (justMoved()) { e.preventDefault(); return; }
+  const row = e.currentTarget.closest('.row'), id = row.dataset.id;
+  if (openWhenUp && openWhenUp.id === id) openWhenUp = null;
+  if (readyToOpen && readyToOpen.id === id) { readyToOpen = null; row.classList.remove('go'); }
+}
 function goCard(s, boot) {
   return !!readyToOpen && readyToOpen.id === s.session_id && s.live && !boot;
 }
@@ -13833,7 +13857,13 @@ function tileAside() {
 scroller.addEventListener('scroll', keepPlaceSoon, {passive: true});
 scroller.addEventListener('scroll', tileAside, {passive: true});
 addEventListener('pagehide', keepPlace);
-document.addEventListener('visibilitychange', () => { if (document.hidden) { keepPlace(); keepKept(true); } });
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) return;
+  keepPlace(); keepKept(true);
+  // Gone to another app (the Claude app, most likely): a card lit up to be
+  // opened has done its job and does not pulse on for whoever comes back.
+  if (readyToOpen) { readyToOpen = null; document.querySelector('.row.go')?.classList.remove('go'); }
+});
 addEventListener('pagehide', () => keepKept(true));
 
 // Opened from the home screen: the list this phone was last shown goes up at once, and the opening
