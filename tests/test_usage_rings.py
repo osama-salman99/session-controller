@@ -24,6 +24,13 @@ else:
     head = re.search(r'<button[^>]*id="quota-head"[^>]*>', sec.group(1))
     if not head or 'aria-expanded="false"' not in head.group(0):
         bad.append('the heading does not start folded')
+    # No arrow on the card: the card itself still opens and folds.
+    if '<svg' in sec.group(1).split('id="quota-body"')[0]:
+        bad.append('the heading still has an arrow')
+    if 'qh>svg' in page:
+        bad.append('arrow styles are left behind')
+    if "head.onclick = () => {" not in page or "box.classList.toggle('open', open)" not in page:
+        bad.append('the card no longer opens on a tap')
     if 'id="rings"' not in sec.group(1):
         bad.append('no place for the rings')
 if '<usage-bar' in page or "'usage-bar'" in page:
