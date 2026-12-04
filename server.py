@@ -13907,7 +13907,6 @@ schedule();
 (() => {
   const box = document.getElementById('quota'), head = document.getElementById('quota-head');
   const chips = document.getElementById('quota-chips'), rings = document.getElementById('rings');
-  const MINI = 2 * Math.PI * 7;
   let qtimer, open = false;
   // Folded on every opening of the page, like Older.
   head.onclick = () => {
@@ -13933,10 +13932,9 @@ schedule();
       if (lv) bad.push([lv, name]);
       const ok = !!w && w.utilization !== undefined;
       const left = ok ? Math.max(0, Math.round(100 - 100 * w.utilization)) : 0;
-      mini.push('<span class="' + (ok ? lv : 'none') + '"><svg viewBox="0 0 18 18" aria-hidden="true">'
-        + '<circle class="t" cx="9" cy="9" r="7"/>' + (left > 0 ? '<circle class="f" cx="9" cy="9" r="7" stroke-dasharray="'
-        + MINI.toFixed(2) + '" stroke-dashoffset="' + (MINI * (1 - left / 100)).toFixed(2) + '"/>' : '')
-        + '</svg>' + (ok ? left + '%' : '—') + '</span>');
+      // The small ring is the shared file's too, so it always matches the big one.
+      mini.push('<span class="' + (ok ? lv : 'none') + '">' + customElements.get('usage-ring').mini(left)
+        + (ok ? left + '%' : '—') + '</span>');
     });
     for (const el of have.values()) el.remove();
     chips.innerHTML = mini.join('');

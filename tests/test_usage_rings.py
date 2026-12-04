@@ -49,5 +49,9 @@ if "customElements.whenDefined('usage-ring')" not in page or 'setTimeout(() => o
 js = page.split('// Plan usage:', 1)[-1]
 if "mini.push(" not in js or "chips.innerHTML = mini.join('')" not in js:
     bad.append('the folded heading does not show a small ring per limit')
+# The small rings are the shared file's: Sessions' own copy kept the old arc direction
+# when the big ring changed.
+if "customElements.get('usage-ring').mini(" not in js or '<circle class="f"' in js:
+    bad.append('the folded heading draws its own small rings, not the shared ones')
 print('FAIL: ' + '; '.join(bad) if bad else 'PASS')
 sys.exit(1 if bad else 0)
