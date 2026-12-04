@@ -11306,8 +11306,8 @@ main{padding-bottom:72px}
 .quota.open .qb{grid-template-rows:1fr}
 .quota .qi{min-height:0;overflow:hidden;visibility:hidden;transition:visibility 0s .3s}
 .quota.open .qi{visibility:visible;transition:none}
-.quota .rings{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:start;gap:4px;
-  max-width:520px;margin:0 auto;padding:2px 8px 16px}
+/* The row itself (which limits, their rings, the grid) is Health's shared one; only its spacing is here. */
+.quota .rings{padding:2px 8px 16px}
 @media (prefers-reduced-motion:reduce){
   .quota .qb,.quota .qc{transition:none}
 }
@@ -12026,7 +12026,7 @@ html{--z:1}
 <div class="ghost" id="quotaskel" aria-hidden="true"><div class="quota"><i class="g" style="--w:52px;--h:10px"></i></div></div>
 <section class="quota" id="quota" hidden>
   <button type="button" class="qh" id="quota-head" aria-expanded="false" aria-controls="quota-body"><span class="qc" id="quota-chips"></span></button>
-  <div class="qb" id="quota-body"><div class="qi"><div class="rings" id="rings"></div></div></div>
+  <div class="qb" id="quota-body"><div class="qi"><usage-rings class="rings" id="rings"></usage-rings></div></div>
 </section>
 <div id="find">
   <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor"
@@ -13914,38 +13914,22 @@ schedule();
     box.classList.toggle('open', open);
     head.setAttribute('aria-expanded', String(open));
   };
+  // The row of rings is Health's shared one (usage.js): which limits, their rings, and how each
+  // fares. Only the folded heading is this page's: a small copy of each ring, drawn by the same file.
   const draw = L => {
-    const now = Date.now() / 1000;
-    const wins = [['5h', '5-hour', 18000, L.five_h], ['7d', 'Weekly', 604800, L.seven_d]]
-      .concat((L.models || []).map(m => ['m:' + m.name, m.name, 604800, m]));
-    rings.style.gridTemplateColumns = 'repeat(' + wins.length + ',minmax(0,1fr))';
-    const have = new Map([...rings.children].map(el => [el.dataset.key, el]));
-    const bad = [], mini = [];
-    wins.forEach(([key, name, span, w], i) => {
-      let el = have.get(key);
-      if (!el) { el = document.createElement('usage-ring'); el.dataset.key = key; }
-      have.delete(key);
-      el.setAttribute('name', name); el.setAttribute('span', String(span));
-      if (rings.children[i] !== el) rings.insertBefore(el, rings.children[i] || null);
-      el.update(w && w.utilization !== undefined ? w : null, now);
-      const lv = el.classList.contains('bad') ? 'bad' : el.classList.contains('warn') ? 'warn' : '';
-      if (lv) bad.push([lv, name]);
-      const ok = !!w && w.utilization !== undefined;
-      const left = ok ? Math.max(0, Math.round(100 - 100 * w.utilization)) : 0;
-      // The small ring is the shared file's too, so it always matches the big one.
-      mini.push('<span class="' + (ok ? lv : 'none') + '">' + customElements.get('usage-ring').mini(left)
-        + (ok ? left + '%' : '—') + '</span>');
-    });
-    for (const el of have.values()) el.remove();
-    chips.innerHTML = mini.join('');
-    head.setAttribute('aria-label', 'Usage' + (bad.length ? ', running low: ' + bad.map(b => b[1]).join(', ') : ''));
+    rings.update(L);
+    const wins = rings.windows, R = customElements.get('usage-ring');
+    chips.innerHTML = wins.map(w => '<span class="' + (w.ok ? w.state : 'none') + '">' + R.mini(w.left)
+      + (w.ok ? w.left + '%' : '—') + '</span>').join('');
+    const low = wins.filter(w => w.state).map(w => w.name);
+    head.setAttribute('aria-label', 'Usage' + (low.length ? ', running low: ' + low.join(', ') : ''));
     box.hidden = false;
   };
   const unskel = () => { const k = document.getElementById('quotaskel'); if (k) k.remove(); };
   // The ring comes from Health's usage.js, which the phone keeps and refreshes
   // behind the page: the first opening after the ring was added can still run
   // the old copy. Then the section stays away until the next opening.
-  const ready = Promise.race([customElements.whenDefined('usage-ring').then(() => true),
+  const ready = Promise.race([customElements.whenDefined('usage-rings').then(() => true),
     new Promise(ok => setTimeout(() => ok(false), 5000))]);
   // The last reading, kept on the phone like the list, goes up as soon as the ring can draw, so the
   // opening does not wait on the placeholder; the fresh reading then moves the rings over.
@@ -13954,7 +13938,7 @@ schedule();
   try {
     const t = window.osmosisSnap ? window.osmosisSnap.get('limits', 1800e3) : null;
     const L = t && JSON.parse(t);
-    if (L && L.fetched > 0) customElements.whenDefined('usage-ring').then(() => {
+    if (L && L.fetched > 0) customElements.whenDefined('usage-rings').then(() => {
       if (answered) return;
       try { draw(L); unskel(); keptShown = true; } catch (e) {}
     });
