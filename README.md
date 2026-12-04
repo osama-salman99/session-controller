@@ -80,7 +80,7 @@ sessions seconds after they bridged.
 | `GET /` | the page |
 | `GET /api/sessions` | rows: title, id, live, status, ctx, mtime |
 | `GET /api/limits` | the account's usage, fetched from Health and kept 30 s |
-| `GET /usage.js` | Health's shared usage rings, fetched and kept 5 min |
+| `GET /usage.js` | Health's shared usage rings, read from Health every 10 s; with the page's `?v=` tag kept a year |
 | `POST /api/new` | `{title}` — start a fresh session |
 | `POST /api/resume` | `{session_id, title}` |
 | `POST /api/stop` | `{session_id}` — SIGTERM, never KILL |

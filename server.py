@@ -3044,26 +3044,43 @@ def plan_limits(cookie):
     return value
 
 
-# The usage bar is defined once, in Health's usage.js, and every page that
-# shows the plan limits loads that one file. This page is on another host, so
-# it is passed through from Health here rather than copied. Kept 5 minutes, and
-# the last good copy is kept on when Health can't be reached.
-_usage_js = {'at': 0.0, 'value': None}
+# The usage rings are defined once, in Health's usage.js, and every page that shows the plan
+# limits loads that one file. This page is on another host, so it is passed through from Health
+# rather than copied: one change on Health changes both pages. It is read again every 10 seconds
+# (_usage_js_loop), so a release of Health is here within seconds, and the last good copy is kept
+# on when Health can't be reached. The page names it with a tag of its bytes (page_now), so the
+# next open runs the new ring, never the phone's copy from before (after Health's
+# clock-hand ring went live, Sessions still showed the old ring).
+_usage_js = {'value': None, 'changed': 0, 'failing': False}
+USAGE_JS_EVERY = 10
 
 
-def usage_bar_js():
-    with _LIMITS_LOCK:
-        if time.time() - _usage_js['at'] < 300 and _usage_js['value']:
-            return _usage_js['value']
+def read_usage_js():
+    """Read Health's usage.js now; the copy kept, which is the last good one if this read failed."""
     try:
         with urllib.request.urlopen(health_url('/usage.js'), timeout=5) as r:
             value = r.read(200_000)
     except Exception as e:
-        log(f'usage bar script read failed: {e!r}')
+        if not _usage_js['failing']:          # once per outage, not every 10 seconds
+            log(f'usage bar script read failed: {e!r}')
+        _usage_js['failing'] = True
         return _usage_js['value']
     with _LIMITS_LOCK:
-        _usage_js.update(at=time.time(), value=value)
+        _usage_js['failing'] = False
+        if value != _usage_js['value']:
+            _usage_js.update(value=value, changed=int(time.time()))
     return value
+
+
+def usage_bar_js():
+    """Health's usage.js as last read (read now if it never was)."""
+    return _usage_js['value'] or read_usage_js()
+
+
+def _usage_js_loop():
+    while True:
+        read_usage_js()
+        time.sleep(USAGE_JS_EVERY)
 
 
 # -------------------------------------------------------------------- auth --
@@ -13944,12 +13961,17 @@ schedule();
       try { draw(L); unskel(); keptShown = true; } catch (e) {}
     });
   } catch (e) {}
-  const load = async () => {
+  // The rings' script this page runs, by its tag; Health's current one comes with every reading.
+  const ringTag = (/[?&]v=([0-9a-f]+)/.exec((document.querySelector('script[src^="/usage.js"]') || {}).src || '') || [])[1];
+  const load = async (back) => {
     try {
       const r = await early('limits', '/api/limits');
       if (r.status === 401 || r.status === 403) forgetKept();
       if (!r.ok) return;
-      const L = (await r.json()).limits;
+      const j = await r.json(), L = j.limits;
+      // Back at the front with an old ring (Health changed it meanwhile): open again, as a fresh
+      // open would. Only when coming back, never under the user's eyes.
+      if (back && ringTag && j.ring && j.ring !== ringTag) { location.reload(); return; }
       answered = true;
       if (!L || !(L.fetched > 0)) { box.hidden = true; return; }
       try { if (window.osmosisSnap) window.osmosisSnap.keep('limits', JSON.stringify(L)); } catch (e) {}
@@ -13962,9 +13984,10 @@ schedule();
   };
   const go = () => {
     clearInterval(qtimer);
-    if (!document.hidden) { load(); qtimer = setInterval(load, 60000); }
+    if (!document.hidden) { load(back); qtimer = setInterval(load, 60000); }
   };
-  document.addEventListener('visibilitychange', go);
+  let back = false;
+  document.addEventListener('visibilitychange', () => { back = true; go(); });
   go();
 })();
 </script>
@@ -14011,20 +14034,37 @@ PAGE_STARTED = int(time.time())
 PAGE_MODIFIED = email.utils.formatdate(PAGE_STARTED, usegmt=True)
 
 
-def page_unchanged(if_none_match, if_modified_since):
+USAGE_JS_TAG = '<script src="/usage.js" defer></script>'
+
+
+def page_now():
+    """The page as sent now, with its ETag and the time it last changed.
+
+    The usage rings' script is named with the tag of Health's current file, so when Health
+    changes the ring the page counts as changed too: the phone's next open fetches the page,
+    sees a new address and runs the new ring, where an untagged script ran its old copy first."""
+    js = _usage_js['value']
+    if not js:
+        return PAGE, PAGE_ETAG, PAGE_STARTED
+    tag = _tag(js)
+    return (PAGE.replace(USAGE_JS_TAG, f'<script src="/usage.js?v={tag}" defer></script>'),
+            PAGE_ETAG[:-1] + '-' + tag + '"', max(PAGE_STARTED, _usage_js['changed']))
+
+
+def page_unchanged(if_none_match, if_modified_since, etag=None, changed=None):
     """Whether a browser's copy of the page is this one, so a 304 will do.
 
     If-None-Match wins when sent (RFC 9110 13.2.2); otherwise the date must be no older than
-    this process's start."""
+    this process's start, or the last change of the rings' script."""
     if if_none_match:
-        return etag_matches(if_none_match, PAGE_ETAG)
+        return etag_matches(if_none_match, etag or PAGE_ETAG)
     if not if_modified_since:
         return False
     try:
         since = email.utils.parsedate_to_datetime(if_modified_since).timestamp()
     except (TypeError, ValueError, IndexError, OverflowError):
         return False
-    return since >= PAGE_STARTED
+    return since >= (changed or PAGE_STARTED)
 
 
 def etag_matches(header, etag):
@@ -14369,15 +14409,18 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, MANIFEST, 'application/manifest+json')
         # Everything below was let through by the route table (Handler._allowed).
         if path == '/':
-            if page_unchanged(self.headers.get('If-None-Match'), self.headers.get('If-Modified-Since')):
+            page, etag, changed = page_now()
+            modified = email.utils.formatdate(changed, usegmt=True)
+            if page_unchanged(self.headers.get('If-None-Match'), self.headers.get('If-Modified-Since'),
+                              etag, changed):
                 self.send_response(304)
-                self.send_header('ETag', PAGE_ETAG)
-                self.send_header('Last-Modified', PAGE_MODIFIED)
+                self.send_header('ETag', etag)
+                self.send_header('Last-Modified', modified)
                 self.send_header('Cache-Control', PAGE_CACHE)
                 self.end_headers()
                 return None
-            return self._send(200, PAGE, 'text/html; charset=utf-8', cache=PAGE_CACHE,
-                              extra=[('ETag', PAGE_ETAG), ('Last-Modified', PAGE_MODIFIED)])
+            return self._send(200, page, 'text/html; charset=utf-8', cache=PAGE_CACHE,
+                              extra=[('ETag', etag), ('Last-Modified', modified)])
         if path == '/api/sessions':
             try:
                 sessions = list_sessions_cached()
@@ -14402,15 +14445,17 @@ class Handler(BaseHTTPRequestHandler):
             # Only a valid login is passed on to Health, never whatever a
             # caller on the loopback port happened to send.
             cookie = self._cookie() if self._authed() else None
-            return self._json(200, {'ok': True, 'limits': plan_limits(cookie)})
+            js = _usage_js['value']
+            return self._json(200, {'ok': True, 'limits': plan_limits(cookie), 'ring': _tag(js) if js else None})
         if path == '/usage.js':
             js = usage_bar_js()
             if not js:
                 return self._send(503, 'usage bar unavailable', 'text/plain')
-            # Health's file, passed through, so it has no tag to be kept by. The phone runs the copy
-            # it has at once and fetches a fresh one behind it (a change shows on the next open): the
-            # usage strip waited on this file, fetched again on every open, before the page could open.
-            return self._send(200, js, 'application/javascript; charset=utf-8', cache=USAGE_JS_CACHE)
+            # Asked for with the current file's tag (the page names it so), it is kept a year: a new
+            # file is a new address. Without a tag or with an old one, as before.
+            tagged = parse_qs(urlparse(self.path).query).get('v') == [_tag(js)]
+            return self._send(200, js, 'application/javascript; charset=utf-8',
+                              cache=IMMUTABLE if tagged else USAGE_JS_CACHE)
         return self._send(404, 'not found', 'text/plain')
 
     def do_POST(self):
@@ -14480,6 +14525,7 @@ def main():
     threading.Thread(target=_limit_loop, daemon=True).start()
     threading.Thread(target=_context_loop, daemon=True).start()
     threading.Thread(target=_list_loop, daemon=True).start()
+    threading.Thread(target=_usage_js_loop, daemon=True).start()
     Server(('127.0.0.1', PORT), Handler).serve_forever()
 
 
