@@ -11282,19 +11282,30 @@ button{font-family:inherit}
 main{padding-bottom:72px}
 
 /* ── plan usage ───────────────────────────────────────────────────────────
-   Health's limit rings (5-hour, weekly, each model's weekly limit), folded
-   away under one 44pt heading until asked for. While folded, a window
-   in trouble shows as the rings' own warning chip in the heading, so a limit
-   running out is never hidden. It sits between the header and the list,
-   outside the part that scrolls. */
+   Health's limit rings (5-hour, weekly, each model's weekly limit), open on
+   every opening of the page. A tap anywhere on it folds it to
+   one 44pt line of small rings, and a tap there opens it again. Open, the
+   rings fill the card: no empty heading line above them, and on a wide screen
+   each ring sits beside its words (Health's <usage-rings fit>), so the card is
+   one ring tall instead of mostly empty. It sits between the header and the list, outside the
+   part that scrolls. */
 .quota{flex:none;margin:12px 0 0;border-radius:14px;
   background:var(--card);border:1px solid rgba(var(--lift),.12);color:var(--soft);
   transition:border-color .22s ease,background .22s ease}
 .quota[hidden]{display:none}
-.ghost .quota{display:flex;align-items:center;justify-content:center;gap:10px;min-height:44px;padding:0 14px}
+.ghost .quota{display:flex;align-items:center;justify-content:center;gap:10px;min-height:182px;padding:0 14px}
+@media (min-width:620px){.ghost .quota{min-height:108px}}
 @media (hover:hover) and (pointer:fine){
   .quota:hover{border-color:rgba(var(--lift),.22)}
 }
+.quota .qhw{display:grid;grid-template-rows:1fr;transition:grid-template-rows .3s cubic-bezier(.33,.9,.4,1)}
+.quota.open .qhw{grid-template-rows:0fr}
+.quota .qhw>div{min-height:0;overflow:hidden}
+/* Open, the heading has no height, so a keyboard focus on it rings the card. */
+.quota:has(.qh:focus-visible){outline:2px solid var(--live);outline-offset:2px}
+.quota .qh:focus-visible{outline:none}
+.quota.open .qi{cursor:pointer;-webkit-tap-highlight-color:transparent}
+.quota.open .qi:active{opacity:.6}
 .quota .qh{position:relative;width:100%;min-height:44px;margin:0;padding:0 14px;border:0;border-radius:inherit;background:none;
   display:flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;touch-action:manipulation;
   font:inherit;font-size:12px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;
@@ -11325,9 +11336,9 @@ main{padding-bottom:72px}
 .quota .qi{min-height:0;overflow:hidden;visibility:hidden;transition:visibility 0s .3s}
 .quota.open .qi{visibility:visible;transition:none}
 /* The row itself (which limits, their rings, the grid) is Health's shared one; only its spacing is here. */
-.quota .rings{padding:2px 8px 16px}
+.quota .rings{padding:14px 8px}
 @media (prefers-reduced-motion:reduce){
-  .quota .qb,.quota .qc{transition:none}
+  .quota .qb,.quota .qc,.quota .qhw{transition:none}
 }
 /* The ring itself is Health's shared one (usage.js); this gives it the page's
    colours. The gap behind the even-use tick is the card's colour. */
@@ -12047,9 +12058,9 @@ html{--z:1}
   </div>
 </header>
 <div class="ghost" id="quotaskel" aria-hidden="true"><div class="quota"><i class="g" style="--w:52px;--h:10px"></i></div></div>
-<section class="quota" id="quota" hidden>
-  <button type="button" class="qh" id="quota-head" aria-expanded="false" aria-controls="quota-body"><span class="qc" id="quota-chips"></span></button>
-  <div class="qb" id="quota-body"><div class="qi"><usage-rings class="rings" id="rings"></usage-rings></div></div>
+<section class="quota open" id="quota" hidden>
+  <div class="qhw"><div><button type="button" class="qh" id="quota-head" aria-expanded="true" aria-controls="quota-body"><span class="qc" id="quota-chips"></span></button></div></div>
+  <div class="qb" id="quota-body"><div class="qi"><usage-rings class="rings" id="rings" fit></usage-rings></div></div>
 </section>
 <div id="find">
   <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor"
@@ -13927,13 +13938,16 @@ schedule();
 (() => {
   const box = document.getElementById('quota'), head = document.getElementById('quota-head');
   const chips = document.getElementById('quota-chips'), rings = document.getElementById('rings');
-  let qtimer, open = false;
-  // Folded on every opening of the page, like Older.
-  head.onclick = () => {
+  let qtimer, open = true;
+  // Open on every opening of the page; a tap on the small rings opens it, a tap anywhere on the
+  // open rings folds it.
+  const toggle = () => {
     open = !open;
     box.classList.toggle('open', open);
     head.setAttribute('aria-expanded', String(open));
   };
+  head.onclick = toggle;
+  box.querySelector('.qi').onclick = () => { if (open) toggle(); };
   // The row of rings is Health's shared one (usage.js): which limits, their rings, and how each
   // fares. Only the folded heading is this page's: a small copy of each ring, drawn by the same file.
   const draw = L => {
