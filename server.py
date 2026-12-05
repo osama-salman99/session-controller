@@ -11535,20 +11535,28 @@ main{padding-bottom:72px}
 .facts{grid-area:facts;align-self:start;color:var(--soft);
   font-size:11.5px;font-weight:300;margin-top:7px;line-height:1.45;
   font-variant-numeric:tabular-nums;overflow-wrap:anywhere;
-  display:flex;align-items:center;gap:9px;white-space:nowrap;min-width:0;
+  display:flex;align-items:center;gap:8px;white-space:nowrap;min-width:0;
   flex-wrap:nowrap}
 /* An error takes the time's place on the same line, cut short rather than
    wrapped, so a failed card stays the size of every other card. */
 .facts .err{min-width:0;overflow:hidden;text-overflow:ellipsis;
   color:color-mix(in srgb,var(--ember) 62%,var(--text));font-weight:500}
 
+/* Every chip on a card is one shape: the same height, padding, edge, type and
+   icon spacing, so the state, the time and the two about the model read as one
+   set. Only the state is coloured; the rest are quiet outlines. */
+.state,.when,.model,.squeeze{box-sizing:border-box;height:20px;padding:0 8px;
+  display:inline-flex;align-items:center;gap:5px;border-radius:999px;
+  border:1px solid color-mix(in srgb,var(--soft) 30%,transparent);background:none;
+  color:var(--soft);font-size:11.5px;font-weight:500;line-height:1;
+  font-variant-numeric:tabular-nums;white-space:nowrap}
 /* What a live session is doing: orange is working, green is ready for you,
    red is waiting on your answer, violet is a shell, orange is starting. */
-.state{--s:var(--soft);flex:none;padding:2px 8px;border-radius:999px;
+.state{--s:var(--soft);flex:none;
   background:color-mix(in srgb,var(--s) 15%,transparent);
-  border:1px solid color-mix(in srgb,var(--s) 32%,transparent);
+  border-color:color-mix(in srgb,var(--s) 32%,transparent);
   color:color-mix(in srgb,var(--s) 72%,var(--text));
-  font-size:11.5px;font-weight:600;letter-spacing:.01em;line-height:1.35}
+  font-weight:600;letter-spacing:.01em}
 .state.busy{--s:var(--amber)}
 .state.idle{--s:var(--live)}
 .state.wait{--s:var(--ember)}
@@ -11582,23 +11590,14 @@ html.unsure .row.on .state{--s:var(--soft)}
 .when.why b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 /* When the session last wrote: a quiet chip the same size as the state chip,
    so the time sits in the row as one of its facts instead of loose text. */
-.when{flex:none;display:inline-flex;align-items:center;gap:4px;padding:2px 8px;
-  border-radius:999px;border:1px solid color-mix(in srgb,var(--soft) 30%,transparent);
-  color:var(--soft);font-size:11.5px;font-weight:500;line-height:1.35}
-.when svg{width:10px;height:10px;flex:none;opacity:.8}
+.when{flex:none}
+.when svg,.squeeze svg{width:10px;height:10px;flex:none;opacity:.8}
 /* Which model a running session answers with, and how hard it thinks: a dial
-   whose needle swings right with its effort (low to max), then the name. It hangs under
-   the title like a maker's badge under a name, so the line at the bottom keeps
-   to what the session is doing; filled rather than outlined, so it does not
-   read as one more of those facts. It starts at the card's edge, with the
-   number, the gauge and the chips below, not indented to the title's text. */
+   whose needle swings right with its effort (low to max), then the name. */
 .badges{grid-area:model;margin-top:8px;min-width:0;
   display:flex;align-items:center;gap:5px}
 .badges:empty{display:none}
-.model{display:inline-flex;min-width:0;align-items:center;gap:6px;padding:2px 8px 2px 7px;
-  border-radius:999px;background:rgba(var(--lift),.07);
-  color:color-mix(in srgb,var(--soft) 70%,var(--text));font-size:11.5px;font-weight:500;line-height:1.35;
-  font-variant-numeric:tabular-nums;white-space:nowrap}
+.model{min-width:0}
 .model svg{width:15px;height:10px;flex:none;overflow:visible;
   fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round}
 .model svg .track{opacity:.25}
@@ -11610,11 +11609,7 @@ html.unsure .row.on .state{--s:var(--soft)}
 /* How often it compacted by itself in the last hour, beside the model: both are
    about the session itself, and the line of facts has no room left on a phone.
    Only the count there; the word joins it where the card is wide enough. */
-.squeeze{flex:none;display:inline-flex;align-items:center;gap:3px;padding:1px 6px;
-  border-radius:999px;border:1px solid color-mix(in srgb,var(--soft) 30%,transparent);
-  color:var(--soft);font-size:11.5px;font-weight:500;line-height:1.35;
-  font-variant-numeric:tabular-nums;white-space:nowrap}
-.squeeze svg{width:10px;height:10px;flex:none;opacity:.8}
+.squeeze{flex:none}
 .squeeze .word{display:none}
 @container (min-width:300px){.squeeze .word{display:inline}}
 
@@ -11748,7 +11743,7 @@ a.open,.row .open{position:absolute;inset:0;z-index:0;border-radius:inherit;
   50%{box-shadow:0 0 0 1px var(--live),0 0 22px 2px rgb(from var(--live) r g b / .4)}}
 .row.go{--lit:.5;border-color:var(--live);animation:row-go 1.6s ease-in-out infinite}
 @media (prefers-reduced-motion:reduce){.row.go{animation:none;box-shadow:0 0 0 1px var(--live)}}
-.state .to{width:8px;height:8px;margin-left:4px;vertical-align:0;fill:none;stroke:currentColor;
+.state .to{width:8px;height:8px;margin-left:-1px;vertical-align:0;fill:none;stroke:currentColor;
   stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 
 /* The letters that answered what was typed. Orange, because this is the page

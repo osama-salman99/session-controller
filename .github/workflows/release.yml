@@ -101,6 +101,9 @@ jobs:
       # Every running card keeps the short height: no second line of chips.
       - name: Test a running card's line of facts never wraps
         run: python3 tests/test_card_one_line.py
+      # Every chip on a card has one shape.
+      - name: Test the card's chips share one height, padding and edge
+        run: python3 tests/test_chip_one_shape.py
 
       - name: Test helpers sit in their own section
         run: python3 tests/test_helper_section.py
