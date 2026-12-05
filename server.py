@@ -11642,9 +11642,17 @@ html.unsure .row.on .state{--s:var(--soft)}
 .fuel{grid-area:gauge;align-self:center;margin-top:7px;min-width:0;
   display:flex;align-items:center;gap:8px;container-type:inline-size}
 .fuel>.model,.fuel>.squeeze{flex:none}
-/* Every bar the same share of its line, at its end: one scale down the list, so
-   how full each session is compares at a glance whatever chips sit before it. */
-.fuel>.gauge{flex:0 1 30%;min-width:48px;margin:0 0 0 auto}
+/* A running card's pills stand in two columns, the same on every card: the state
+   over the model, the time over the compactions, each pair one width with its
+   words centred, and the bar filling the third column. Pills of four widths
+   staggered on two lines looked untidy. The widths fit the widest of each
+   pair (Fable 5.2, a "15m"); a longer state or reason simply runs on. */
+.row:not(.compact){--c1:86px;--c2:58px}
+.row:not(.compact) .facts>.state,.fuel>.model{min-width:var(--c1);justify-content:center}
+.row:not(.compact) .facts>.when:not(.why),.fuel>.squeeze{min-width:var(--c2);justify-content:center}
+/* Every bar starts and ends at the same place down the list, so how full each
+   session is compares at a glance, with or without a compactions pill. */
+.fuel>.gauge{flex:0 1 calc(100% - var(--c1) - var(--c2) - 16px);min-width:48px;margin:0 0 0 auto}
 .gauge{grid-area:gauge;align-self:center;margin-top:12px;height:4px;border-radius:999px;
   background:rgba(var(--lift),.10);overflow:hidden}
 .gauge.none{visibility:hidden}

@@ -104,6 +104,9 @@ jobs:
       # Every chip on a card has one shape.
       - name: Test the card's chips share one height, padding and edge
         run: python3 tests/test_chip_one_shape.py
+      # The pills line up in two columns on every card.
+      - name: Test a running card's pills stand in two columns
+        run: python3 tests/test_pill_columns.py
 
       - name: Test helpers sit in their own section
         run: python3 tests/test_helper_section.py
