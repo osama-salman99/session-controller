@@ -98,6 +98,9 @@ jobs:
       # A helper's report after the usage limit no longer hides that the session is stuck.
       - name: Test a session stuck on the limit is continued even when a helper reports in after
         run: python3 tests/test_limit_task_report.py
+      # Every running card keeps the short height: no second line of chips.
+      - name: Test a running card's line of facts never wraps
+        run: python3 tests/test_card_one_line.py
 
       - name: Test helpers sit in their own section
         run: python3 tests/test_helper_section.py

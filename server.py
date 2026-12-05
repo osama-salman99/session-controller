@@ -11536,7 +11536,7 @@ main{padding-bottom:72px}
   font-size:11.5px;font-weight:300;margin-top:7px;line-height:1.45;
   font-variant-numeric:tabular-nums;overflow-wrap:anywhere;
   display:flex;align-items:center;gap:9px;white-space:nowrap;min-width:0;
-  flex-wrap:wrap;row-gap:6px}
+  flex-wrap:nowrap}
 /* An error takes the time's place on the same line, cut short rather than
    wrapped, so a failed card stays the size of every other card. */
 .facts .err{min-width:0;overflow:hidden;text-overflow:ellipsis;
@@ -11576,8 +11576,8 @@ html.unsure .row.on .state{--s:var(--soft)}
 /* Basis 0, so a long reason is cut short on the pill's line instead of wrapping
    onto its own and making every card in the row taller. */
 .when.why{flex:1 1 0;min-width:0;max-width:max-content}
-/* On a running card the reason keeps its words and the model chip moves to a
-   second line instead: what it waits for matters more than which model it is. */
+/* On a running card the reason has the line to itself beside the pill, the
+   model having moved down beside the bar, so it keeps most of its words. */
 .row:not(.compact) .when.why{flex:0 1 auto}
 .when.why b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 /* When the session last wrote: a quiet chip the same size as the state chip,
@@ -11616,7 +11616,7 @@ html.unsure .row.on .state{--s:var(--soft)}
   font-variant-numeric:tabular-nums;white-space:nowrap}
 .squeeze svg{width:10px;height:10px;flex:none;opacity:.8}
 .squeeze .word{display:none}
-@media (min-width:560px){.squeeze .word{display:inline}}
+@container (min-width:300px){.squeeze .word{display:inline}}
 
 /* Memory: a phone card has room for neither it beside the hero nor a third
    item under the gauge, and a wrapped line would make that card taller than
@@ -11628,7 +11628,7 @@ html.unsure .row.on .state{--s:var(--soft)}
 }
 
 /* How full its context is: the figure at the end of its bar. */
-.ctxbig{grid-area:num;justify-self:end;align-self:center;margin:12px 0 0 12px;
+.ctxbig{grid-area:num;justify-self:end;align-self:center;margin:7px 0 0 12px;
   font-size:15px;font-weight:800;letter-spacing:-.02em;line-height:1;white-space:nowrap;
   font-variant-numeric:tabular-nums}
 /* Ember only past the wall, so it stays rare enough to mean something. Amber
@@ -11641,6 +11641,15 @@ html.unsure .row.on .state{--s:var(--soft)}
 .ctxbig.compacted svg{width:10px;height:10px;flex:none;opacity:.8}
 .ctxbig .unit{font-size:12px;font-weight:500;color:var(--soft);letter-spacing:0;margin-left:4px}
 
+/* A running card's bottom line: what it runs on (model and effort, how often it
+   compacted) and how full its context is, so the line above stays one line of
+   what it is doing and every card keeps the short height. */
+.fuel{grid-area:gauge;align-self:center;margin-top:7px;min-width:0;
+  display:flex;align-items:center;gap:8px;container-type:inline-size}
+.fuel>.model,.fuel>.squeeze{flex:none}
+/* Every bar the same share of its line, at its end: one scale down the list, so
+   how full each session is compares at a glance whatever chips sit before it. */
+.fuel>.gauge{flex:0 1 30%;min-width:48px;margin:0 0 0 auto}
 .gauge{grid-area:gauge;align-self:center;margin-top:12px;height:4px;border-radius:999px;
   background:rgba(var(--lift),.10);overflow:hidden}
 .gauge.none{visibility:hidden}
@@ -13025,8 +13034,9 @@ function render(sessions) {
       // wrote is beside the point then, and both do not fit on a phone.
       : whenChip(s));
     const dot = boot ? ' starting' : s.live ? (s.status === 'busy' ? ' busy' : ' on') : '';
-    // A running card is one line of facts: what it is doing first, then which
-    // model, how often it compacted, and (on wider screens) its memory.
+    // A running card is one line of what it is doing (and, on wider screens, its
+    // memory), then one line of what it runs on: the model, how often it
+    // compacted, and how full its context is.
     row.innerHTML = compact
       ? '<span class="dot' + dot + '"></span>' +
         '<div class="meta"><div class="title"></div><div class="badges">' + modelChip(s) +
@@ -13035,8 +13045,9 @@ function render(sessions) {
         '<div class="facts">' + facts + '</div></div>'
       : '<span class="dot' + dot + '"></span>' +
         '<div class="meta"><div class="title"></div>' +
-        '<div class="facts">' + facts + modelChip(s) + compactChip(s) + mem + '</div>' +
-        ctxGauge(s.ctx, ctxMax(s)) + ctxHero(s.ctx, ctxMax(s)) + '</div>';
+        '<div class="facts">' + facts + mem + '</div>' +
+        '<div class="fuel">' + modelChip(s) + compactChip(s) + ctxGauge(s.ctx, ctxMax(s)) + '</div>' +
+        ctxHero(s.ctx, ctxMax(s)) + '</div>';
     paintTitle(row.querySelector('.title'), s.title, hits.get(s.session_id));
     const was = drawnCtx.get(s.session_id);
     const counted = before.has(s.session_id) && was > 0 && s.ctx > 0 && was !== s.ctx;
