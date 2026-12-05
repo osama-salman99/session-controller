@@ -95,6 +95,10 @@ jobs:
       - name: Test context scales up and down by itself
         run: python3 tests/test_scaling_context.py
 
+      # A helper's report after the usage limit no longer hides that the session is stuck.
+      - name: Test a session stuck on the limit is continued even when a helper reports in after
+        run: python3 tests/test_limit_task_report.py
+
       - name: Test helpers sit in their own section
         run: python3 tests/test_helper_section.py
 

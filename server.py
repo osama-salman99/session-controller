@@ -2718,6 +2718,10 @@ def limit_stop(lines):
     skipped: they are written around a turn, not by one, and anything real the
     session did after the error (a message typed in, a compaction) is a user or
     assistant record that ends the match.
+
+    A background task's report arriving after the error is not one of those: it
+    lands as a user record, but the turn it starts hits the same limit and
+    writes nothing, so the session sits there stuck with the report last (a research helper finishing after the weekly limit).
     """
     last = None
     for line in lines:
@@ -2729,6 +2733,8 @@ def limit_stop(lines):
             continue           # the first line of a tail is usually cut short
         if d.get('type') in ('user', 'assistant') and not d.get('isMeta') \
                 and not d.get('isSidechain'):
+            if last and last.get('error') == 'rate_limit' and _task_report(d):
+                continue
             last = d
     if not last or not last.get('isApiErrorMessage') or last.get('error') != 'rate_limit':
         return None
@@ -2742,6 +2748,18 @@ def limit_stop(lines):
     if not isinstance(resets_at, (int, float)) or resets_at <= stamp:
         resets_at = stamp + LIMIT_RETRY
     return last.get('uuid') or last['timestamp'], float(resets_at)
+
+
+def _task_report(record):
+    """True for the user record a finished background task (a helper, a
+    command left running) leaves in the conversation, as opposed to a message
+    someone typed."""
+    if record.get('type') != 'user':
+        return False
+    content = (record.get('message') or {}).get('content')
+    if isinstance(content, list) and len(content) == 1 and isinstance(content[0], dict):
+        content = content[0].get('text')
+    return isinstance(content, str) and content.lstrip().startswith('<task-notification>')
 
 
 def _limit_stops(ids):
