@@ -23,7 +23,7 @@ def rules_for(sel):
 
 
 pairs = [('.row:not(.compact) .facts>.state', '.fuel>.model', '--c1'),
-         ('.row:not(.compact) .facts>.when:not(.why)', '.fuel>.squeeze', '--c2')]
+         ('.row:not(.compact) .facts>.when', '.fuel>.squeeze', '--c2')]
 for top, bottom, var in pairs:
     for sel in (top, bottom):
         if not re.search(r'min-width:\s*var\(' + var + r'\)', rules_for(sel)):

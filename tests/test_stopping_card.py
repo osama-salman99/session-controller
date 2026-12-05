@@ -53,8 +53,9 @@ out = json.loads(res.stdout)
 bad = []
 if '12m<' not in out['idle'] or 'idle 12m' in out['idle']:
     bad.append('an idle card shows how long it has waited: ' + out['idle'])
-if 'Cart deploy' not in out['held']:
-    bad.append('a card on hold shows what it waits for: ' + out['held'])
+# On hold shows how long it has waited, like Idle, not the reason.
+if 'Cart deploy' in out['held'] or 'm<' not in out['held']:
+    bad.append('a card on hold shows how long it has waited, not what for: ' + out['held'])
 if out['idleStopping']:
     bad.append('a stopping card still shows its idle time beside "Stopping": ' + out['idleStopping'])
 if out['heldStopping']:

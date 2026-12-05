@@ -45,8 +45,11 @@ lines = ['===REG',
          '102 1000 1 claude --name Apps']
 live = server.parse_live(lines)
 check('both sessions are live', set(live) == {vps, other}, sorted(live))
-check('the waiting session carries what it waits for',
-      (live.get(vps) or {}).get('waiting', {}) and live[vps]['waiting'].get('what') == "Security session's go",
+check('the waiting session is marked on hold, with since when',
+      (live.get(vps) or {}).get('waiting', {}).get('since'), live.get(vps))
+# The reason never fit on the card and said too little in two words:
+# it no longer leaves the server.
+check('what it waits for is not passed on', 'what' not in ((live.get(vps) or {}).get('waiting') or {}),
       live.get(vps))
 check('a claim with no wait is plain idle', not (live.get(other) or {}).get('waiting'), live.get(other))
 stale = [json.dumps({'session': vps, 'task': 'Report', 'status': 'idle',
@@ -68,7 +71,9 @@ check('the unnamed row passes it on too', 'waiting' in (rows.get(other) or {}), 
 page = server.PAGE
 check('the page shows On hold for an idle session that is waiting',
       "if (s.status === 'idle' && s.waiting)" in page and '>On hold</span>' in page)
-check('the page says what it waits for', '<span class="when why"' in page)
+check('the page no longer shows what it waits for', 'when why' not in page and 'waiting.what' not in page)
+check('an On hold card shows how long it has waited, like Idle',
+      "if (s.status !== 'idle') return '';\n    const a = ago(s.mtime);" in page)
 check('Stop asks first on a session on hold', "!s.commands && !s.waiting)" in page)
 
 print('all good' if not bad else f'{bad} failed')

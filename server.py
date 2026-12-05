@@ -1377,7 +1377,7 @@ def parse_live(lines):
     """live_sessions() from the output of LIVE_SCRIPT."""
     section = None
     reg_raw = []      # (pid, parsed json)
-    claims = {}       # session id -> what it said it is waiting for
+    claims = {}       # session id -> since when it has been on hold
     procs = {}        # pid -> argv string
     shells = {}       # parent pid -> number of shells running under it
     cur_file, buf = None, []
@@ -1392,7 +1392,7 @@ def parse_live(lines):
         if section == 'claims':
             w = obj.get('waiting') if isinstance(obj, dict) else None
             if isinstance(w, dict) and w.get('what') and obj.get('session') and fresh_hold(w.get('since')):
-                claims[obj['session']] = {'what': str(w['what'])[:120], 'since': w.get('since') or 0}
+                claims[obj['session']] = {'since': w.get('since') or 0}
             return
         base = os.path.basename(cur_file)
         try:
@@ -11581,13 +11581,6 @@ html.unsure .row.on .state{--s:var(--soft)}
      outranks the plain rule further down). */
   button.stop.stop{color:color-mix(in srgb,var(--ember) 56%,var(--text))}
 }
-/* Basis 0, so a long reason is cut short on the pill's line instead of wrapping
-   onto its own and making every card in the row taller. */
-.when.why{flex:1 1 0;min-width:0;max-width:max-content}
-/* On a running card the reason has the line to itself beside the pill, the
-   model having moved down beside the bar, so it keeps most of its words. */
-.row:not(.compact) .when.why{flex:0 1 auto}
-.when.why b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 /* When the session last wrote: a quiet chip the same size as the state chip,
    so the time sits in the row as one of its facts instead of loose text. */
 .when{flex:none}
@@ -11646,10 +11639,10 @@ html.unsure .row.on .state{--s:var(--soft)}
    over the model, the time over the compactions, each pair one width with its
    words centred, and the bar filling the third column. Pills of four widths
    staggered on two lines looked untidy. The widths fit the widest of each
-   pair (Fable 5.2, a "15m"); a longer state or reason simply runs on. */
+   pair (Fable 5.2, a "15m"); a longer state simply runs on. */
 .row:not(.compact){--c1:86px;--c2:58px}
 .row:not(.compact) .facts>.state,.fuel>.model{min-width:var(--c1);justify-content:center}
-.row:not(.compact) .facts>.when:not(.why),.fuel>.squeeze{min-width:var(--c2);justify-content:center}
+.row:not(.compact) .facts>.when,.fuel>.squeeze{min-width:var(--c2);justify-content:center}
 /* Every bar starts and ends at the same place down the list, so how full each
    session is compares at a glance, with or without a compactions pill. */
 .fuel>.gauge{flex:0 1 calc(100% - var(--c1) - var(--c2) - 16px);min-width:48px;margin:0 0 0 auto}
@@ -12187,13 +12180,8 @@ function whenChip(s) {
   if (s.live) {
     if (s.status !== 'idle') return '';
     const a = ago(s.mtime);
-    if (s.waiting) {
-      const what = esc(s.waiting.what);
-      return '<span class="when why" title="Waiting for: ' + what.replace(/"/g, '&quot;') + '">' + CLOCK +
-        '<b>' + what + '</b></span>';
-    }
     // The pill beside it already says Idle, so the time says only how long: "7h", not "idle 7h".
-    return '<span class="when" title="Idle since its last reply">' + CLOCK +
+    return '<span class="when" title="Since its last reply">' + CLOCK +
       (a === 'just now' ? 'now' : a.replace(' ago', '')) + '</span>';
   }
   return '<span class="when" title="Last reply">' + CLOCK + ago(s.mtime) + '</span>';
