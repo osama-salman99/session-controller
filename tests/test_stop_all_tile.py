@@ -1,7 +1,7 @@
-"""Stop all is a floating tile at the bottom left, the Claude tile's twin, beside the version tag, and both tiles stand above the page.
+"""Stop all is a floating tile in the bottom-left corner, the Claude tile's twin, and both tiles stand above the page.
 
 Stop all used to sit beside the Running heading, and both buttons looked level with the
-background, so they were easy to miss. It stands just past the version tag's corner. Checks the heading has no button any more, the tile mirrors the Claude tile,
+background, so they were easy to miss. Checks the heading has no button any more, the tile mirrors the Claude tile,
 shows only with two or more running and no search, steps aside with it, and that both tiles sit on a
 surface lighter than the cards with a shadow in more than one layer.
 Run: python3 tests/test_stop_all_tile.py
@@ -38,14 +38,11 @@ shared = rule('#app,#stopall')
 check('both tiles share one look (76px, fixed, bottom corner)',
       'width:76px;height:76px' in shared and 'position:fixed' in shared and 'bottom:calc(14px' in shared, shared[:120])
 mine, claude = rule('#stopall'), rule('#app')
-left = re.search(r'left:calc\((\d+)px', mine)
-check('Stop all stays out of the version tag\'s corner (62pt along each edge; it covered the tag in the corner)',
-      left is not None and int(left.group(1)) > 62 and 'border-radius:22px;' in mine, mine[:160])
+check('Stop all sits in the bottom-left corner, its outer curve on the screen\'s',
+      'left:calc(14px' in mine and 'border-radius:22px 22px 22px 48px' in mine, mine[:160])
 check('the Claude tile stays bottom right', 'right:calc(14px' in claude and '22px 22px 48px 22px' in claude, claude[:160])
-check('Stop all no longer climbs over the version tag', 'z-index' not in mine, mine[:160])
-check('an alert or the sign-in card sends Stop all away and keeps the full width',
-      re.search(r'body:has\(#floats \.alert\) #stopall\{transform:[^}]*visibility:hidden', page) is not None
-      and 'body:has(#stopall:not(.off)):not(:has(#floats .alert)) #floats{' in page)
+check('Stop all is above the version badge\'s tap area', re.search(r'z-index:(\d+)', mine) is not None
+      and int(re.search(r'z-index:(\d+)', mine).group(1)) > 2147483000, mine[:160])
 for sel in ('#app.away', '#stopall.away', '#stopall.off'):
     check(f'{sel} moves down, hides and lets taps through',
           re.search(re.escape(sel) + r'[^{]*\{[^}]*translateY\([^}]*opacity:0;pointer-events:none;visibility:hidden', page)

@@ -11269,14 +11269,13 @@ button{font-family:inherit}
 #app{right:calc(14px + env(safe-area-inset-right));
   border-radius:22px 22px 48px 22px;color:var(--rose);
   border:1px solid color-mix(in srgb,var(--rose) 30%,transparent)}
-/* Stop all: the Claude tile's twin at the bottom left, in each card's Stop
-   colours. It shows while two or more sessions can be stopped
-   and nothing is being searched. The corner itself belongs to the version tag:
-   its band and its tap area take the screen's curve, ~62pt along each edge,
-   so the tile stands just past that, level with the Claude tile. In the corner
-   it covered the tag. Off the curve, all four corners are the tile's small ones. */
-#stopall{left:calc(66px + env(safe-area-inset-left));
-  border-radius:22px;
+/* Stop all: the Claude tile's twin in the bottom-left corner, in each card's
+   Stop colours. It shows while two or more sessions run and
+   nothing is being searched. The version badge's band runs around its outer
+   curve (both follow the screen's corner), so it sits above the badge's wide
+   tap area and the badge keeps the rim outside it. */
+#stopall{left:calc(14px + env(safe-area-inset-left));z-index:2147483001;
+  border-radius:22px 22px 22px 48px;
   color:color-mix(in srgb,var(--ember) 72%,var(--text));
   border:1px solid color-mix(in srgb,var(--ember) 36%,transparent);
   font-size:12px;font-weight:700;letter-spacing:-.01em;line-height:1}
@@ -11285,7 +11284,7 @@ button{font-family:inherit}
    on the way up and near either end (the rule for floating buttons, as
    Home Control does it); Stop all also steps away while it has nothing to do.
    Out of the tap order too once gone. */
-#app.away,#stopall.away,#stopall.off,body:has(#floats .alert) #stopall{transform:translateY(calc(100% + 20px + env(safe-area-inset-bottom)));
+#app.away,#stopall.away,#stopall.off{transform:translateY(calc(100% + 20px + env(safe-area-inset-bottom)));
   opacity:0;pointer-events:none;visibility:hidden;
   transition:transform .24s cubic-bezier(.4,0,.6,1),opacity .2s ease-in,visibility 0s linear .24s}
 /* The logo fills just over half the tile, the share an app mark takes in its
@@ -11298,7 +11297,7 @@ button{font-family:inherit}
 #app:hover svg{transform:rotate(30deg)}
 #stopall:hover,#stopall:focus-visible{border-color:color-mix(in srgb,var(--ember) 64%,transparent);
   box-shadow:var(--float-shadow),0 0 26px color-mix(in srgb,var(--ember) 30%,transparent)}}
-@media (prefers-reduced-motion:reduce){#app,#app.away,#app svg,#stopall,#stopall.away,#stopall.off,body:has(#floats .alert) #stopall{transition:none}}
+@media (prefers-reduced-motion:reduce){#app,#app.away,#app svg,#stopall,#stopall.away,#stopall.off{transition:none}}
 .outline.warn{color:color-mix(in srgb,var(--ember) 66%,var(--text));
   background:color-mix(in srgb,var(--ember) 13%,transparent);
   border-color:color-mix(in srgb,var(--ember) 34%,transparent)}
@@ -11941,11 +11940,12 @@ dialog .actions button.danger:hover{background:var(--ember);
    outer curve mirrored, so the pair run along the bottom of the screen. */
 @media (max-width:940px){
 #signin:has(+ #alerts:empty) .alert,#alerts .alert:last-child{min-height:76px;border-bottom-left-radius:48px}}
-/* A toast while Stop all shows sits between the two tiles. An alert or the
-   sign-in card sends Stop all away instead and keeps the full width. */
+/* With Stop all in the other corner the stack sits between the two tiles, and
+   its lowest card is no longer on the screen's curve. */
 @media (max-width:940px){
-body:has(#stopall:not(.off)):not(:has(#floats .alert)) #floats{
-  padding-left:calc(66px + 76px + 10px + env(safe-area-inset-left))}}
+body:has(#stopall:not(.off)) #floats{padding-left:calc(14px + 76px + 10px + env(safe-area-inset-left))}
+body:has(#stopall:not(.off)) #signin:has(+ #alerts:empty) .alert,
+body:has(#stopall:not(.off)) #alerts .alert:last-child{border-bottom-left-radius:14px}}
 
 /* Launch failures are pinned, not toasted. A resume can take a minute and a
    half to be declared dead, by which point the phone that started it is in a
