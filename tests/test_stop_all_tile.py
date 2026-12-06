@@ -98,7 +98,23 @@ r = subprocess.run(['node', '-e', code], capture_output=True, text=True)
 out = json.loads(r.stdout) if r.returncode == 0 else {'err': r.stderr[-200:]}
 check('scrolling down sends both tiles away', out.get('down') == [True, True], out)
 check('back at the top both come back', out.get('top') == [False, False], out)
-shown = re.search(r"stopTile\.classList\.toggle\('off', !\(nRun > 1 && !words\.length\)\)", page)
-check('it shows only with two or more running and no search', shown is not None)
+shown = re.search(r"stopTile\.classList\.toggle\('off', !\(nStop > 1 && !words\.length\)\)", page)
+check('it shows only with two or more to stop and no search', shown is not None)
+# Only what a press would really stop counts.
+line = re.search(r'\n  (const nStop = [^\n]*;)\n', page)
+code = r'''
+const stopping = new Set(['c']);
+const booting = s => !!s.starting;
+const count = sessions => { %s return nStop; };
+const S = (id, o = {}) => ({session_id: id, live: true, helper: false, ...o});
+console.log(JSON.stringify({
+  two: count([S('a'), S('b')]),
+  startingAndStopping: count([S('a'), S('b', {starting: true}), S('c'), S('h', {helper: true}), S('d', {live: false})]),
+}));
+''' % (line.group(1) if line else 'const nStop = -1;')
+r = subprocess.run(['node', '-e', code], capture_output=True, text=True)
+out = json.loads(r.stdout) if r.returncode == 0 else {'err': r.stderr[-200:]}
+check('two running count as two to stop', out.get('two') == 2, out)
+check('starting, stopping, helpers and stopped ones are nothing to stop', out.get('startingAndStopping') == 1, out)
 check('a tap asks to stop them all', re.search(r'stopTile\.onclick = \(\) => stopAll\(\)', page) is not None)
 sys.exit(1 if bad else 0)

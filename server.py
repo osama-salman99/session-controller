@@ -12981,8 +12981,11 @@ function render(sessions) {
   let headed = '';
   const nRun = sessions.filter(s => (group.get(s.session_id) || 'stop') === 'run').length;
   const nOld = sessions.filter(s => group.get(s.session_id) === 'old').length;
-  // Stop all once there are two to stop, and not over a search's results.
-  stopTile.classList.toggle('off', !(nRun > 1 && !words.length));
+  // Stop all once there are two to stop, and not over a search's results. Only what a
+  // press would really stop counts: a card still starting, one already stopping (kept in
+  // Running while the order holds) or a helper is nothing to stop.
+  const nStop = sessions.filter(s => s.live && !s.helper && !booting(s) && !stopping.has(s.session_id)).length;
+  stopTile.classList.toggle('off', !(nStop > 1 && !words.length));
   // While searching every match shows, folded or not.
   const folded = !showOld && !words.length;
   for (const s of sessions) {
