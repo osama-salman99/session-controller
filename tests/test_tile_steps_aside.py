@@ -44,7 +44,7 @@ if 'function tileAside(' not in page:
 check('the rule runs as the list scrolls', "scroller.addEventListener('scroll', tileAside" in page)
 check('a list put back after a reload does not count as a scroll down',
       'tileY = scroller.scrollTop;' in take('function placeBack('))
-css = re.search(r'#app\.away\{[^}]*\}', page)
+css = re.search(r'#app\.away[^{]*\{[^}]*\}', page)
 check('away moves it down, hides it and lets taps through',
       bool(css) and 'translateY(' in css.group(0) and 'opacity:0' in css.group(0) and 'pointer-events:none' in css.group(0),
       css and css.group(0))
@@ -53,6 +53,7 @@ check('no motion for people who ask for less', '#app.away' in re.search(r'prefer
 JS = r'''
 const cls = new Set();
 const tile = {classList: {contains: c => cls.has(c), toggle: (c, on) => on ? cls.add(c) : cls.delete(c)}};
+const stopTile = {classList: {toggle() {}}};
 const scroller = {scrollTop: 0, scrollHeight: 2000, clientHeight: 800};   // end at 1200
 let tileY = 0;
 ''' + take('function tileAside(') + r'''

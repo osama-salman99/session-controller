@@ -210,6 +210,9 @@ jobs:
       # The Claude tile steps aside while the list scrolls down, so it never covers a Stop or Resume.
       - name: Test the Claude tile steps aside
         run: python3 tests/test_tile_steps_aside.py
+      # Stop all is a raised tile in the bottom-left corner, the Claude tile's twin.
+      - name: Test the Stop all tile
+        run: python3 tests/test_stop_all_tile.py
       # A card with no context reading yet shows no lone dash where the figure goes.
       - name: Test no lone dash on a card without a reading
         run: python3 tests/test_no_lone_dash.py

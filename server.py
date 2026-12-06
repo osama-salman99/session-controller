@@ -11046,6 +11046,13 @@ PAGE = r"""<!doctype html>
   --deep:#2F1000;    /* the dark the rose is mixed into for solid fills */
   --on-rose:#190D07; /* text on those fills: ink here, white by day */
   --glass:rgba(39,21,10,.88);   /* what floats over the page rather than on it */
+  /* The two corner tiles stand above the page: a surface lighter than any card
+     (in the dark, higher reads lighter), a lit top edge and a shadow in three
+     layers from one light above. On the old glass, the cards' own brown, they
+     looked level with the page. */
+  --float:rgba(70,41,24,.96);
+  --float-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 1px 2px rgba(0,0,0,.5),
+    0 8px 18px rgba(0,0,0,.45),0 24px 52px rgba(0,0,0,.65);
   /* The cards' glass and the lines and faint fills on it: white light on the
      night, ink on the morning, so one stylesheet serves both. */
   --lift:255,255,255;
@@ -11068,6 +11075,9 @@ PAGE = r"""<!doctype html>
     --night:#FBF1EC; --text:#28160B; --soft:#72584A;
     --rose:var(--brand-ink); --live:#2F9E3C; --ember:#E0402A; --on-rose:#fff;
     --glass:rgba(255,255,255,.94);
+    --float:rgba(255,255,255,.98);
+    --float-shadow:inset 0 1px 0 #fff,0 1px 2px rgba(79,33,0,.16),
+      0 8px 18px rgba(79,33,0,.14),0 24px 52px rgba(79,33,0,.26);
     --lift:68,28,2;
     --card:rgba(255,255,255,.4);
     --card-hi:rgba(255,255,255,.6);
@@ -11147,7 +11157,7 @@ body{
 @media (display-mode:standalone){
   html,body{overflow:hidden}
   body{height:calc(var(--app-h, 100vh) / var(--z, 1))}
-  .field,#floats,#app{position:absolute}
+  .field,#floats,#app,#stopall{position:absolute}
   .wrap{position:absolute;top:0;height:calc(var(--app-h, 100vh) / var(--z, 1));width:auto;
     left:calc(clamp(14px,3.4vw,40px) + env(safe-area-inset-left));
     right:calc(clamp(14px,3.4vw,40px) + env(safe-area-inset-right))}
@@ -11156,16 +11166,16 @@ body{
      tile's outer curve runs alongside the screen's corner. The html in front
      makes it outrank the tile's own rule further down, which would win
      otherwise and leave it 34pt too high. */
-  html #app{bottom:14px}
+  html #app,html #stopall{bottom:14px}
 }
 html.ios-app,html.ios-app body{overflow:hidden}
 html.ios-app body{height:calc(var(--app-h, 100vh) / var(--z, 1))}
-html.ios-app .field,html.ios-app #floats,html.ios-app #app{position:absolute}
+html.ios-app .field,html.ios-app #floats,html.ios-app #app,html.ios-app #stopall{position:absolute}
 html.ios-app .wrap{position:absolute;top:0;height:calc(var(--app-h, 100vh) / var(--z, 1));width:auto;
   left:calc(clamp(14px,3.4vw,40px) + env(safe-area-inset-left));
   right:calc(clamp(14px,3.4vw,40px) + env(safe-area-inset-right))}
 html.ios-app #osmosis-ver{position:absolute;bottom:calc(24px + 100% - var(--app-h, 100vh) / var(--z, 1))}
-html.ios-app #app{bottom:14px}
+html.ios-app #app,html.ios-app #stopall{bottom:14px}
 
 /* The list under the name is the only thing that scrolls. Full window width,
    so the scroll bar runs along the screen's edge rather than the column's, and
@@ -11178,8 +11188,10 @@ html.ios-app #app{bottom:14px}
   /* --pinned-room is how far up the screen the pinned cards (sign-in, launch
      failures) reach, measured by the page, so the last session can always be
      scrolled clear of them. */
-  -webkit-mask-image:linear-gradient(to bottom,transparent,#000 14px);
-  mask-image:linear-gradient(to bottom,transparent,#000 14px)}
+  /* Faded at the top under the name, and along the bottom where the corner
+     tiles float, so a card passes under them rather than level with them. */
+  -webkit-mask-image:linear-gradient(to bottom,transparent,#000 14px,#000 calc(100% - 110px),rgba(0,0,0,.2) 100%);
+  mask-image:linear-gradient(to bottom,transparent,#000 14px,#000 calc(100% - 110px),rgba(0,0,0,.2) 100%)}
 #page::-webkit-scrollbar{display:none}
 
 /* ── header ───────────────────────────────────────────────────────────── */
@@ -11241,36 +11253,51 @@ button{font-family:inherit}
    screen's own curve: a phone's corners have a radius of 62pt, and
    a curve sitting 14pt inside one runs alongside it when its radius is the
    other 48. The three inner corners are ordinary small ones. */
-#app{position:fixed;z-index:31;
-  right:calc(14px + env(safe-area-inset-right));
+#app,#stopall{position:fixed;z-index:31;
   bottom:calc(14px + env(safe-area-inset-bottom));
-  width:76px;height:76px;border-radius:22px 22px 48px 22px;
-  display:flex;align-items:center;justify-content:center;
-  color:var(--rose);text-decoration:none;-webkit-tap-highlight-color:transparent;
+  width:76px;height:76px;padding:0;margin:0;
+  display:flex;flex-direction:column;gap:4px;align-items:center;justify-content:center;
+  font:inherit;cursor:pointer;
+  text-decoration:none;-webkit-tap-highlight-color:transparent;
   touch-action:manipulation;
-  background:var(--glass);
+  background:var(--float);
   -webkit-backdrop-filter:blur(18px) saturate(150%);
   backdrop-filter:blur(18px) saturate(150%);
-  border:1px solid color-mix(in srgb,var(--rose) 30%,transparent);
-  box-shadow:0 14px 40px var(--shadow);
+  box-shadow:var(--float-shadow);
   transition:border-color .22s ease,box-shadow .22s ease,
-    transform .32s cubic-bezier(.3,1.35,.5,1),opacity .18s ease-out}
-/* The tile sits on the column where every card's Stop and Resume live, so it
-   steps down out of the way while the list scrolls down and comes back on the
-   way up and near either end (the rule for floating buttons, as Home
-   Control does it). */
-#app.away{transform:translateY(calc(100% + 20px + env(safe-area-inset-bottom)));
-  opacity:0;pointer-events:none;
-  transition:transform .24s cubic-bezier(.4,0,.6,1),opacity .2s ease-in}
+    transform .32s cubic-bezier(.3,1.35,.5,1),opacity .18s ease-out,visibility 0s}
+#app{right:calc(14px + env(safe-area-inset-right));
+  border-radius:22px 22px 48px 22px;color:var(--rose);
+  border:1px solid color-mix(in srgb,var(--rose) 30%,transparent)}
+/* Stop all: the Claude tile's twin in the bottom-left corner, in each card's
+   Stop colours. It shows while two or more sessions run and
+   nothing is being searched. The version badge's band runs around its outer
+   curve (both follow the screen's corner), so it sits above the badge's wide
+   tap area and the badge keeps the rim outside it. */
+#stopall{left:calc(14px + env(safe-area-inset-left));z-index:2147483001;
+  border-radius:22px 22px 22px 48px;
+  color:color-mix(in srgb,var(--ember) 72%,var(--text));
+  border:1px solid color-mix(in srgb,var(--ember) 36%,transparent);
+  font-size:12px;font-weight:700;letter-spacing:-.01em;line-height:1}
+#stopall svg{width:22px;height:22px}
+/* The tiles step down out of the way while the list scrolls down and come back
+   on the way up and near either end (the rule for floating buttons, as
+   Home Control does it); Stop all also steps away while it has nothing to do.
+   Out of the tap order too once gone. */
+#app.away,#stopall.away,#stopall.off{transform:translateY(calc(100% + 20px + env(safe-area-inset-bottom)));
+  opacity:0;pointer-events:none;visibility:hidden;
+  transition:transform .24s cubic-bezier(.4,0,.6,1),opacity .2s ease-in,visibility 0s linear .24s}
 /* The logo fills just over half the tile, the share an app mark takes in its
    icon, and its frame is the drawing's own 24 units so no ray tip is cut off. */
 #app svg{width:40px;height:40px;transition:transform .35s ease}
-#app:active{transform:scale(.94);transition:transform .15s ease}
+#app:active,#stopall:active{transform:scale(.94);transition:transform .15s ease}
 @media (hover:hover) and (pointer:fine){
 #app:hover,#app:focus-visible{border-color:color-mix(in srgb,var(--rose) 60%,transparent);
-  box-shadow:0 14px 40px var(--shadow),0 0 26px color-mix(in srgb,var(--rose) 30%,transparent)}
-#app:hover svg{transform:rotate(30deg)}}
-@media (prefers-reduced-motion:reduce){#app,#app.away,#app svg{transition:none}}
+  box-shadow:var(--float-shadow),0 0 26px color-mix(in srgb,var(--rose) 30%,transparent)}
+#app:hover svg{transform:rotate(30deg)}
+#stopall:hover,#stopall:focus-visible{border-color:color-mix(in srgb,var(--ember) 64%,transparent);
+  box-shadow:var(--float-shadow),0 0 26px color-mix(in srgb,var(--ember) 30%,transparent)}}
+@media (prefers-reduced-motion:reduce){#app,#app.away,#app svg,#stopall,#stopall.away,#stopall.off{transition:none}}
 .outline.warn{color:color-mix(in srgb,var(--ember) 66%,var(--text));
   background:color-mix(in srgb,var(--ember) 13%,transparent);
   border-color:color-mix(in srgb,var(--ember) 34%,transparent)}
@@ -11404,24 +11431,6 @@ main{padding-bottom:72px}
 #list>.group-head h2{margin:0;color:var(--soft);
   font-size:12px;font-weight:800;letter-spacing:.12em;text-transform:uppercase}
 #list>.group-head .n{margin-left:4px;color:var(--text);letter-spacing:0}
-/* Stop all: each card's Stop at a smaller size (the same ember outline), its
-   right edge on the Stop buttons' column below it. A bare red word there read
-   as stray text, out of line with everything. Negative
-   margins keep the heading's height; a layer under it keeps the 44pt reach. */
-#list>.group-head .all{position:relative;flex:none;height:28px;margin:-4px 15px -4px 0;padding:0 12px;
-  border-radius:9px;border:1px solid color-mix(in srgb,var(--ember) 34%,transparent);
-  background:color-mix(in srgb,var(--ember) 13%,transparent);
-  font:inherit;font-size:13px;font-weight:700;letter-spacing:-.01em;line-height:1;
-  cursor:pointer;touch-action:manipulation;
-  color:color-mix(in srgb,var(--ember) 66%,var(--text));-webkit-tap-highlight-color:transparent;
-  transition:background .22s ease,border-color .22s ease,color .22s ease}
-#list>.group-head .all::before{content:'';position:absolute;inset:-8px -6px}
-@media (hover:hover) and (pointer:fine){
-#list>.group-head .all:hover,#list>.group-head .all:focus-visible{
-  background:var(--ember);border-color:var(--ember);color:#190D07}}
-#list>.group-head .all:active{transform:scale(.97);transition-duration:90ms}
-@media (min-width:560px){#list>.group-head .all{margin-right:17px}}
-@media (min-width:860px){#list>.group-head .all{margin-right:20px}}
 /* Older: the heading is the button that opens and closes the fold. */
 #list>.group-head.fold h2{flex:1}
 #list>.group-head.fold button{width:100%;min-height:44px;margin:-12px 0;padding:0;border:0;background:none;
@@ -11931,6 +11940,12 @@ dialog .actions button.danger:hover{background:var(--ember);
    outer curve mirrored, so the pair run along the bottom of the screen. */
 @media (max-width:940px){
 #signin:has(+ #alerts:empty) .alert,#alerts .alert:last-child{min-height:76px;border-bottom-left-radius:48px}}
+/* With Stop all in the other corner the stack sits between the two tiles, and
+   its lowest card is no longer on the screen's curve. */
+@media (max-width:940px){
+body:has(#stopall:not(.off)) #floats{padding-left:calc(14px + 76px + 10px + env(safe-area-inset-left))}
+body:has(#stopall:not(.off)) #signin:has(+ #alerts:empty) .alert,
+body:has(#stopall:not(.off)) #alerts .alert:last-child{border-bottom-left-radius:14px}}
 
 /* Launch failures are pinned, not toasted. A resume can take a minute and a
    half to be declared dead, by which point the phone that started it is in a
@@ -12106,12 +12121,15 @@ html{--z:1}
 
 <a id="app" href="claude://code" title="Open the Claude app"
    aria-label="Open the Claude app"><svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="m4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z"/></svg></a>
+<button id="stopall" class="off" type="button" title="Stop every running session"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4" fill="currentColor"/></svg><span>Stop all</span></button>
 <div id="floats"><div id="msg"></div><div id="signin"></div><div id="alerts"></div></div>
 <div id="osmosis-ver" data-src="/version.json">__OSMOSIS_VERSION__</div>
 <script src="https://example.test/osmosis-badge.js"></script>
 <script src="https://example.test/osmosis-fit.js" defer></script>
 <script>
 const list = document.getElementById('list');
+const stopTile = document.getElementById('stopall');
+stopTile.onclick = () => stopAll();
 const msgEl = document.getElementById('msg');
 let busy = false, timer = null;
 // The last list the server sent, so a click can repaint from it immediately
@@ -12963,6 +12981,8 @@ function render(sessions) {
   let headed = '';
   const nRun = sessions.filter(s => (group.get(s.session_id) || 'stop') === 'run').length;
   const nOld = sessions.filter(s => group.get(s.session_id) === 'old').length;
+  // Stop all once there are two to stop, and not over a search's results.
+  stopTile.classList.toggle('off', !(nRun > 1 && !words.length));
   // While searching every match shows, folded or not.
   const folded = !showOld && !words.length;
   for (const s of sessions) {
@@ -12989,9 +13009,7 @@ function render(sessions) {
     if (part === 'old' && folded) continue;
     if (part !== headed) {
       headed = part;
-      // Running has its count, and Stop all once there are two to stop: a rare
-      // action that takes everything away, kept beside what it stops rather
-      // than in the header next to New.
+      // Running has its count; Stop all is the tile in the bottom-left corner.
       const h = document.createElement('div');
       h.className = 'group-head';
       h.dataset.id = '~' + part;
@@ -13005,15 +13023,6 @@ function render(sessions) {
       }
       if (HEADS[part][1]) h.title = HEADS[part][1];
       h.appendChild(t);
-      if (part === 'run' && nRun > 1 && !words.length) {
-        const all = document.createElement('button');
-        all.type = 'button';
-        all.className = 'all';
-        all.textContent = 'Stop all';
-        all.title = 'Stop every running session';
-        all.onclick = stopAll;
-        h.appendChild(all);
-      }
       keep(h);
     }
     const row = document.createElement('div');
@@ -13889,7 +13898,7 @@ function placeBack() {
   else scroller.scrollTop = p.y;
   tileY = scroller.scrollTop;   // the list put back where it was is not a scroll down
 }
-// The Claude tile goes away after 12 px of scrolling down and comes back after 12 px up,
+// The corner tiles go away after 12 px of scrolling down and comes back after 12 px up,
 // or within 40 px of the top or the end, where nothing scrolls under it any more.
 const tile = document.getElementById('app');
 function tileAside() {
@@ -13900,6 +13909,7 @@ function tileAside() {
   else if (tileY - y > 12) { away = false; tileY = y; }
   else if (away ? y > tileY : y < tileY) tileY = y;
   tile.classList.toggle('away', away);
+  stopTile.classList.toggle('away', away);
 }
 scroller.addEventListener('scroll', keepPlaceSoon, {passive: true});
 scroller.addEventListener('scroll', tileAside, {passive: true});

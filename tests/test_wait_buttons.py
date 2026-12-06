@@ -1,11 +1,11 @@
-"""A running card's waiting button and Stop all stay inside their shapes and in line.
+"""A running card's waiting button stays inside its shape and in line.
 
 A full card's button is 82px wide with 60px for its word, and "Stopping…" is 84px at its size,
 so it ran 13px out of the button ("Starting…" 6px). Now the button holds a turning ring and the
 state chip says Starting or Stopping. The two waits must not look alike: starting
 fills Resume's play triangle in the brand colour (a turning ring said "loading"),
-stopping fades an ember stop square. Stop all was a bare red word whose right edge sat 15px past
-the Stop buttons; it is now a small Stop-style button on their column, at every screen width.
+stopping fades an ember stop square. (Stop all has since left the list for a corner tile:
+tests/test_stop_all_tile.py.)
 Run: python3 tests/test_wait_buttons.py
 """
 import importlib.util
@@ -85,34 +85,7 @@ check('stopping fades an ember square', halt and 'border-radius:50%' not in halt
 check('the two button tints differ', re.search(r'\.row>button\.boot:disabled\{[^}]*--rose', css0)
       and re.search(r'\.row>button\.stop:disabled\{[^}]*--ember', css0))
 
-# 2. Stop all looks like a button and its right edge is on the card buttons' column:
-# a card's padding plus its 1px border, at each width the page lays out.
 css = re.sub(r'/\*.*?\*/', '', page, flags=re.S)
-base = re.search(r'\n#list>\.group-head \.all\{([^}]*)\}', css)
-check('Stop all has an outline', base and 'border:1px solid' in base.group(1), base and base.group(1))
-check('Stop all is a 28px button', base and 'height:28px' in base.group(1), base and base.group(1))
-
-
-def right_margin(rule):
-    mm = re.search(r'margin(-right)?:([^;}]*)', rule)
-    if not mm:
-        return None
-    parts = mm.group(2).split()
-    return parts[0] if mm.group(1) else (parts[1] if len(parts) > 1 else parts[0])
-
-
-pads = {'phone': re.search(r'\n\.row\{[^}]*?padding:\d+px (\d+)px', css).group(1)}
-alls = {'phone': right_margin(base.group(1)) if base else None}
-for width in ('560', '860'):
-    # Only each media block's own rules, up to the next media block.
-    block = [b.split('@media')[0] for b in css.split(f'@media (min-width:{width}px){{')]
-    pads[width] = next((re.search(r'(?:^|\s)\.row\{padding:\d+px (\d+)px', b).group(1) for b in block[1:]
-                        if re.search(r'(?:^|\s)\.row\{padding:\d+px (\d+)px', b)), None)
-    alls[width] = next((right_margin(re.search(r'#list>\.group-head \.all\{([^}]*)\}', b).group(1))
-                        for b in block[1:] if re.match(r'#list>\.group-head \.all\{', b)), None)
-for k in pads:
-    want = f'{int(pads[k]) + 1}px'
-    check(f'Stop all lines up with the Stop buttons ({k})', alls[k] == want, (alls[k], want))
 
 # 3. A stopped row's Resume is the same size and as far from the card's edge as a
 # running card's Stop (they were 95 and 82px wide, 10 and 15px in).
