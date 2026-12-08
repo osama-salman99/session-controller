@@ -14409,9 +14409,14 @@ class Handler(BaseHTTPRequestHandler):
         if not self._raw_body:
             return {}
         try:
-            return json.loads(self._raw_body.decode())
+            data = json.loads(self._raw_body.decode())
         except ValueError:
             return {}
+        # Every route reads only text fields from an object. Anything else (a list, a number, a
+        # field that is not text) used to fail half-way and drop the connection without a reply.
+        if not isinstance(data, dict):
+            return {}
+        return {k: v for k, v in data.items() if isinstance(v, str)}
 
     # -- routes -------------------------------------------------------------
     def do_GET(self):
