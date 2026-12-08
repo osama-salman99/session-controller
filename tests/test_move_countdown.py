@@ -1,6 +1,6 @@
 """A card the held list is about to move shows a bar that runs out when it moves.
 
-The list holds still for 2 s after a touch or a new order, then cards slide or fold away with no
+The list holds still for 1 s after a touch or a new order, then cards slide or fold away with no
 warning. This runs the page's own code in node: which cards are marked, and how
 far their bar has run.
 Run: python3 tests/test_move_countdown.py
@@ -88,8 +88,9 @@ out.busy = (anim.paused && anim.currentTime === 0) || (k.length && k[k.length - 
 busy = false; t = TOUCH_MS - 500; tickSoon();
 out.counting = [anim.currentTime, anim.paused];
 // A finger lands when the bar is a quarter full: it grows back from there all the way to full,
-// smoothly, then runs out over the usual 2 s.
+// smoothly, then runs out over the usual 1 s.
 looks = '0.75px'; lastTouch = t; made = []; tickSoon();
+out.hold = HOLD_MS;
 out.refill = made.length ? [made[0][0].map(f => f.strokeDashoffset), made[0][1].duration] : null;
 console.log(JSON.stringify(out));
 """
@@ -104,8 +105,11 @@ for k, v in want.items():
         problems.append(f'{k}: marked {out[k]}, want {v}')
 if not out['busy']:
     problems.append('while a request is out the bar does not stay full')
-if out['counting'] != [1500, False]:
-    problems.append(f'1.5 s into the countdown the bar is at {out["counting"]}, want [1500, false]')
+# Cards move 1 s after the last change, not 2 s.
+if out['hold'] != 1000:
+    problems.append(f'cards wait {out["hold"]} ms before they move, want 1000')
+if out['counting'] != [500, False]:
+    problems.append(f'0.5 s into the countdown the bar is at {out["counting"]}, want [500, false]')
 render = take('function render(')
 for what in ('movers(raw, sessions, group)', 'paintSoon(soon)'):
     if what not in render:
@@ -124,7 +128,7 @@ else:
                       ('stroke-dasharray', 'as an outline that runs out')):
         if want not in rect_css:
             problems.append(f'the countdown is not drawn {why} around the card (no {want!r})')
-want_refill = [['0.75', '0', '1'], 2320]
+want_refill = [['0.75', '0', '1'], 1320]
 # The outline starts and ends
 # at the tip of the top-left corner (the middle of its curve), not where the top edge begins.
 if 'function framePath(' not in page:
@@ -138,7 +142,7 @@ else:
         problems.append(f'the outline should start and end at the corner tip ({tip}, {tip}); it is {fp!r}')
 if out['refill'] != want_refill:
     problems.append(f'a touch while the bar is a quarter full gives {out["refill"]}, want it to grow '
-                    f'from a quarter back to full, then run out over 2 s: {want_refill}')
+                    f'from a quarter back to full, then run out over 1 s: {want_refill}')
 if problems:
     print('FAIL: ' + '\n  '.join(problems))
     sys.exit(1)

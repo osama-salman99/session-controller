@@ -12662,7 +12662,8 @@ function withPromoted(sessions) {
 // session that has just gone idle (or busy again a moment later) does not
 // send its card jumping straight away. Each newer order starts the wait
 // again, and the cards then move once, straight to the latest one.
-const HOLD_MS = 2000;
+// One second.
+const HOLD_MS = 1000;
 // After a touch the countdown bar first grows back to full over REFILL_MS,
 // then runs out over HOLD_MS, so a touch holds the order a little longer.
 const REFILL_MS = 320;

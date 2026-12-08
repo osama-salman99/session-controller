@@ -28,7 +28,7 @@ def take(start):
 
 
 js = take('function touched(') + """
-const HOLD_MS = 2000, TOUCH_MS = 2320;
+const HOLD_MS = 1000, TOUCH_MS = 1320;
 let t = 0, lastTouch = 0, settleT = null, soonT = 0, lastSessions = [];
 globalThis.performance = {now: () => t};
 globalThis.requestAnimationFrame = () => 1;

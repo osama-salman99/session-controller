@@ -1,6 +1,6 @@
 """A card being resumed goes straight to the top and looks "Starting" until it can be opened.
 
-While the list holds still (2 s after any touch or reorder), a card pressed far down the Stopped
+While the list holds still (1 s after any touch or reorder), a card pressed far down the Stopped
 list used to stay there as a compact row for seconds, turn green with a Stop button while its
 label still said Starting, then jump off the top of the screen. This runs the page's own ordering code in node.
 Run: python3 tests/test_resume_card.py
