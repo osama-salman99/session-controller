@@ -1129,11 +1129,13 @@ def launch(session_id, title, fork=False, prompt=None):
     window = wanted_windows().get(title or '')
     if window:
         args += ['--autocompact', f'{window // 1000}k']
+    # Each title is joined to its option with "=": as a word of its own, a title
+    # starting with a dash ("--print") was read as another launch option.
     if title:
-        args += ['--name', title]
+        args += [f'--name={title}']
     # --remote-control's name argument is optional; with no title, leaving it
     # off lets claude pick its own rather than inventing a placeholder.
-    args += ['--remote-control'] + ([title] if title else [])
+    args += [f'--remote-control={title}' if title else '--remote-control']
     # A message for the session to send as soon as it is up. After `--` so it
     # can never be read as --remote-control's optional name, which is what it
     # would become on a launch with no title.
