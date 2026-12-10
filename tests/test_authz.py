@@ -19,6 +19,7 @@ from urllib.parse import urlparse
 
 os.environ['LOG_FILE'] = os.devnull
 os.environ['ADMIN_USERNAME'] = 'owner'
+os.environ['BASE_DOMAIN'] = 'example.test'
 HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location('server', os.path.join(HERE, '..', 'server.py'))
 server = importlib.util.module_from_spec(spec)

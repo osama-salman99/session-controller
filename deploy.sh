@@ -2,7 +2,7 @@
 # Push the working copy straight to the VPS, bypassing CI.
 #
 # The normal path is CI: push to master, GitHub Actions publishes server.py as a
-# release, and Deploy (the deployer) installs it. This script exists for the
+# release, and a deployer installs it. This script exists for the
 # case where that loop is not available or not fast enough — it is the manual
 # override, not the deploy.
 #
@@ -12,6 +12,7 @@
 set -euo pipefail
 
 HOST="${HOST:-vps}"
+DOMAIN="${DOMAIN:?set DOMAIN to your domain, e.g. DOMAIN=example.org}"
 DEST=/opt/session-controller
 UNIT=session-controller
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -39,7 +40,7 @@ sleep 2
 ssh "$HOST" "curl -sf -w 'healthz %{http_code} ' http://127.0.0.1:8221/healthz; echo"
 # Through Caddy, resolving the name locally so this works regardless of DNS.
 # 302 to the login is the CORRECT answer for an unauthenticated request.
-ssh "$HOST" "curl -sk --resolve session.example.test:443:127.0.0.1 \
-  -o /dev/null -w 'vhost %{http_code} -> %{redirect_url}\n' https://session.example.test/"
+ssh "$HOST" "curl -sk --resolve session.$DOMAIN:443:127.0.0.1 \
+  -o /dev/null -w 'vhost %{http_code} -> %{redirect_url}\n' https://session.$DOMAIN/"
 ssh "$HOST" "systemctl is-active $UNIT"
 echo "==> done"

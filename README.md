@@ -1,12 +1,13 @@
 # session-controller
 
-Resume and stop Claude Code sessions on the VPS from a phone.
+Resume and stop Claude Code sessions on your server from a phone.
 
-**Live at https://session.example.test** (behind the shared `osmosis_sso` login).
+It runs at `session.<your domain>`, behind the shared `osmosis_sso` login of
+[auth-core](https://github.com/osama-salman99/auth-core)'s sign-in service.
 
 ## What it is
 
-A single-file Python HTTP server on the VPS host. It lists every Claude session
+A single-file Python HTTP server on the host, next to a Coder workspace container where the sessions run. It lists every Claude session
 that has been `/rename`d, shows which are running and how much context each is
 carrying, and gives each row one button: **Resume** or **Stop**. **+ New**
 starts a fresh session under a name you pick. Stopping and starting both ask
@@ -67,7 +68,7 @@ because `~/.bashrc` returns before the `PATH` export for non-interactive shells.
 
 **Guards.** With the workspace container memory-capped and a resumed session
 costing ~400MB, a resume is refused unless `memory.max - memory.current` leaves
-600MB — the figure the kernel actually enforces. Most of what fills that cap is
+600MB (`MIN_CONTAINER_HEADROOM_MB`) — the figure the kernel actually enforces. Most of what fills that cap is
 reclaimable page cache, so a short reading first triggers `memory.reclaim` and a
 re-read rather than a flat refusal. Counting only anon here was a real bug: it
 reported 2GB free at 181MB from the limit and the kernel OOM-killed three
@@ -92,7 +93,7 @@ sessions seconds after they bridged.
 | `GET /favicon.svg`, icons, fonts, `/manifest.json`, `/brand.css` | no auth |
 
 Auth is the shared `osmosis_sso` cookie; unauthenticated browsers are redirected
-to `auth.example.test` with `?next` back here. A direct loopback read with no
+to `auth.<your domain>` with `?next` back here. A direct loopback read with no
 `X-Forwarded-*` headers skips it, so a health check is not answered with a login
 redirect (changing anything always takes the login).
 
@@ -109,24 +110,43 @@ page with a sign-out button, or `403 {"error":"no access"}` for API calls.
 ## Deploy
 
 Push to `master`. GitHub Actions publishes `server.py` (plus its `.sha256`) as a
-release and Deploy (deploy.example.test) installs it and restarts the unit — the same
-path every other service on this VPS uses. The pty launcher is embedded in
+release; a deployer installs it and restarts the unit. The pty launcher is embedded in
 `server.py` so there is exactly one artifact to install.
 
 `./deploy.sh` pushes the working copy directly, for when CI is not an option. It
 stamps the badge `dev-<sha>*` so a hand-pushed build is never mistaken for a
 released one.
 
-Layout on the VPS:
+Layout on the server:
 
 | path | what |
 |---|---|
 | `/opt/session-controller/` | `server.py`, `server.log` |
 | `/etc/systemd/system/session-controller.service` | the unit (port 8221) |
-| `/etc/caddy/Caddyfile` | the `session.example.test` vhost |
+| `/etc/caddy/Caddyfile` | the `session.<your domain>` vhost (`caddy-vhost.conf`) |
 
 TLS is the shared Cloudflare origin certificate, not ACME, so the vhost is valid
 before DNS for it exists.
+
+## Settings
+
+Environment variables, e.g. in a file the unit loads:
+
+| Setting | What it is |
+|---|---|
+| `CONTAINER` | The Coder workspace container the sessions run in (required) |
+| `BASE_DOMAIN` | Your domain (required): this page is `session.<domain>`, the sign-in `auth.<domain>` |
+| `ADMIN_USERNAME` | The owner's login name (required) |
+| `SSO_SIGNING_KEY` | The key the sign-in service signs its cookies with (required) |
+| `CONTAINER_HOME` | The workspace user's home folder in the container (default `/home/coder`) |
+| `MIN_AVAILABLE_MB`, `MIN_CONTAINER_HEADROOM_MB` | Memory that must be free before a launch (default 500 and 600) |
+| `CLAIMS_DIR` | Optional board of what each session waits on (shows On hold) |
+| `AUTH_ME_URL` | Where guests' privileges are asked (default `http://127.0.0.1:8209/api/me`) |
+| `HEALTH_PORT_FILE` | Optional: where the usage strip's source says which port serves |
+| `PORT` | Default 8221 |
+
+Every session started here runs with `--dangerously-skip-permissions`: nobody is at its terminal to answer a
+permission prompt.
 
 ## Not done here
 

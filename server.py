@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """session-controller — resume and stop Claude Code sessions from a phone.
 
-Served at https://session.example.test. Runs on the VPS host (not in the
+Served at session.<your domain>. Runs on the host (not in the
 workspace container) and reaches claude through `docker exec`, because the host
 is where systemd can supervise it and the container is where the credentials,
 the repos and the transcripts live.
@@ -31,7 +31,7 @@ AUTHENTICATION
 --------------
 Never shows a login form and never checks a password: it validates the shared
 `osmosis_sso` cookie (HMAC, key from the systemd drop-in) and bounces anyone
-else to the central login at auth.example.test with ?next back here. A direct
+else to the central login at auth.<your domain> with ?next back here. A direct
 loopback read with no forwarded headers — the deployer's health check,
 vps-health's session-name lookup — gets a plain 200 without any of that.
 
@@ -67,38 +67,43 @@ import time
 VERSION = '__OSMOSIS_VERSION__'
 
 PORT = int(os.environ.get('PORT', '8221'))
+# The Coder workspace container the sessions run in (required), and its user's home folder there.
 CONTAINER = os.environ.get('CONTAINER', '')
-PROJECT_DIR = '/home/coder/.claude/projects/-home-coder'
+HOME_DIR = os.environ.get('CONTAINER_HOME', '/home/coder')
+CLAUDE_DIR = HOME_DIR + '/.claude'
+# Your site's domain (BASE_DOMAIN, required): this page is session.<domain>, the sign-in auth.<domain>.
+BASE_DOMAIN = os.environ.get('BASE_DOMAIN', '')
+PROJECT_DIR = CLAUDE_DIR + '/projects/' + HOME_DIR.replace('/', '-')
 # claude writes one JSON file per running process here, <pid>.json, and removes
 # it on exit. It carries the session id, the /rename title, the live idle/busy
 # status and the current bridgeSessionId. Contrary to an earlier reading of it,
 # `--remote-control` resumes DO register here — verified on a resumed
 # session, which wrote a full entry including its bridgeSessionId.
-SESSIONS_DIR = '/home/coder/.claude/sessions'
-# The claims board (a claims tool): a session about to end its turn to
-# wait on something other than the user (another session's go, a deploy) says so
-# with `claims.py wait "<what>"`, and the page shows it On hold instead of Idle.
-CLAIMS_DIR = '/home/coder/.claude/shared/claims'
+SESSIONS_DIR = CLAUDE_DIR + '/sessions'
+# An optional claims board: one JSON file per session, {session, task, status, waiting}. A session
+# about to end its turn to wait on something other than the person (another session, a deploy)
+# writes a "waiting" entry there, and the page shows it On hold instead of Idle. No folder, no On hold.
+CLAIMS_DIR = os.environ.get('CLAIMS_DIR', CLAUDE_DIR + '/shared/claims')
 # Where the pty launcher leaves its account of how a launch ended. Inside the
 # container, because that is the only filesystem both sides can see.
-LAUNCH_LOG_DIR = '/home/coder/.claude/session-controller'
+LAUNCH_LOG_DIR = CLAUDE_DIR + '/session-controller'
 LOG_FILE = os.environ.get('LOG_FILE', '/opt/session-controller/server.log')
 # The login form is served from auth's ROOT, not /login: that path exists but
 # only accepts the POST the form submits, so sending a browser there returns a
 # bare 405 error page instead of a login. Every other service on the fleet
 # redirects to the root, and so must this one.
-AUTH_URL = os.environ.get('AUTH_URL', 'https://auth.example.test/')
+AUTH_URL = os.environ.get('AUTH_URL', f'https://auth.{BASE_DOMAIN}/')
 SSO_SIGNING_KEY = os.environ.get('SSO_SIGNING_KEY', '')
 
-# Launching another claude on a server that is already tight produces a slow,
-# confusing timeout rather than an error. Refuse early instead. Same numbers the
-# old server settled on after watching real launches fail.
-MIN_AVAILABLE_MB = 500
+# Launching another claude on a server whose memory is already tight produces a slow,
+# confusing timeout rather than an error. Refuse early instead. These numbers came from
+# watching real launches fail; set them to suit yours.
+MIN_AVAILABLE_MB = int(os.environ.get('MIN_AVAILABLE_MB', '500'))
 # A resumed session settles around 380-400MB RSS and spikes above that while it
 # replays the transcript. With the container memory-capped, this is the number that
 # decides whether a resume lives or gets OOM-killed — keep it above what a whole
 # session costs, not just above the steady state.
-MIN_CONTAINER_HEADROOM_MB = 600
+MIN_CONTAINER_HEADROOM_MB = int(os.environ.get('MIN_CONTAINER_HEADROOM_MB', '600'))
 
 # How long a resume gets to show up in the registry before we call it failed.
 # A cold resume of a large transcript is slow; 90s is comfortably past the
@@ -175,7 +180,7 @@ except OSError:
 
 pid, fd = pty.fork()
 if pid == 0:
-    os.chdir('/home/coder')     # launching from elsewhere trips "workspace not trusted"
+    os.chdir(os.environ.get('HOME', '/home/coder'))     # launching from elsewhere trips "workspace not trusted"
     env = dict(os.environ)
     # Non-negotiable: an auto-update swaps the shared claude binary out from
     # under every in-flight session on this VPS and kills them.
@@ -343,7 +348,7 @@ def parse_model_lines(lines):
 # The model and effort each session was last switched to by hand, kept here
 # because launch() deletes the debug log a pick is written in. Keyed by session
 # id and by 'title:<name>', so a session forked to a new id keeps its pick.
-MODEL_PICKS_PATH = '/home/coder/.claude/state/model-picks.json'
+MODEL_PICKS_PATH = CLAUDE_DIR + '/state/model-picks.json'
 PICK_EFFORTS = ('low', 'medium', 'high', 'xhigh', 'max')
 PICK_MODEL_RE = re.compile(r'^claude-[a-z0-9.-]{1,60}$')
 
@@ -438,7 +443,7 @@ def plan_effort():
     live answer can't be had. None when neither can be read, which leaves
     settings.json's effortLevel in charge.
     """
-    r = docker_exec('cat', '/home/coder/.claude/.credentials.json', timeout=15)
+    r = docker_exec('cat', CLAUDE_DIR + '/.credentials.json', timeout=15)
     try:
         oauth = json.loads(r.stdout)['claudeAiOauth']
     except (ValueError, KeyError, TypeError):
@@ -478,7 +483,7 @@ def plan_effort():
 #
 # Only times ever leave this server: the tokens stay in the container's file.
 
-CREDENTIALS = '/home/coder/.claude/.credentials.json'
+CREDENTIALS = CLAUDE_DIR + '/.credentials.json'
 SIGNIN_WARN_AHEAD = 3 * 86400   # the card shows from this long before the end
 SIGNIN_TTL = 600                # a started sign-in is dropped after ten minutes
 SIGNIN_LINK = re.compile(rb'(https://\S+/oauth/authorize\?\S+)\s')
@@ -515,7 +520,7 @@ def _signin_check_argv():
     It leaves no session behind, loads no tools, and renews the hourly token
     through Claude's own locked renewal if that is due."""
     return ['docker', 'exec', '-u', 'coder', '-w', '/tmp',
-            '-e', 'HOME=/home/coder', '-e', 'DISABLE_AUTOUPDATER=1',
+            '-e', f'HOME={HOME_DIR}', '-e', 'DISABLE_AUTOUPDATER=1',
             CONTAINER, claude_binary(), '-p', 'OK', '--model', 'haiku',
             '--no-session-persistence', '--tools', '', '--strict-mcp-config',
             '--setting-sources', 'user']
@@ -601,7 +606,7 @@ def signin_status(fresh=False):
 def _signin_argv():
     """The sign-in command, run as the user every session runs as."""
     return ['docker', 'exec', '-i', '-u', 'coder',
-            '-e', 'HOME=/home/coder', '-e', 'BROWSER=/bin/false',
+            '-e', f'HOME={HOME_DIR}', '-e', 'BROWSER=/bin/false',
             '-e', 'DISABLE_AUTOUPDATER=1',
             CONTAINER, claude_binary(), 'auth', 'login']
 
@@ -765,8 +770,7 @@ def retention_text():
 # a session compacted every 3-13 minutes.
 #
 # Two files, so no two writers share one: `context-limits.json` is the wish
-# ({name: tokens}), written by hand or by a helper tool and cleared
-# when the task ends; `context-running.json` is what each
+# ({name: tokens}), written by hand or by a helper tool and cleared when the task ends; `context-running.json` is what each
 # session was actually launched with, written only here. The window is fixed
 # for the life of a process, so a change only lands by restarting the session:
 # a raise does that at once (it asked to be cut off mid-step and told to carry
@@ -788,8 +792,8 @@ CTX_SCALE_MAX = 3
 CTX_GIVE_UP = 3          # restarts for one window change before it stops trying
 CTX_FIRST_LOOK = 32_000_000   # bytes of a transcript read the first time it is seen
 CTX_OVERLAP = 65_536     # re-read on each pass, so a record cut mid-write is not lost
-CTX_LIMITS_PATH = '/home/coder/.claude/state/context-limits.json'
-CTX_RUNNING_PATH = '/home/coder/.claude/state/context-running.json'
+CTX_LIMITS_PATH = CLAUDE_DIR + '/state/context-limits.json'
+CTX_RUNNING_PATH = CLAUDE_DIR + '/state/context-running.json'
 CTX_RESET_IDLE = 600
 CTX_RETRY = 600          # a restart that did not take is tried again after this
 CTX_RAISE_PROMPT = ('You were restarted with a larger context window for this big task; '
@@ -1092,7 +1096,7 @@ def launch(session_id, title, fork=False, prompt=None):
     docker_exec('rm', '-f', log_path, dbg_path, timeout=15)
     args = [
         'docker', 'exec', '-d', '-u', 'coder',
-        '-e', 'HOME=/home/coder',
+        '-e', f'HOME={HOME_DIR}',
         '-e', 'DISABLE_AUTOUPDATER=1',
         '-e', f'LAUNCH_LOG={log_path}',
         '-e', f'CLAUDE_BIN={claude_binary()}',
@@ -2723,7 +2727,8 @@ def limit_stop(lines):
 
     A background task's report arriving after the error is not one of those: it
     lands as a user record, but the turn it starts hits the same limit and
-    writes nothing, so the session sits there stuck with the report last (a research helper finishing after the weekly limit).
+    writes nothing, so the session sits there stuck with the report last (a
+    research helper finishing after the weekly limit).
     """
     last = None
     for line in lines:
@@ -2837,9 +2842,9 @@ def context_now(session_id):
 # The hourly sweep's lock (compact-idle-sessions.py). Holding it keeps that
 # sweep off this transcript while it is compacted here, and this off whichever
 # one the sweep is compacting.
-COMPACT_LOCK = '/home/coder/.claude/shared/.distil-state/compact-routine.lock'
+COMPACT_LOCK = os.environ.get('COMPACT_LOCK', CLAUDE_DIR + '/shared/.distil-state/compact-routine.lock')
 COMPACT_LOCK_WAIT = 300
-COMPACT_CWD = '/home/coder'
+COMPACT_CWD = HOME_DIR
 COMPACT_TIMEOUT = 1800        # a 700k session takes ~4 minutes; allow for far worse
 _COMPACTING = set()           # session ids being compacted here right now
 
@@ -3105,7 +3110,7 @@ def _usage_js_loop():
 
 # -------------------------------------------------------------------- auth --
 
-COOKIE_NAME = 'osmosis_sso'    # shared across every *.example.test admin surface
+COOKIE_NAME = 'osmosis_sso'    # shared across every site under the domain
 
 # Who may do what (the fleet's shared contract). The owner is the one account osmosis-auth keeps
 # outside its database: only that name is accepted with the original (v1) signature, and it holds
@@ -10943,7 +10948,10 @@ PAGE = r"""<!doctype html>
 <script>try { window.__boot = { sessions: fetch('/api/sessions', {cache: 'no-store'}), limits: fetch('/api/limits', {cache: 'no-store'}) };
   window.__boot.sessions.catch(function () {}); window.__boot.limits.catch(function () {}); } catch (e) {}</script>
 <!-- Opening from the home screen: the parts settle into place like iOS after unlocking; light mode fades up from dark. -->
-<script src="https://example.test/osmosis-start.js?2"></script>
+<!-- The shared scripts come from the site's main domain: this page's address without its first part
+     (app.example.org loads them from example.org). The page works without them. -->
+<script>window.osmosisRoot = 'https://' + location.hostname.replace(/^[^.]+\./, '');
+document.write('<script src="' + osmosisRoot + '/osmosis-start.js?2"><\/script>');</script>
 <script>
 /* In its first frame as a home-screen app, iOS reports no status bar (a top safe area of 0) and then
    moves the whole page down by it. The page keeps the height this phone reported last time and uses
@@ -11006,7 +11014,7 @@ PAGE = r"""<!doctype html>
 <script src="/usage.js" defer></script>
 <style>
 /* ── Atmosphere ───────────────────────────────────────────────────────────
-   The launcher at example.test is a field of coloured light with glass tiles
+   A start page of glass tiles on a field of coloured light
    floating on it, one light per service; the sign-in page is that room with a
    single tile, and the media library is it laid out to be worked in. This page
    is one of the tiles on that launcher, so it is the same room again — same
@@ -11472,7 +11480,8 @@ main{padding-bottom:72px}
     margin:3px 12px 0 12px;font-size:12px}
   .row.compact .meta:has(.mem) .gauge{display:none}}
 /* Resume is the same size, and the same distance from the edge, as a running
-   card's Stop: the two sat side by side 82 and 95px wide, 15 and 10px in. Only a longer word ("Compacting…") makes it wider. */
+   card's Stop: the two sat side by side 82 and 95px wide, 15 and 10px in.
+   Only a longer word ("Compacting…") makes it wider. */
 .row.compact>button{grid-row:1/3;margin:0;width:auto;min-width:var(--btn-w)}
 .row.compact>button.go{color:color-mix(in srgb,var(--rose) 80%,var(--text));
   background:color-mix(in srgb,var(--rose) 13%,transparent);
@@ -11720,7 +11729,8 @@ button:disabled{cursor:default;color:var(--soft);
   background:rgba(var(--lift),.05);border-color:rgba(var(--lift),.10);
   box-shadow:none;transform:none}
 /* A full card's button while it waits holds a sign, not a word ("Stopping…"
-   ran 13px out of the button). The two waits must not look alike: starting is Resume's own play triangle in the brand colour, the
+   ran 13px out of the button). The two waits must not look alike:
+   starting is Resume's own play triangle in the brand colour, the
    card's Starting colour, filling up from left to right as the session gets
    going (a turning ring said "loading", not "starting");
    stopping is the stop square in ember, fading in and out as it winds down. Shape, colour and motion all differ, so they tell apart even
@@ -11760,7 +11770,8 @@ a.open,.row .open{position:absolute;inset:0;z-index:0;border-radius:inherit;
 .row.starting:has(.open):active{transform:scale(.985);transition-duration:90ms}
 .row.starting:has(.open:focus-visible){outline:2px solid var(--rose);outline-offset:2px}
 /* On a phone only a finger on a link hands a session to the Claude app: a page
-   that opens it by itself lands in iOS's in-app browser instead. So there the card that was waiting turns green and breathes,
+   that opens it by itself lands in iOS's in-app browser instead.
+   So there the card that was waiting turns green and breathes,
    arrow still in its pill, until it is tapped. */
 @keyframes row-go{0%,100%{box-shadow:0 0 0 0 transparent}
   50%{box-shadow:0 0 0 1px var(--live),0 0 22px 2px rgb(from var(--live) r g b / .4)}}
@@ -11957,7 +11968,7 @@ body:has(#stopall:not(.off)) #alerts .alert:last-child{border-bottom-left-radius
    stack, so they stay glued to the bottom edge and a toast appearing above
    them does not shift them under a thumb already reaching for the ×.
 
-   The lit left edge is the shape media.example.test gives a message that is
+   The lit left edge is the shape the Media app gives a message that is
    telling you something went wrong. */
 #alerts{width:100%;display:flex;flex-direction:column;gap:8px;align-items:stretch}
 #alerts:empty{display:none}
@@ -12126,8 +12137,8 @@ html{--z:1}
 <button id="stopall" class="off" type="button" title="Stop every running session"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4" fill="currentColor"/></svg><span>Stop all</span></button>
 <div id="floats"><div id="msg"></div><div id="signin"></div><div id="alerts"></div></div>
 <div id="osmosis-ver" data-src="/version.json">__OSMOSIS_VERSION__</div>
-<script src="https://example.test/osmosis-badge.js"></script>
-<script src="https://example.test/osmosis-fit.js" defer></script>
+<script>document.write('<script src="' + osmosisRoot + '/osmosis-badge.js"><\/script>');</script>
+<script>(function () { var s = document.createElement('script'); s.src = osmosisRoot + '/osmosis-fit.js'; s.defer = true; document.head.appendChild(s); })();</script>
 <script>
 const list = document.getElementById('list');
 const stopTile = document.getElementById('stopall');
@@ -12176,7 +12187,7 @@ async function post(path, body) {
       ? 'No connection. Try again once you are back online.'
       : 'Sessions did not answer. Try again in a moment.'};
   }
-  // Signed out of example.test: the page itself goes to the sign-in, as a poll does.
+  // Signed out of the site: the page itself goes to the sign-in, as a poll does.
   if (r.status === 401) {
     setTimeout(() => location.reload(), 1500);
     return {ok: false, message: 'Signed out. Taking you to sign in…'};
@@ -12691,7 +12702,8 @@ function newOrder(sessions) {
   orderT = setTimeout(() => render(lastSessions), HOLD_MS + 50);
 }
 // A mouse is left out: its pointer moving or clicking somewhere else on the
-// page kept restarting the wait on a desktop, so a card never got to move. A card a mouse is about to click is still safe: a click
+// page kept restarting the wait on a desktop, so a card never got to move.
+// A card a mouse is about to click is still safe: a click
 // in the half second after a card moves is ignored (justMoved).
 function touched(e) {
   if (e && e.pointerType === 'mouse') return;
@@ -13315,7 +13327,8 @@ function modelChip(s) {
 // A helper never connects to the Claude app, so it is never "starting": counting it
 // as one put every new helper among the running sessions for its first minute.
 // Tapping a starting card asks for that session to open in the Claude app the moment
-// it can (its bridge is up), instead of waiting on the card and tapping again. A resumed session's card is a plain link instead (its page is known,
+// it can (its bridge is up), instead of waiting on the card and tapping again.
+// A resumed session's card is a plain link instead (its page is known,
 // linkOf): on a phone only a tap reaches the Claude app, and a card that lit up for a
 // second tap just pulsed at the user. So this wish is for a session
 // with no page yet, one just started from New. One card at a time, as several opening by themselves would be a mess:
@@ -13604,7 +13617,8 @@ document.getElementById('q').oninput = () => render(lastSessions);
 // Esc clears the field before it gives up focus, which is the order someone
 // pressing it wants: the first press puts the whole list back.
 // The keyboard's search key has nothing left to do (the list narrows as you
-// type), so it puts the keyboard away and leaves the results to look at. Not while a word is still being composed (Japanese, Chinese).
+// type), so it puts the keyboard away and leaves the results to look at.
+// Not while a word is still being composed (Japanese, Chinese).
 document.getElementById('q').onkeydown = e => {
   if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); e.target.blur(); return; }
   if (e.key !== 'Escape') return;
@@ -13615,7 +13629,8 @@ document.getElementById('q').onkeydown = e => {
 // The × does what Esc does, for the hands that are not on a keyboard: there is
 // no Esc key on a phone, and clearing a search by selecting the text and
 // deleting it is three deliberate gestures for one intention. On a touch screen
-// it also puts the keyboard away, so the whole list is there to see; with a mouse the cursor stays in the field, so the next thing
+// it also puts the keyboard away, so the whole list is there to see;
+// with a mouse the cursor stays in the field, so the next thing
 // typed goes where it is expected.
 document.getElementById('clear').onclick = () => {
   const q = document.getElementById('q');
@@ -14172,7 +14187,10 @@ NO_ACCESS_PAGE = r"""<!doctype html>
 <!-- The page's own background, before anything else arrives, so iOS never shows a blank light frame while it opens. -->
 <style>html{background:#190D07}@media (prefers-color-scheme: light){html{background:#FBF1EC}}</style>
 <!-- Opening from the home screen: the parts settle into place like iOS after unlocking; light mode fades up from dark. -->
-<script src="https://example.test/osmosis-start.js?2"></script>
+<!-- The shared scripts come from the site's main domain: this page's address without its first part
+     (app.example.org loads them from example.org). The page works without them. -->
+<script>window.osmosisRoot = 'https://' + location.hostname.replace(/^[^.]+\./, '');
+document.write('<script src="' + osmosisRoot + '/osmosis-start.js?2"><\/script>');</script>
 <meta name="theme-color" content="#FBF1EC" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#190D07" media="(prefers-color-scheme: dark)">
 <meta name="robots" content="noindex">
@@ -14254,8 +14272,8 @@ html{--z:1}
     <path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 16l-4-4 4-4M6 12h10"/></svg>Sign out</a>
 </main>
 <div id="osmosis-ver" data-src="/version.json">__OSMOSIS_VERSION__</div>
-<script src="https://example.test/osmosis-badge.js"></script>
-<script src="https://example.test/osmosis-fit.js" defer></script>
+<script>document.write('<script src="' + osmosisRoot + '/osmosis-badge.js"><\/script>');</script>
+<script>(function () { var s = document.createElement('script'); s.src = osmosisRoot + '/osmosis-fit.js'; s.defer = true; document.head.appendChild(s); })();</script>
 <script>document.addEventListener('touchstart', () => {}, {passive: true});</script>
 """
 
@@ -14334,7 +14352,7 @@ class Handler(BaseHTTPRequestHandler):
     def _here(self):
         proto = self.headers.get('X-Forwarded-Proto', 'https')
         host = self.headers.get('X-Forwarded-Host') or self.headers.get(
-            'Host', 'session.example.test')
+            'Host', 'session.' + BASE_DOMAIN)
         return f'{proto}://{host}{self.path}'
 
     def _allowed(self):
@@ -14500,7 +14518,7 @@ class Handler(BaseHTTPRequestHandler):
         # The route table has already asked for the login and session:control (Handler._allowed),
         # also on the loopback port: reading is open there, but changing anything never is, or any
         # process on the VPS could start or stop sessions just by leaving out the forwarded headers.
-        # The login cookie covers every *.example.test site, so a page on any of them (two are
+        # The login cookie covers every site under the domain, so a page on any of them (some are
         # public) could otherwise start or stop sessions from the visitor's browser. Only this
         # page's own requests may change anything. An older browser that leaves the header out
         # still names its page in Origin, so a foreign Origin is refused too; tools that send
@@ -14556,6 +14574,10 @@ class Server(ThreadingHTTPServer):
 
 
 def main():
+    missing = [k for k, v in (('CONTAINER', CONTAINER), ('BASE_DOMAIN', BASE_DOMAIN), ('ADMIN_USERNAME', OWNER_USERNAME),
+                              ('SSO_SIGNING_KEY', SSO_SIGNING_KEY)) if not v]
+    if missing:
+        sys.exit('session-controller needs these settings: ' + ', '.join(missing))
     log(f'session-controller {VERSION} listening on :{PORT}')
     _load_alerts()
     _load_limit_waits()

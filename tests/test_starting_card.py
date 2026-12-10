@@ -1,6 +1,6 @@
 """A resumed card reads Starting from the press until it is ready, without flashing Stop.
 
-Resuming a session went
+Seen on a screen recording: resuming a session went
 Starting ("29m ago") -> live with a Stop button and no pill -> Starting again ("idle 29m") -> Idle.
 The resume's process shows up a few seconds before its registry file, and in that gap the row was
 live with no start time, so neither the server's launch record nor the page's first-minute check

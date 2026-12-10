@@ -1,7 +1,7 @@
 """Plan usage shows Health's limit rings, open, and folds to one line on a tap.
 
 The rings stand in place of the two bars, with nothing else from Health's
-page, then open by default with the space used better.
+page, open by default with the space used well.
 Checks the page draws Health's shared row <usage-rings fit> (which limits, their
 rings, side by side when wide) and keeps no list of limits of its own, that the
 section starts open with no empty heading line above the rings, that a tap on the
@@ -54,7 +54,8 @@ if 'let qtimer, open = true;' not in page:
     bad.append('the script does not start open')
 if "customElements.whenDefined('usage-rings')" not in page or 'setTimeout(() => ok(false)' not in page:
     bad.append('no way out while the phone runs the old usage.js')
-# Folded, the heading shows each limit as a small ring with what is left, not pills only for the windows in trouble.
+# Folded, the heading shows each limit as a small ring with what is left ,
+# not pills only for the windows in trouble.
 js = page.split('// Plan usage:', 1)[-1]
 if "chips.innerHTML = wins.map(" not in js or 'R.mini(w.left)' not in js:
     bad.append('the folded heading does not show a small ring per limit')

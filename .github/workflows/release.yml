@@ -15,7 +15,9 @@ concurrency:
 
 jobs:
   build:
-    runs-on: [self-hosted, vps]
+    # GitHub's own runners unless the repo variable RUNS_ON names others, as a JSON list
+    # (a private repo out of free minutes can point it at its own runner).
+    runs-on: ${{ fromJSON(vars.RUNS_ON || '"ubuntu-latest"') }}
     steps:
       - uses: actions/checkout@v7
 
