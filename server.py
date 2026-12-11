@@ -866,6 +866,24 @@ def window_for(title):
     return running_windows().get(title or '', CTX_DEFAULT)
 
 
+HELPER_STALE = 6 * 3600   # a helper silent this long died with its session; it no longer counts
+
+
+def helpers_running(session_id):
+    """How many helpers (subagents) of a session are still working. They run inside the session's own
+    process, so the session can look idle while they work, and a restart kills them and loses their
+    work. A running helper's meta file has no "finished"; one silent for HELPER_STALE is dead."""
+    script = ('n=0; now=$(date +%s); for m in "$1"/*.meta.json; do [ -e "$m" ] || continue; '
+              'grep -Eq \'"finished": ?true\' "$m" && continue; f="${m%.meta.json}.jsonl"; '
+              '[ -e "$f" ] || f=$m; [ $((now - $(stat -c %Y "$f"))) -lt "$2" ] && n=$((n + 1)); done; echo $n')
+    r = docker_exec('sh', '-c', script, 'sh', f'{PROJECT_DIR}/{session_id}/subagents', str(HELPER_STALE),
+                    timeout=15)
+    try:
+        return int((r.stdout or '0').strip() or 0)
+    except ValueError:
+        return 0
+
+
 def context_check(now=None, live=None, wanted=None):
     """One pass: restart a session whose window should change. Returns
     [(session_id, name, new_window, prompt)] it started restarting."""
@@ -888,6 +906,9 @@ def context_check(now=None, live=None, wanted=None):
             continue
         # A session waiting out the usage limit is restarted by that watcher.
         if session_id in _LIMIT_WAITS:
+            continue
+        # Never while its helpers work: the restart would kill them. Asked again next pass.
+        if helpers_running(session_id):
             continue
         prompt = None
         if want > has:
