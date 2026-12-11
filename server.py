@@ -798,6 +798,11 @@ CTX_RESET_IDLE = 600
 CTX_RETRY = 600          # a restart that did not take is tried again after this
 CTX_RAISE_PROMPT = ('You were restarted with a larger context window for this big task; '
                     'carry on exactly where you left off.')
+# Added when its helpers were paused for the restart (hooks/pause-for-restart.py).
+CTX_RESUME_HELPERS = (' Your helpers were paused for the restart and reported where they stopped: '
+                      'start them again from those reports.')
+CTX_PAUSE_DIR = CLAUDE_DIR + '/state/ctx-pause'
+_CTX_PAUSED = {}         # session id -> when its helpers were asked to pause
 _CTX_RUNNING = None      # name -> window launched with; None until first read
 _CTX_TRIED = {}          # name -> when a restart for a new window was last tried
 _CTX_TRIES = {}          # name -> (window, restarts tried for it)
@@ -884,6 +889,24 @@ def helpers_running(session_id):
         return 0
 
 
+def request_pause(session_id, window, now):
+    """Ask a session's helpers to stop and report, so it can be restarted
+    without losing their work. Read by hooks/pause-for-restart.py."""
+    _CTX_PAUSED[session_id] = now
+    body = json.dumps({'at': now, 'window': window})
+    docker_exec('sh', '-c', 'mkdir -p "$(dirname "$1")" && cat > "$1.$$" && mv "$1.$$" "$1"',
+                'sh', f'{CTX_PAUSE_DIR}/{session_id}.json', input=body, timeout=15)
+    log(f'scaling context: asked {session_id} to pause its helpers for a restart')
+
+
+def clear_pause(session_id):
+    """Withdraw a pause request: the session was restarted or no longer needs it."""
+    if _CTX_PAUSED.pop(session_id, None) is None:
+        return
+    docker_exec('rm', '-f', f'{CTX_PAUSE_DIR}/{session_id}.json',
+                f'{CTX_PAUSE_DIR}/{session_id}.told', timeout=15)
+
+
 def context_check(now=None, live=None, wanted=None):
     """One pass: restart a session whose window should change. Returns
     [(session_id, name, new_window, prompt)] it started restarting."""
@@ -897,6 +920,8 @@ def context_check(now=None, live=None, wanted=None):
         if e.get('helper') or not name:
             continue
         has, want = running.get(name, CTX_DEFAULT), wanted.get(name, CTX_DEFAULT)
+        if want <= has and session_id in _CTX_PAUSED:
+            clear_pause(session_id)
         if has == want or now - _CTX_TRIED.get(name, 0) < CTX_RETRY:
             continue
         # A change that did not land after a few restarts is left alone, so a
@@ -907,12 +932,16 @@ def context_check(now=None, live=None, wanted=None):
         # A session waiting out the usage limit is restarted by that watcher.
         if session_id in _LIMIT_WAITS:
             continue
-        # Never while its helpers work: the restart would kill them. Asked again next pass.
+        # Never while its helpers work: the restart would kill them. For a raise the
+        # session is asked to pause them (they report where they stopped and end);
+        # the restart follows once none is left. Asked again next pass.
         if helpers_running(session_id):
+            if want > has and session_id not in _CTX_PAUSED:
+                request_pause(session_id, want, now)
             continue
         prompt = None
         if want > has:
-            prompt = CTX_RAISE_PROMPT
+            prompt = CTX_RAISE_PROMPT + (CTX_RESUME_HELPERS if session_id in _CTX_PAUSED else '')
         else:
             # Back to normal only once nothing is happening, so the restart
             # interrupts no work and, coming between turns, needs no "continue".
@@ -2842,6 +2871,7 @@ def restart_session(session_id, title, prompt, why, compact_over=None):
     finally:
         with _RESTART_LOCK:
             _RESTARTING.discard(session_id)
+        clear_pause(session_id)
         with _LIST_LOCK:
             _LIST_CACHE['value'] = None
 
