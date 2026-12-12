@@ -35,8 +35,8 @@ check('the Running heading has no Stop all button any more', "all.className = 'a
 check('a Stop all tile is on the page', re.search(r'<button id="stopall"[^>]*>.*?Stop all.*?</button>', page, re.S)
       is not None)
 shared = rule('#app,#stopall')
-check('both tiles share one look (76px, fixed, bottom corner)',
-      'width:76px;height:76px' in shared and 'position:fixed' in shared and 'bottom:calc(14px' in shared, shared[:120])
+check('both tiles share one look (76px, fixed, bottom corner, above the badge chip in a browser tab)',
+      'width:76px;height:76px' in shared and 'position:fixed' in shared and 'bottom:calc(32px' in shared, shared[:120])
 mine, claude = rule('#stopall'), rule('#app')
 check('Stop all sits in the bottom-left corner, its outer curve on the screen\'s',
       'left:calc(14px' in mine and 'border-radius:22px 22px 22px 48px' in mine, mine[:160])

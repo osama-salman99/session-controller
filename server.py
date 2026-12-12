@@ -11244,7 +11244,7 @@ html.ios-app #app,html.ios-app #stopall{bottom:14px}
 #page{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;
   margin:0 calc(50% - 50vw / var(--z, 1));
   padding:clamp(16px,2.6vw,26px) calc(50vw / var(--z, 1) - 50%)
-          max(calc(14px + 76px + 16px + env(safe-area-inset-bottom)), /* clears the Claude button */
+          max(calc(32px + 76px + 16px + env(safe-area-inset-bottom)), /* clears the Claude button */
               calc(var(--pinned-room,0px) + 16px));
   /* --pinned-room is how far up the screen the pinned cards (sign-in, launch
      failures) reach, measured by the page, so the last session can always be
@@ -11314,8 +11314,12 @@ button{font-family:inherit}
    screen's own curve: a phone's corners have a radius of 62pt, and
    a curve sitting 14pt inside one runs alongside it when its radius is the
    other 48. The three inner corners are ordinary small ones. */
+/* In a browser tab the version badge is a chip in the bottom-left corner, 25px
+   tall from the edge, and Stop all sat 11px over it: the tiles stand 32px up
+   there. On the home screen (the rules near the top) the badge is a band
+   around the screen's corner instead and the tiles go back to 14px. */
 #app,#stopall{position:fixed;z-index:31;
-  bottom:calc(14px + env(safe-area-inset-bottom));
+  bottom:calc(32px + env(safe-area-inset-bottom));
   width:76px;height:76px;padding:0;margin:0;
   display:flex;flex-direction:column;gap:4px;align-items:center;justify-content:center;
   font:inherit;cursor:pointer;
@@ -11693,9 +11697,14 @@ html.unsure .row.on .state{--s:var(--soft)}
    the rest, so it shows only from 560px, at the far end of the hero's line:
    both say how heavy the session is, and there it lines up down a column. */
 .mem{display:none}
+/* A running card's facts line is its own container, so the memory figure only
+   shows where the line has room for it beside the state and the time: on a
+   tablet's two columns (cards about 360px wide) it ran into Stop. */
+.row:not(.compact) .facts{container-type:inline-size}
 @media (min-width:560px){
   .mem{display:block;color:var(--soft);font-weight:500;font-variant-numeric:tabular-nums}
 }
+@container (max-width:229px){.row:not(.compact) .facts>.mem{display:none}}
 
 /* How full its context is: the figure at the end of its bar. */
 .ctxbig{grid-area:num;justify-self:end;align-self:center;margin:7px 0 0 12px;
