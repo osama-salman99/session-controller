@@ -91,7 +91,11 @@ check('hook: the session is told a restart is coming',
 check('hook: the session only once', hook('PostToolUse') is None)
 h = hook('PreToolUse', tool='Agent')
 check('hook: a new helper is refused meanwhile', h and h.get('permissionDecision') == 'deny', h)
-check('hook: other tools are not refused', hook('PreToolUse', tool='Bash') is None)
+check('hook: the session\'s other tools are not refused', hook('PreToolUse', tool='Bash') is None)
+h = hook('PreToolUse', 'a1', tool='Bash')
+check('hook: a helper that carries on anyway is refused its next step',
+      h and h.get('permissionDecision') == 'deny' and 'PAUSE NOW' in h['permissionDecisionReason'], h)
+check('hook: a helper may still write its notes', hook('PreToolUse', 'a1', tool='Write') is None)
 
 helper('busy', True)
 got = check_pass()

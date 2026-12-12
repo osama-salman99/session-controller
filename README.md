@@ -129,9 +129,9 @@ TLS is the shared Cloudflare origin certificate, not ACME, so the vhost is valid
 before DNS for it exists.
 
 In the workspace, `hooks/pause-for-restart.py` goes in `~/.claude/hooks/`, registered for
-PostToolUse (matcher `*`) and PreToolUse (matcher `Agent|Task`). Before a session is restarted with
-a larger context window, it tells the session's helpers to report where they stopped and end, so the
-restart kills none of them; the session starts them again afterwards. Without the hook the restart
+PostToolUse and PreToolUse (matcher `*` for both). Before a session is restarted with a larger
+context window, it tells the session's helpers to report where they stopped and end (refusing any
+further step but writing notes), so the restart kills none of them; the session starts them again afterwards. Without the hook the restart
 just waits until the helpers finish.
 
 ## Settings

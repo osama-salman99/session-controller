@@ -9,14 +9,20 @@ This hook reads it:
   PostToolUse, in a helper:   tells it once to stop, report what it found and where it stopped,
                               and end; its report reaches the session and survives the restart.
   PostToolUse, in the session: tells it once that a restart is coming and to start nothing new.
+  PreToolUse, in a helper:    refuses every further step except reading and writing files (for
+                              its notes), with the same words: a helper may take the note in a
+                              tool result for an injected instruction and carry on (one did in a
+                              real test), but it cannot carry on without tools.
   PreToolUse on Agent/Task:   refuses a new helper while the pause stands.
 
 Once no helper is working Sessions restarts the session, tells it to start its helpers again from
 their reports, and deletes the request. A request older than MAX_AGE is ignored, so a forgotten
 one never blocks a session for long.
 
-Install: copy to ~/.claude/hooks/ and register it in ~/.claude/settings.json for PostToolUse
-(matcher "*") and PreToolUse (matcher "Agent|Task").
+Install: copy to ~/.claude/hooks/ and register it in ~/.claude/settings.json for PostToolUse and
+PreToolUse (matcher "*" for both). The command can start with a cheap check so Python only starts
+while a request exists:
+  test -z "$(ls -A ~/.claude/state/ctx-pause 2>/dev/null)" || exec ~/.claude/hooks/pause-for-restart.py
 """
 import json
 import os
@@ -37,6 +43,9 @@ MAIN_NOTE = (
     'been told to pause and report where they stopped. Start no new helpers and no long '
     'background commands; finish or note the step in hand. The restart comes once every helper '
     'has reported; after it, start the helpers again from their reports.')
+NOTES_TOOLS = ('Read', 'Write', 'Edit')
+HELPER_REFUSAL = ('Refused by Sessions, the tool that runs this session: ' + HELPER_NOTE +
+                  ' Every step but reading and writing files is refused until then.')
 REFUSAL = ('Not now: Sessions is about to restart this session with a larger context window and '
            'is waiting for its helpers to pause. Note this helper as a next step and start it '
            'after the restart.')
@@ -86,10 +95,15 @@ def main():
     helper = data.get('agent_id') or ('/subagents/' in str(data.get('transcript_path') or '')
                                       and str(data.get('transcript_path')))
     if event == 'PreToolUse':
-        if data.get('tool_name') in ('Agent', 'Task'):
+        tool = data.get('tool_name')
+        reason = (REFUSAL if tool in ('Agent', 'Task') else
+                  HELPER_REFUSAL if helper and tool not in NOTES_TOOLS else None)
+        if reason:
+            if helper:
+                first_time(session_id, helper, r.get('at'))
             print(json.dumps({'hookSpecificOutput': {
                 'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',
-                'permissionDecisionReason': REFUSAL}}))
+                'permissionDecisionReason': reason}}))
         return
     if event == 'PostToolUse' and first_time(session_id, helper or 'main', r.get('at')):
         print(json.dumps({'hookSpecificOutput': {
