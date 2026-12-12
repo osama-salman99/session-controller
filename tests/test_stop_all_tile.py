@@ -47,8 +47,13 @@ for sel in ('#app.away', '#stopall.away', '#stopall.off'):
     check(f'{sel} moves down, hides and lets taps through',
           re.search(re.escape(sel) + r'[^{]*\{[^}]*translateY\([^}]*opacity:0;pointer-events:none;visibility:hidden', page)
           is not None)
-check('the full-screen app puts it on the screen edge like the Claude tile', 'html #app,html #stopall{bottom:14px}' in page
+check('the iPhone home-screen app puts it on the screen edge like the Claude tile',
+      'html.ios-home #app,html.ios-home #stopall{bottom:14px}' in page
       and 'html.ios-app #app,html.ios-app #stopall{bottom:14px}' in page)
+# Android's installed app also matches display-mode: standalone, but its bottom edge is under the gesture bar:
+# a 14px rule there cut both tiles off and put Stop all over the version badge.
+check('no installed-app rule puts the tiles 14px from a hidden edge',
+      not re.search(r'@media \(display-mode:standalone\)\{[^@]*#stopall\{bottom:14px\}', page))
 
 # Raised: a surface lighter than the cards and a shadow of several layers, dark and light.
 dark = page[page.index(':root{'):page.index('@media (prefers-color-scheme:light)')]

@@ -41,8 +41,8 @@ tiles = rule('#app,#stopall')
 b = re.search(r'bottom:calc\((\d+)px \+ env\(safe-area-inset-bottom\)\)', tiles)
 check('in a browser tab the tiles stand above the badge chip (25px tall from the edge)',
       b and int(b.group(1)) >= 30, b and b.group(1))
-check('on the home screen the tiles still sit 14px from the corner',
-      'html #app,html #stopall{bottom:14px}' in page and 'html.ios-app #app,html.ios-app #stopall{bottom:14px}' in page)
+check("on the iPhone's home screen the tiles still sit 14px from the corner",
+      'html.ios-home #app,html.ios-home #stopall{bottom:14px}' in page and 'html.ios-app #app,html.ios-app #stopall{bottom:14px}' in page)
 pad = re.search(r'max\(calc\((\d+)px \+ 76px \+ 16px \+ env\(safe-area-inset-bottom\)\)', rule('#page'))
 check("the list's bottom space clears the raised tiles", pad and b and int(pad.group(1)) >= int(b.group(1)),
       pad and pad.group(1))
