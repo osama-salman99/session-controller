@@ -29,18 +29,19 @@ they come back it will be through a supported interface, not a pane scrape.
 
 AUTHENTICATION
 --------------
-Never shows a login form and never checks a password: it validates the shared
-`osmosis_sso` cookie (HMAC, key from the systemd drop-in) and bounces anyone
-else to the central login at auth.<your domain> with ?next back here. One read
+Never shows a login form, never checks a password and holds no signing key: it
+asks the sign-in service (AUTH_ME_URL) who the shared `osmosis_sso` cookie belongs
+to and bounces anyone else to the central login at auth.<your domain> with ?next
+back here. One read
 skips that: vps-health's session-name lookup, straight at the loopback port with
 no forwarded headers and its own X-Session-Names header, gets each session's
 name and ids only. The deployer's health check asks /healthz, which is public.
 
 Every route is listed in ROUTES as public or as needing `session:control`, and
-one check before any route enforces it; an unlisted route is a 404. The owner's
-cookie holds every privilege with no network call. Anyone else signed in is
-asked about at osmosis-auth (AUTH_ME_URL) and, without the privilege, gets a
-"no access" page with a sign-out button instead of the login page.
+one check before any route enforces it; an unlisted route is a 404. The owner
+holds every privilege; anyone else signed in holds the privileges the sign-in
+service lists and, without the one needed, gets a "no access" page with a
+sign-out button instead of the login page.
 """
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -48,12 +49,12 @@ from urllib.parse import parse_qs, quote, urlparse
 import urllib.request
 import base64
 import calendar
+import collections
 import html
 import http.client
 import shlex
 import email.utils
 import hashlib
-import hmac
 import json
 import os
 import re
@@ -94,7 +95,6 @@ LOG_FILE = os.environ.get('LOG_FILE', '/opt/session-controller/server.log')
 # bare 405 error page instead of a login. Every other service on the fleet
 # redirects to the root, and so must this one.
 AUTH_URL = os.environ.get('AUTH_URL', f'https://auth.{BASE_DOMAIN}/')
-SSO_SIGNING_KEY = os.environ.get('SSO_SIGNING_KEY', '')
 
 # Launching another claude on a server whose memory is already tight produces a slow,
 # confusing timeout rather than an error. Refuse early instead. These numbers came from
@@ -3164,83 +3164,54 @@ def _usage_js_loop():
 
 COOKIE_NAME = 'osmosis_sso'    # shared across every site under the domain
 
-# Who may do what (the fleet's shared contract). The owner is the one account osmosis-auth keeps
-# outside its database: only that name is accepted with the original (v1) signature, and it holds
-# every privilege without asking anyone, so the owner's way in never depends on the database or on
-# any network call. Everyone else signs in with a v2 cookie and their privileges are asked of
-# osmosis-auth. This service's privileges all start with "session:".
-OWNER_USERNAME = os.environ.get('ADMIN_USERNAME', '')
+# Who may do what (the fleet's shared contract). This service never checks the login cookie's
+# signature and holds no signing key: it asks the sign-in service (osmosis-auth) who the cookie
+# belongs to, so a new key restarts only the sign-in service. The answer says whether this is the
+# owner, who holds every privilege, or a guest with a list of privileges. This service's privileges
+# all start with "session:".
 SERVICE_PREFIX = 'session'
-# A loopback-only Caddy listener in front of osmosis-auth's live copy. Asked about guests only.
+# A loopback-only Caddy listener in front of osmosis-auth's live copy.
 AUTH_ME_URL = os.environ.get('AUTH_ME_URL', 'http://127.0.0.1:8209/api/me')
-_SSO_V2_LABEL = b'osmosis-sso-users-v2'
 
-if not SSO_SIGNING_KEY:
-    log('WARNING: SSO_SIGNING_KEY unset — cannot validate the login cookie')
-
-
-def _sign(payload):
-    """The owner's (v1) signature."""
-    return hmac.new(SSO_SIGNING_KEY.encode(), payload.encode(),
-                    hashlib.sha256).hexdigest()
-
-
-def _v2_key():
-    return hmac.new(SSO_SIGNING_KEY.encode(), _SSO_V2_LABEL, hashlib.sha256).digest()
-
-
-def _sign_v2(payload):
-    """Everyone else's signature: a key derived from the shared one, so a validator that only knows
-    v1 rejects every guest cookie and stays owner-only on its own."""
-    return hmac.new(_v2_key(), payload.encode(), hashlib.sha256).hexdigest()
+# Answers are kept per cookie, by its SHA-256 and never the cookie itself. A yes or a no is reused
+# for 15 s. While osmosis-auth can't be reached the last yes is reused: the owner's until the cookie
+# runs out (so the owner keeps working while the sign-in service restarts), a guest's for up to
+# 5 minutes after it was asked. With nothing to fall back on the answer is no, and nothing is ever
+# kept past the cookie's own expiry. At most 1000 answers, the least recently used dropped first,
+# and only one question per cookie at a time: others asking with the same cookie wait for it.
+SIGNIN_FRESH_S = 15
+GUEST_STALE_S = 300
+SIGNIN_CACHE_MAX = 1000
+_signins = collections.OrderedDict()
+_SIGNIN_LOCK = threading.Lock()
+_signin_asking = {}             # cookie key -> Event set when its question is answered
+_lookup_trouble = ['']
+_COOKIE_RE = re.compile(r'[A-Za-z0-9_\-]+={0,2}')
 
 
-def _read_cookie(value):
-    """(user, is_owner, exp) for a valid login cookie, else None.
-
-    The owner's name is only valid with the v1 signature and every other name only with v2, so
-    neither kind can be passed off as the other."""
-    if not value or not SSO_SIGNING_KEY:
+def cookie_parts(value):
+    """(user, exp) read from a login cookie without checking its signature, or None when it does
+    not parse or has run out. Only osmosis-auth can say whether the cookie is real; this only
+    decides how long an answer about it may be kept, and refuses one that can't be good at all."""
+    if not value or len(value) > 4096 or not _COOKIE_RE.fullmatch(value):
         return None
     try:
-        raw = base64.urlsafe_b64decode(value.encode()).decode()
+        raw = base64.urlsafe_b64decode(value + '=' * (-len(value) % 4)).decode()
         user, exp, sig = raw.rsplit(':', 2)
     except Exception:
         return None
-    if not user or not re.fullmatch(r'[0-9]{1,12}', exp):
+    if not user or not sig or not re.fullmatch(r'[0-9]{1,12}', exp):
         return None
-    owner = user == OWNER_USERNAME
-    want = (_sign if owner else _sign_v2)(f'{user}:{exp}')
-    # Compared as bytes: compare_digest refuses a str holding anything but ASCII.
-    if not hmac.compare_digest(sig.encode(), want.encode()):
+    if int(exp) <= time.time():
         return None
-    if int(exp) <= int(time.time()):
-        return None
-    return user, owner, int(exp)
+    return user, int(exp)
 
 
-def cookie_identity(value):
-    """(user, is_owner) for a valid login cookie, else None."""
-    who = _read_cookie(value)
-    return who[:2] if who else None
+def _ask_signin(cookie):
+    """What osmosis-auth says about this login cookie: (user, is_owner, privileges) when it is
+    signed in, None when nobody is (401). Raises when it can't be asked or answers oddly.
 
-
-# A guest's privileges, kept per cookie (by its SHA-256, never the cookie itself): an answer is
-# reused for 15 s, and when osmosis-auth can't be reached the last yes is reused for up to 5 min.
-# With nothing to fall back on the answer is no.
-PRIVILEGES_FRESH_S = 15
-PRIVILEGES_STALE_S = 300
-PRIVILEGES_CACHE_MAX = 1000
-_privileges = {}
-_PRIVILEGES_LOCK = threading.Lock()
-_lookup_trouble = ['']
-
-
-def _fetch_privileges(cookie, user):
-    """The privileges osmosis-auth gives this login, or None when it says the login is no longer
-    good (signed out everywhere, user deleted). Raises when it can't be asked or answers oddly.
-
-    Only the login cookie is sent. 500 ms to connect, 1.5 s for the whole question."""
+    Only the login cookie is sent, no redirect is followed. 500 ms to connect, 1.5 s in all."""
     u = urlparse(AUTH_ME_URL)
     deadline = time.monotonic() + 1.5
     conn = (http.client.HTTPSConnection if u.scheme == 'https'
@@ -3252,59 +3223,98 @@ def _fetch_privileges(cookie, user):
                      headers={'Cookie': f'{COOKIE_NAME}={cookie}',
                               'Accept': 'application/json'})
         resp = conn.getresponse()
-        if time.monotonic() > deadline:
-            raise TimeoutError('privilege lookup took too long')
         status, body = resp.status, resp.read(16_384)
+        if time.monotonic() > deadline:
+            raise TimeoutError('sign-in check took too long')
     finally:
         conn.close()
     if status == 401:
         return None
     if status != 200:
-        raise LookupError(f'privilege lookup answered {status}')
+        raise LookupError(f'sign-in check answered {status}')
     data = json.loads(body.decode())
-    privs = data.get('privileges') if isinstance(data, dict) else None
+    if not isinstance(data, dict):
+        raise ValueError('sign-in check answered something other than an object')
+    user, owner, privs = data.get('user'), data.get('owner'), data.get('privileges')
+    if not isinstance(user, str) or not user or not isinstance(owner, bool):
+        raise ValueError('sign-in check answered without a user')
+    if privs is None and owner:
+        privs = []
     if not isinstance(privs, list) or not all(isinstance(p, str) for p in privs):
-        raise ValueError('privilege lookup answered without a privilege list')
-    if data.get('user') != user:
-        raise ValueError('privilege lookup answered for another user')
-    return privs
+        raise ValueError('sign-in check answered without a privilege list')
+    return user, owner, privs
 
 
-def privileges_for(cookie, user, exp):
-    """What a signed-in guest may do here. Never called for the owner."""
+def _reuse(entry, now):
+    """The last yes kept for a cookie, when osmosis-auth can't be asked; else None (not signed in)."""
+    if not entry or entry['good'] is None:
+        return None
+    if time.time() >= entry['exp']:
+        return None
+    if not entry['good'][1] and now - entry['good_at'] >= GUEST_STALE_S:
+        return None
+    return entry['good']
+
+
+def signed_in(cookie):
+    """(user, is_owner, privileges) for whoever this login cookie signs in, else None."""
+    parts = cookie_parts(cookie)
+    if parts is None:
+        return None
+    name, exp = parts
     key = hashlib.sha256(cookie.encode()).hexdigest()
-    now = time.monotonic()
-    with _PRIVILEGES_LOCK:
-        e = _privileges.get(key)
-        if e and now - e['at'] < PRIVILEGES_FRESH_S and time.time() < exp:
-            return e['privs']
+    while True:
+        with _SIGNIN_LOCK:
+            e = _signins.get(key)
+            now = time.monotonic()
+            if e and now - e['at'] < SIGNIN_FRESH_S:
+                _signins.move_to_end(key)
+                return e['who']
+            asking = _signin_asking.get(key)
+            if asking is None:
+                asking = _signin_asking[key] = threading.Event()
+                break
+        # Someone else is asking about this cookie right now: use their answer.
+        asking.wait(2.0)
+        with _SIGNIN_LOCK:
+            e = _signins.get(key)
+            now = time.monotonic()
+            if e and now - e['at'] < SIGNIN_FRESH_S:
+                return e['who']
+            if not asking.is_set():
+                continue                # the asker is still out: ask again in turn
+            return _reuse(e, now)
     try:
-        privs = _fetch_privileges(cookie, user)
-    except Exception as err:
-        if _lookup_trouble[0] != type(err).__name__:     # a change of state only, not every poll
-            _lookup_trouble[0] = type(err).__name__
-            # Never the cookie: some errors (a header value refused) quote what they were given.
-            why = repr(err).replace(cookie, '<cookie>')
-            log(f'privilege lookup failed: {why} (reusing a yes up to 5 min old, else no)')
-        with _PRIVILEGES_LOCK:
-            e = _privileges.get(key)
-            if (e and e['good'] is not None and now - e['good_at'] < PRIVILEGES_STALE_S
-                    and time.time() < exp):
-                return e['good']
-        return []
-    if _lookup_trouble[0]:
-        _lookup_trouble[0] = ''
-        log('privilege lookup works again')
-    with _PRIVILEGES_LOCK:
-        # A no (401) also forgets the last yes, so an outage right after it can't bring one back.
-        _privileges.pop(key, None)
-        _privileges[key] = {'at': now, 'privs': privs or [], 'exp': exp,
-                            'good': privs, 'good_at': now}
-        for k in [k for k, v in _privileges.items() if v['exp'] <= time.time()]:
-            del _privileges[k]
-        while len(_privileges) > PRIVILEGES_CACHE_MAX:
-            del _privileges[next(iter(_privileges))]     # the oldest answer
-    return privs or []
+        try:
+            who = _ask_signin(cookie)
+        except Exception as err:
+            if _lookup_trouble[0] != type(err).__name__:     # a change of state only, not every poll
+                _lookup_trouble[0] = type(err).__name__
+                # Never the cookie: some errors (a header value refused) quote what they were given.
+                why = repr(err).replace(cookie, '<cookie>')
+                log(f'sign-in check failed: {why} (reusing the last yes, else not signed in)')
+            with _SIGNIN_LOCK:
+                return _reuse(_signins.get(key), time.monotonic())
+        if _lookup_trouble[0]:
+            _lookup_trouble[0] = ''
+            log('sign-in check works again')
+        if who is not None and who[0] != name:
+            who = None                  # an answer about someone else is no answer: refused
+        now = time.monotonic()
+        with _SIGNIN_LOCK:
+            # A no also forgets the last yes, so an outage right after it can't bring one back.
+            _signins.pop(key, None)
+            _signins[key] = {'at': now, 'who': who, 'exp': exp, 'good': who, 'good_at': now}
+            wall = time.time()
+            for k in [k for k, v in _signins.items() if v['exp'] <= wall]:
+                del _signins[k]
+            while len(_signins) > SIGNIN_CACHE_MAX:
+                _signins.popitem(last=False)         # the least recently used
+        return who
+    finally:
+        with _SIGNIN_LOCK:
+            _signin_asking.pop(key, None)
+        asking.set()
 
 
 def has_privilege(held, need):
@@ -14370,7 +14380,7 @@ class Handler(BaseHTTPRequestHandler):
         return None
 
     def _authed(self):
-        return cookie_identity(self._cookie()) is not None
+        return signed_in(self._cookie()) is not None
 
     def _names_lookup(self, path):
         """Whether this is vps-health's lookup of session names, the one read let in without a login.
@@ -14450,7 +14460,7 @@ class Handler(BaseHTTPRequestHandler):
             self._names_only = True
             return True
         cookie = self._cookie()
-        who = _read_cookie(cookie)
+        who = signed_in(cookie)
         if who is None:
             if self._proxied() and not path.startswith('/api/'):
                 self.send_response(302)
@@ -14462,8 +14472,8 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self._json(401, {'ok': False, 'error': 'not signed in'})
             return False
-        user, owner, exp = who
-        held = ['*'] if owner else privileges_for(cookie, user, exp)
+        user, owner, privileges = who
+        held = ['*'] if owner else privileges
         if has_privilege(held, need):
             return True
         # Signed in, so never back to the login page: that would only send them here again.
@@ -14654,8 +14664,7 @@ class Server(ThreadingHTTPServer):
 
 
 def main():
-    missing = [k for k, v in (('CONTAINER', CONTAINER), ('BASE_DOMAIN', BASE_DOMAIN), ('ADMIN_USERNAME', OWNER_USERNAME),
-                              ('SSO_SIGNING_KEY', SSO_SIGNING_KEY)) if not v]
+    missing = [k for k, v in (('CONTAINER', CONTAINER), ('BASE_DOMAIN', BASE_DOMAIN)) if not v]
     if missing:
         sys.exit('session-controller needs these settings: ' + ', '.join(missing))
     log(f'session-controller {VERSION} listening on :{PORT}')

@@ -4,9 +4,6 @@ Caddy keeps one connection to this server open and reuses it for the next visito
 Bytes left unread are parsed as the start of that next request, so an anonymous caller could plant
 a request that runs with the next visitor's login cookie. Run: python3 tests/test_request_body.py
 """
-import base64
-import hashlib
-import hmac
 import importlib.util
 import os
 import re
@@ -20,6 +17,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location('server', os.path.join(HERE, '..', 'server.py'))
 server = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(server)
+sys.path.insert(0, HERE)
+import fake_auth  # noqa: E402
 
 
 def exchange(port, raw):
@@ -67,16 +66,10 @@ def main():
         failures.append(f'GET with a body: the next request was swallowed: {statuses}')
 
     # The route table's refusals read the body too: a signed-in guest without access (403, the
-    # lookup unreachable so the answer is no), a login redirect (302), and a route nobody listed.
-    server.SSO_SIGNING_KEY = 'test-signing-key'
-    server.OWNER_USERNAME = 'owner'
-    with socket.socket() as closed:
-        closed.bind(('127.0.0.1', 0))
-        server.AUTH_ME_URL = 'http://127.0.0.1:%d/api/me' % closed.getsockname()[1]
-    payload = f'guest:{int(time.time()) + 3600}'
-    k2 = hmac.new(b'test-signing-key', b'osmosis-sso-users-v2', hashlib.sha256).digest()
-    guest = base64.urlsafe_b64encode(
-        f'{payload}:{hmac.new(k2, payload.encode(), hashlib.sha256).hexdigest()}'.encode())
+    # sign-in service gives them no privilege here), a login redirect (302), and a route nobody listed.
+    fake_auth.start(server)
+    fake_auth.ANSWERS['guest'] = fake_auth.guest([])
+    guest = fake_auth.cookie('guest', int(time.time()) + 3600).encode()
     planted = b'POST /api/stop-all HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\n\r\n'
     for label, head, want in [
             ('no-access 403', b'POST /api/stop HTTP/1.1\r\nHost: x\r\nX-Forwarded-Proto: https\r\n'
@@ -97,8 +90,7 @@ def main():
     # A normal request's body still reaches its route, and the connection keeps working after it.
     seen = []
     server.dismiss = lambda key: (seen.append(key), (False, 'test'))[1]
-    payload = f'owner:{int(time.time()) + 3600}'
-    login = base64.urlsafe_b64encode(f'{payload}:{server._sign(payload)}'.encode())
+    login = fake_auth.cookie('owner', int(time.time()) + 3600).encode()
     body = b'{"key": "abc"}'
     first = (b'POST /api/dismiss HTTP/1.1\r\nHost: x\r\nCookie: %s=%s\r\n'
              b'Content-Length: %d\r\n\r\n' % (server.COOKIE_NAME.encode(), login, len(body))) + body

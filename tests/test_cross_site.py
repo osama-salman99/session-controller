@@ -2,7 +2,6 @@
 Sec-Fetch-Site: then a foreign Origin is refused. Tools that send neither header still pass.
 Run: python3 tests/test_cross_site.py
 """
-import base64
 import importlib.util
 import os
 import re
@@ -16,10 +15,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location('server', os.path.join(HERE, '..', 'server.py'))
 server = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(server)
-server.SSO_SIGNING_KEY = 'test-signing-key'
-server.OWNER_USERNAME = 'owner'
-payload = f'owner:{int(time.time()) + 3600}'
-COOKIE = base64.urlsafe_b64encode(f'{payload}:{server._sign(payload)}'.encode()).decode()
+sys.path.insert(0, HERE)
+import fake_auth  # noqa: E402
+fake_auth.start(server)
+COOKIE = fake_auth.cookie('owner', int(time.time()) + 3600)
 
 
 def post(port, headers):

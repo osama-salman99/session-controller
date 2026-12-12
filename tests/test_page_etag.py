@@ -10,16 +10,17 @@ import sys
 import threading
 
 os.environ['LOG_FILE'] = os.devnull
-os.environ['ADMIN_USERNAME'] = 'owner'
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import test_authz as t   # its cookie minting and raw-socket client; importing it runs nothing
+import test_authz as t   # its raw-socket client; importing it runs nothing
+import fake_auth  # the sign-in service's stand-in, which answers 'owner' as the owner
 server = t.server
 server.log = lambda *_: None
 httpd = server.Server(('127.0.0.1', 0), server.Handler)
 port = httpd.server_address[1]
 threading.Thread(target=httpd.serve_forever, daemon=True).start()
-owner = t.mint('owner', v2=False)
+fake_auth.start(server)
+owner = fake_auth.cookie('owner')
 fails = []
 
 

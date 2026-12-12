@@ -13,15 +13,12 @@ import sys
 import threading
 
 os.environ['LOG_FILE'] = os.devnull
-os.environ['ADMIN_USERNAME'] = 'owner'
 os.environ['BASE_DOMAIN'] = 'example.test'
 HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location('server', os.path.join(HERE, '..', 'server.py'))
 server = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(server)
 
-server.SSO_SIGNING_KEY = 'test-signing-key-0123456789'
-server.OWNER_USERNAME = 'owner'
 server.log = lambda *_: None
 server.list_sessions_cached = lambda: [{
     'title': 'Health', 'session_id': 'sid-1', 'bridge_id': 'bridge-1', 'status': 'busy', 'live': True,

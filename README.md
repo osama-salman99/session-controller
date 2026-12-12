@@ -101,12 +101,18 @@ and ids only. Everything else, the page and changes included, takes the login.
 Every route is listed in `ROUTES` in `server.py`, as public or as needing the
 `session:control` privilege, and one check before any route enforces it: a
 route that is not listed answers 404, and `tests/test_route_table.py` fails if a
-path handled in a `do_*` method is missing from the table. The owner (the
-`ADMIN_USERNAME` account, v1 cookie) holds every privilege with no network call.
-Anyone else signed in (v2 cookie) is looked up at `AUTH_ME_URL` (default
-`http://127.0.0.1:8209/api/me`, answers kept 15 s, the last yes reused up to
-5 min when it can't be reached); without the privilege they get a "no access"
-page with a sign-out button, or `403 {"error":"no access"}` for API calls.
+path handled in a `do_*` method is missing from the table.
+
+The service holds no signing key and never checks the cookie itself: it asks the
+sign-in service at `AUTH_ME_URL` (default `http://127.0.0.1:8209/api/me`, only the
+login cookie sent, 0.5 s to connect, 1.5 s in all) who the cookie belongs to, so a
+new key restarts only the sign-in service. Answers are kept 15 s per cookie (by its
+hash, at most 1000). While the sign-in service can't be reached the last yes is
+reused: the owner's until the cookie runs out, a guest's for 5 minutes. The owner
+(the answer's `owner: true`) holds every privilege; a guest holds the answer's
+`privileges` and, without the one needed, gets a "no access" page with a sign-out
+button, or `403 {"error":"no access"}` for API calls. A cookie that has run out or
+an answer naming someone else counts as not signed in.
 
 ## Deploy
 
@@ -143,8 +149,7 @@ Environment variables, e.g. in a file the unit loads:
 |---|---|
 | `CONTAINER` | The Coder workspace container the sessions run in (required) |
 | `BASE_DOMAIN` | Your domain (required): this page is `session.<domain>`, the sign-in `auth.<domain>` |
-| `ADMIN_USERNAME` | The owner's login name (required) |
-| `SSO_SIGNING_KEY` | The key the sign-in service signs its cookies with (required) |
+| `AUTH_ME_URL` | Where the sign-in service answers who a login cookie belongs to (default `http://127.0.0.1:8209/api/me`) |
 | `CONTAINER_HOME` | The workspace user's home folder in the container (default `/home/coder`) |
 | `MIN_AVAILABLE_MB`, `MIN_CONTAINER_HEADROOM_MB` | Memory that must be free before a launch (default 500 and 600) |
 | `CLAIMS_DIR` | Optional board of what each session waits on (shows On hold) |
