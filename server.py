@@ -11031,6 +11031,10 @@ document.write('<script src="' + osmosisRoot + '/osmosis-start.js?2"><\/script>'
   function mark() {
     var on = navigator.standalone === true && upright.matches;
     root.classList.toggle('ios-app', on);
+    /* The iPhone's (and iPad's) home-screen app, either way up. Android's installed app also matches
+       display-mode: standalone but has a plain rectangular screen with its bars outside or reported as
+       safe areas, so the iPhone's corner and screen-height rules below hang off this class, not the media query. */
+    root.classList.toggle('ios-home', navigator.standalone === true);
     if (on && Math.abs(innerWidth - Math.min(screen.width, screen.height)) < 2) {
       root.style.setProperty('--app-h', Math.max(screen.width, screen.height) + 'px');
     } else { root.style.removeProperty('--app-h'); }
@@ -11212,24 +11216,22 @@ body{
    once 786) and cuts off anything fixed or sized to the window there, which left
    a dark band at the bottom. So the body, the light, the page and the messages
    take the screen's own height (--app-h, set in the head; 100vh where it is not
-   set, as Care does), and the badge is lowered by the same difference. The same
-   rules hang off html.ios-app too, which the head sets from the first frame,
-   because iOS does not always report the page as a home-screen app (the header
-   already does this). */
-@media (display-mode:standalone){
-  html,body{overflow:hidden}
-  body{height:calc(var(--app-h, 100vh) / var(--z, 1))}
-  .field,#floats,#app,#stopall{position:absolute}
-  .wrap{position:absolute;top:0;height:calc(var(--app-h, 100vh) / var(--z, 1));width:auto;
-    left:calc(clamp(14px,3.4vw,40px) + env(safe-area-inset-left));
-    right:calc(clamp(14px,3.4vw,40px) + env(safe-area-inset-right))}
-  html #osmosis-ver{position:absolute;bottom:calc(24px + 100% - var(--app-h, 100vh) / var(--z, 1))}
-  /* Measured from the screen's real edge, not above the home bar, so the
-     tile's outer curve runs alongside the screen's corner. The html in front
-     makes it outrank the tile's own rule further down, which would win
-     otherwise and leave it 34pt too high. */
-  html #app,html #stopall{bottom:14px}
-}
+   set, as Care does), and the badge is lowered by the same difference. They hang
+   off html.ios-home, which the head sets from the first frame from
+   navigator.standalone (iOS does not always report the page as a home-screen app
+   in its first frame). Android's installed app has a plain rectangular window,
+   taller than 100vh can say, so it keeps the browser tab's layout: the corner
+   tiles stood 14px from an edge hidden under the gesture bar, over the badge. */
+html.ios-home,html.ios-home body{overflow:hidden}
+html.ios-home body{height:calc(var(--app-h, 100vh) / var(--z, 1))}
+html.ios-home .field,html.ios-home #floats,html.ios-home #app,html.ios-home #stopall{position:absolute}
+html.ios-home .wrap{position:absolute;top:0;height:calc(var(--app-h, 100vh) / var(--z, 1));width:auto;
+  left:calc(clamp(14px,3.4vw,40px) + env(safe-area-inset-left));
+  right:calc(clamp(14px,3.4vw,40px) + env(safe-area-inset-right))}
+html.ios-home #osmosis-ver{position:absolute;bottom:calc(24px + 100% - var(--app-h, 100vh) / var(--z, 1))}
+/* Measured from the screen's real edge, not above the home bar, so the
+   tile's outer curve runs alongside the screen's corner. */
+html.ios-home #app,html.ios-home #stopall{bottom:14px}
 html.ios-app,html.ios-app body{overflow:hidden}
 html.ios-app body{height:calc(var(--app-h, 100vh) / var(--z, 1))}
 html.ios-app .field,html.ios-app #floats,html.ios-app #app,html.ios-app #stopall{position:absolute}
@@ -11265,9 +11267,6 @@ header{flex:none;display:flex;align-items:flex-start;justify-content:space-betwe
    ~98pt of the screen, whatever the page draws there, and it blurred the name.
    Nothing on the page turns it off, so there the header starts 1.75rem lower and
    the blur only covers plain background (as Transport does). Portrait only. */
-@media (display-mode:standalone) and (orientation:portrait){
-  header{padding-top:calc(clamp(20px,4vw,44px) + max(env(safe-area-inset-top), var(--safe-top-last, 0px)) + 1.75rem)}
-}
 html.ios-app header{padding-top:calc(clamp(20px,4vw,44px) + max(env(safe-area-inset-top), var(--safe-top-last, 0px)) + 1.75rem)}
 /* The title also shows and hides the sign-in card; a press dips it slightly. */
 #mark{cursor:pointer;user-select:none;-webkit-user-select:none;
@@ -12009,7 +12008,7 @@ dialog .actions button.danger:hover{background:var(--ember);
 @media (max-width:940px){
 #floats{bottom:calc(14px + env(safe-area-inset-bottom));min-height:76px;justify-content:center;
   padding-right:calc(14px + 76px + 10px + env(safe-area-inset-right))}}
-@media (display-mode:standalone) and (max-width:940px){html #floats{bottom:14px}}
+@media (max-width:940px){html.ios-home #floats{bottom:14px}}
 /* Beside the tile the lowest card is its twin: the same height, and the same
    outer curve mirrored, so the pair run along the bottom of the screen. */
 @media (max-width:940px){
