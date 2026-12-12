@@ -31,9 +31,10 @@ AUTHENTICATION
 --------------
 Never shows a login form and never checks a password: it validates the shared
 `osmosis_sso` cookie (HMAC, key from the systemd drop-in) and bounces anyone
-else to the central login at auth.<your domain> with ?next back here. A direct
-loopback read with no forwarded headers — the deployer's health check,
-vps-health's session-name lookup — gets a plain 200 without any of that.
+else to the central login at auth.<your domain> with ?next back here. One read
+skips that: vps-health's session-name lookup, straight at the loopback port with
+no forwarded headers and its own X-Session-Names header, gets each session's
+name and ids only. The deployer's health check asks /healthz, which is public.
 
 Every route is listed in ROUTES as public or as needing `session:control`, and
 one check before any route enforces it; an unlisted route is a 404. The owner's
@@ -14350,6 +14351,10 @@ def no_access_page(user, here):
 
 # ----------------------------------------------------------------- handler --
 
+# The header vps-health's session-name lookup carries (see Handler._names_lookup).
+NAMES_HEADER = 'X-Session-Names'
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = 'session-controller'
     protocol_version = 'HTTP/1.1'
@@ -14367,6 +14372,17 @@ class Handler(BaseHTTPRequestHandler):
 
     def _authed(self):
         return cookie_identity(self._cookie()) is not None
+
+    def _names_lookup(self, path):
+        """Whether this is vps-health's lookup of session names, the one read let in without a login.
+
+        It comes straight at the loopback port (no forwarded headers, which Caddy always adds), asks only
+        /api/sessions, and carries a header of its own. A server elsewhere on the VPS that can be talked into
+        fetching an address (a picture link in a mail, a shop link) sends no such header, so it cannot use this
+        to read the list; and what this answers is only each session's name and ids.
+        """
+        return (self.command == 'GET' and path == '/api/sessions' and not self._proxied()
+                and bool(self.headers.get(NAMES_HEADER)))
 
     def _proxied(self):
         """Whether this arrived through Caddy rather than straight at the port.
@@ -14422,15 +14438,17 @@ class Handler(BaseHTTPRequestHandler):
         route or a whole method nobody listed in ROUTES can't be reached.
         """
         path = urlparse(self.path).path
+        self._names_only = False
         need = route_privilege(self.command, path)
         if need is None:
             self._send(404, 'not found', 'text/plain')
             return False
         if need == PUBLIC:
             return True
-        # A read straight at the loopback port, with no forwarded headers, is open: the deployer's
-        # probe and vps-health's session-name lookup. Anything through Caddy carries them.
-        if self.command == 'GET' and not self._proxied():
+        # vps-health's session-name lookup is answered without a login, with names and ids only.
+        # Anything else straight at the loopback port needs the login like everything through Caddy.
+        if self._names_lookup(path):
+            self._names_only = True
             return True
         cookie = self._cookie()
         who = _read_cookie(cookie)
@@ -14542,6 +14560,9 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 log(f'/api/sessions failed: {e!r}')
                 return self._json(500, {'ok': False, 'error': str(e)})
+            if self._names_only:
+                return self._json(200, {'ok': True, 'sessions': [
+                    {k: s.get(k, '') for k in ('title', 'session_id', 'bridge_id')} for s in sessions]})
             avail = available_mem_mb()
             headroom = container_headroom_mb(droppable=True)
             return self._json(200, {

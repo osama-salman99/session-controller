@@ -93,9 +93,10 @@ sessions seconds after they bridged.
 | `GET /favicon.svg`, icons, fonts, `/manifest.json`, `/brand.css` | no auth |
 
 Auth is the shared `osmosis_sso` cookie; unauthenticated browsers are redirected
-to `auth.<your domain>` with `?next` back here. A direct loopback read with no
-`X-Forwarded-*` headers skips it, so a health check is not answered with a login
-redirect (changing anything always takes the login).
+to `auth.<your domain>` with `?next` back here. One read skips it: vps-health's
+session-name lookup, a `GET /api/sessions` straight at the loopback port with no
+`X-Forwarded-*` headers and an `X-Session-Names` header, gets each session's name
+and ids only. Everything else, the page and changes included, takes the login.
 
 Every route is listed in `ROUTES` in `server.py`, as public or as needing the
 `session:control` privilege, and one check before any route enforces it: a

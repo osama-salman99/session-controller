@@ -374,8 +374,10 @@ def main():
                   '/icon-512.png', '/icon-maskable-512.png', '/startup-dark.png']:
             s, h, b = request(port, 'GET', p)
             check(f'public stays public: {p}', s == 200, s)
+        s, h, b = request(port, 'GET', '/api/sessions', proxied=False, headers={'X-Session-Names': '1'})
+        check('vps-health\'s name lookup needs no login', s == 200, s)
         s, h, b = request(port, 'GET', '/api/sessions', proxied=False)
-        check('a loopback read needs no login (vps-health reads names)', s == 200, s)
+        check('any other loopback read needs the login', s == 401, s)
         s, h, b = request(port, 'POST', '/api/stop', proxied=False, body=b'{"session_id": "s5"}')
         check('a loopback change still needs the login', s == 401 and 's5' not in stopped, s)
     attempt('anonymous', anonymous_and_public)
