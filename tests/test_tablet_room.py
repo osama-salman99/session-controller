@@ -55,10 +55,12 @@ check("on the iPhone's home screen the band holds the tiles 14px up", home and i
       and int(home.group(2)) >= 8, home and home.groups())
 check('the list ends at the top of the band', re.search(r'margin:0 calc\(50% - 50vw / var\(--z, 1\)\) var\(--dock\)', rule('#page'))
       is not None, rule('#page')[:160])
-wide = re.search(r'@media \(min-width:(\d+)px\)\{html,html\.ios-home\{--dock:0px\}\}', page)
-# The column is at most 1180px wide and centred; the tiles reach 14 + 76 = 90px in from each side.
-check('the band goes only where the cards stop short of the tiles', wide and (int(wide.group(1)) - 1180) / 2 >= 90 + 8,
-      wide and wide.group(1))
+# From 1120px the cards fill the whole width (.wrap max-width:none), so they
+# reach the corners at every width: the band may never be switched off.
+check('the cards fill the width on wide screens', re.search(r'@media \(min-width:\d+px\)\{\s*\.wrap\{max-width:none\}', page)
+      is not None)
+check('the band stays at every width, so no tile covers a card on a computer',
+      re.search(r'--dock:0', page) is None, re.findall(r'[^\n]*--dock:0[^\n]*', page))
 check('no tile steps aside any more: nothing is under them', 'function tileAside(' not in page and '#app.away' not in page)
 fl = re.search(r'@media \(max-width:940px\)\{\n#floats\{bottom:calc\((\d+)px', page)
 check('an alert beside the Claude tile stands level with it in a browser tab', fl and b and fl.group(1) == b.group(1),

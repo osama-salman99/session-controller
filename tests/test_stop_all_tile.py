@@ -80,9 +80,15 @@ for name, block in (('dark', dark), ('light', light)):
     check(f'{name}: the tiles cast a shadow in at least three layers', len(layers) >= 3, sh)
 check('both tiles use the raised surface and shadow', 'background:var(--float)' in shared
       and 'box-shadow:var(--float-shadow)' in shared, shared[:200])
-check('the list fades out along its bottom edge',
-      re.search(r'#page\{[^}]*mask-image:linear-gradient\(to bottom,transparent,#000 14px,#000 calc\(100% - \d+px\)', page)
-      is not None)
+# The list's bottom edge is a thin line, not a fade: a half-dissolved card
+# above the tiles' band looked like a smear.
+mask = re.search(r'#page\{[^}]*?(?<!-webkit-)mask-image:([^;}]*)', page)
+check('the list fades only at the top, not along its bottom edge',
+      mask is not None and mask.group(1).strip() == 'linear-gradient(to bottom,transparent,#000 14px)',
+      mask and mask.group(1))
+line = re.search(r'\n#page\{border-bottom:1px solid ([^}]*)\}', page)
+check('a thin line marks the bottom of the list, above the tiles\' band',
+      line is not None, line and line.group(0))
 
 # The script: shown with two or more running and no search.
 shown = re.search(r"stopTile\.classList\.toggle\('off', !\(nStop > 1 && !words\.length\)\)", page)

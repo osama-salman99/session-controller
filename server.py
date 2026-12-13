@@ -11256,12 +11256,11 @@ html.ios-app #app,html.ios-app #stopall{bottom:14px}
 
 /* The corner tiles stand in a band of their own along the bottom, and the list
    ends above it, so a tile never sits on a card's Stop or Resume. Over the list
-   at rest, the Claude tile covered the last card's Resume on a tablet. Where the
-   column of cards stops short of the corners (1380px and wider: 100px either
-   side, the tiles take 90) there is nothing under them and the list runs on. */
+   at rest, the Claude tile covered the last card's Resume on a tablet. At every
+   width: from 1120px the cards fill the whole width, so they always reach the
+   corners. */
 html{--dock:calc(32px + 76px + 12px + env(safe-area-inset-bottom))}
 html.ios-home{--dock:calc(14px + 76px + 12px)}
-@media (min-width:1380px){html,html.ios-home{--dock:0px}}
 
 /* The list under the name is the only thing that scrolls. Full window width,
    so the scroll bar runs along the screen's edge rather than the column's, and
@@ -11273,12 +11272,14 @@ html.ios-home{--dock:calc(14px + 76px + 12px)}
   /* --pinned-room is how far up the screen the pinned cards (sign-in, launch
      failures) reach, measured by the page, so the last session can always be
      scrolled clear of them. */
-  /* Faded at the top under the name and along its bottom edge above the tiles'
-     band, so cards run out softly rather than at a hard line; the last one
-     still ends clear of the fade. */
-  -webkit-mask-image:linear-gradient(to bottom,transparent,#000 14px,#000 calc(100% - 24px),transparent 100%);
-  mask-image:linear-gradient(to bottom,transparent,#000 14px,#000 calc(100% - 24px),transparent 100%)}
+  /* Faded at the top under the name. The bottom edge is not faded: a card
+     half dissolved above the tiles' band looked like a smear. */
+  -webkit-mask-image:linear-gradient(to bottom,transparent,#000 14px);
+  mask-image:linear-gradient(to bottom,transparent,#000 14px)}
 #page::-webkit-scrollbar{display:none}
+/* Instead, a thin line marks where the list ends and the tiles' band begins,
+   so the band reads as a bar and a card cut by it looks meant. */
+#page{border-bottom:1px solid color-mix(in srgb,currentColor 12%,transparent)}
 
 /* ── header ───────────────────────────────────────────────────────────── */
 /* Above the list rather than over it. */
