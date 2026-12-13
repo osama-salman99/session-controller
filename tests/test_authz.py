@@ -189,6 +189,11 @@ def main():
         check('an owner answer holds every privilege', s == 200 and stopped[-1] == 's9', (s, stopped))
         s, h, b = request(port, 'GET', '/api/sessions', cookie('osmosis'))
         check('a guest answer holds only its own privileges', s == 403, s)
+        # Anyone but the owner holds plain names only: a "*" or a wildcard row is dropped.
+        for i, held in enumerate((['*'], ['session:*'], ['*', 'home-control:lights'])):
+            ANSWERS[f'wild{i}'] = guest(held)
+            s, h, b = request(port, 'POST', '/api/stop', cookie(f'wild{i}'), body=b'{"session_id": "w"}')
+            check(f'a guest holding {held} cannot stop a session', s == 403 and 'w' not in stopped, (s, stopped))
 
         # The sign-in service restarting: the owner keeps working on the last yes, however old.
         server._signins[key(owner)]['at'] -= 16

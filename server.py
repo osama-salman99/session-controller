@@ -3317,6 +3317,9 @@ def signed_in(cookie):
         asking.set()
 
 
+PLAIN_PRIVILEGE = re.compile(r'[a-z][a-z-]*:[a-z][a-z-]*')
+
+
 def has_privilege(held, need):
     """`*` holds everything; `x:*` asks for any privilege starting with `x:`; else exact."""
     if '*' in held:
@@ -14465,7 +14468,9 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(401, {'ok': False, 'error': 'not signed in'})
             return False
         user, owner, privileges = who
-        held = ['*'] if owner else privileges
+        # Only the owner holds everything. Anyone else keeps only plain "app:action" names, so a
+        # wrong row in the sign-in service ("*", "session:*") can never stand in for the owner.
+        held = ['*'] if owner else [p for p in privileges if PLAIN_PRIVILEGE.fullmatch(p)]
         if has_privilege(held, need):
             return True
         # Signed in, so never back to the login page: that would only send them here again.
