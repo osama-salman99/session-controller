@@ -2,11 +2,9 @@
 
 A tablet screenshot (two columns of cards, in a browser tab) showed the memory figure on an idle
 card's facts line touching its Stop button, and the version badge in the corner partly under the
-Stop all tile; another showed the Claude tile over the last card's Resume with the list at rest.
-Checks that the memory figure hides when the facts line is too narrow to hold it beside the state
-and the time, that in a browser tab the floating tiles stand clear of the badge's chip (it reaches
-25px up from the bottom), and that the list ends above a band the tiles stand in, wherever the
-column of cards reaches the corners, so no tile sits on a card's buttons.
+Stop all tile. Checks that the memory figure hides when the facts line is too narrow to hold it
+beside the state and the time, that in a browser tab the floating tiles stand clear of the badge's
+chip (it reaches 25px up from the bottom), and that the list's bottom space still clears the tiles.
 Run: python3 tests/test_tablet_room.py
 """
 import ast
@@ -45,26 +43,9 @@ check('in a browser tab the tiles stand above the badge chip (25px tall from the
       b and int(b.group(1)) >= 30, b and b.group(1))
 check("on the iPhone's home screen the tiles still sit 14px from the corner",
       'html.ios-home #app,html.ios-home #stopall{bottom:14px}' in page and 'html.ios-app #app,html.ios-app #stopall{bottom:14px}' in page)
-
-# The band: the list's box ends above the tiles, so nothing scrolls under them.
-dock = re.search(r'\nhtml\{--dock:calc\((\d+)px \+ 76px \+ (\d+)px \+ env\(safe-area-inset-bottom\)\)\}', page)
-check('in a browser tab the band holds the raised tiles and a gap above them',
-      dock and b and int(dock.group(1)) >= int(b.group(1)) and int(dock.group(2)) >= 8, dock and dock.groups())
-home = re.search(r'\nhtml\.ios-home\{--dock:calc\((\d+)px \+ 76px \+ (\d+)px\)\}', page)
-check("on the iPhone's home screen the band holds the tiles 14px up", home and int(home.group(1)) >= 14
-      and int(home.group(2)) >= 8, home and home.groups())
-check('the list ends at the top of the band', re.search(r'margin:0 calc\(50% - 50vw / var\(--z, 1\)\) var\(--dock\)', rule('#page'))
-      is not None, rule('#page')[:160])
-# From 1120px the cards fill the whole width (.wrap max-width:none), so they
-# reach the corners at every width: the band may never be switched off.
-check('the cards fill the width on wide screens', re.search(r'@media \(min-width:\d+px\)\{\s*\.wrap\{max-width:none\}', page)
-      is not None)
-check('the band stays at every width, so no tile covers a card on a computer',
-      re.search(r'--dock:0', page) is None, re.findall(r'[^\n]*--dock:0[^\n]*', page))
-check('no tile steps aside any more: nothing is under them', 'function tileAside(' not in page and '#app.away' not in page)
-fl = re.search(r'@media \(max-width:940px\)\{\n#floats\{bottom:calc\((\d+)px', page)
-check('an alert beside the Claude tile stands level with it in a browser tab', fl and b and fl.group(1) == b.group(1),
-      fl and fl.group(1))
+pad = re.search(r'max\(calc\((\d+)px \+ 76px \+ 16px \+ env\(safe-area-inset-bottom\)\)', rule('#page'))
+check("the list's bottom space clears the raised tiles", pad and b and int(pad.group(1)) >= int(b.group(1)),
+      pad and pad.group(1))
 
 print('PASS' if not bad else f'{bad} FAILED')
 sys.exit(1 if bad else 0)

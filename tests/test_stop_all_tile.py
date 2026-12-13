@@ -2,7 +2,7 @@
 
 Stop all used to sit beside the Running heading, and both buttons looked level with the
 background, so they were easy to miss. Checks the heading has no button any more, the tile mirrors the Claude tile,
-shows only with two or more running and no search, and that both tiles sit on a
+shows only with two or more running and no search, steps aside with it, and that both tiles sit on a
 surface lighter than the cards with a shadow in more than one layer.
 Run: python3 tests/test_stop_all_tile.py
 """
@@ -43,7 +43,7 @@ check('Stop all sits in the bottom-left corner, its outer curve on the screen\'s
 check('the Claude tile stays bottom right', 'right:calc(14px' in claude and '22px 22px 48px 22px' in claude, claude[:160])
 check('Stop all is above the version badge\'s tap area', re.search(r'z-index:(\d+)', mine) is not None
       and int(re.search(r'z-index:(\d+)', mine).group(1)) > 2147483000, mine[:160])
-for sel in ('#stopall.off',):
+for sel in ('#app.away', '#stopall.away', '#stopall.off'):
     check(f'{sel} moves down, hides and lets taps through',
           re.search(re.escape(sel) + r'[^{]*\{[^}]*translateY\([^}]*opacity:0;pointer-events:none;visibility:hidden', page)
           is not None)
@@ -80,17 +80,34 @@ for name, block in (('dark', dark), ('light', light)):
     check(f'{name}: the tiles cast a shadow in at least three layers', len(layers) >= 3, sh)
 check('both tiles use the raised surface and shadow', 'background:var(--float)' in shared
       and 'box-shadow:var(--float-shadow)' in shared, shared[:200])
-# The list's bottom edge is a thin line, not a fade: a half-dissolved card
-# above the tiles' band looked like a smear.
+# The list runs to the bottom under the tiles with no fade there: a fade
+# along the bottom looked like a washed-out smear.
 mask = re.search(r'#page\{[^}]*?(?<!-webkit-)mask-image:([^;}]*)', page)
-check('the list fades only at the top, not along its bottom edge',
+check('the list fades only at the top, not along the bottom',
       mask is not None and mask.group(1).strip() == 'linear-gradient(to bottom,transparent,#000 14px)',
       mask and mask.group(1))
-line = re.search(r'\n#page\{border-bottom:1px solid ([^}]*)\}', page)
-check('a thin line marks the bottom of the list, above the tiles\' band',
-      line is not None, line and line.group(0))
+check('no bar or line along the bottom: that space is the corner tiles\'',
+      '--dock' not in page and not re.search(r'#page\{border-bottom', page))
 
-# The script: shown with two or more running and no search.
+# The script: shown with two or more running and no search; steps aside with the Claude tile.
+JS = page[page.index('function tileAside('):]
+JS = JS[:JS.index('\n}\n') + 3]
+code = r'''
+const sets = {app: new Set(), stop: new Set()};
+const mk = k => ({classList: {contains: c => sets[k].has(c), toggle: (c, on) => on ? sets[k].add(c) : sets[k].delete(c)}});
+const tile = mk('app'), stopTile = mk('stop');
+const scroller = {scrollTop: 0, scrollHeight: 2000, clientHeight: 800};
+let tileY = 0;
+''' + JS + r'''
+scroller.scrollTop = 300; tileAside();
+const down = [sets.app.has('away'), sets.stop.has('away')];
+scroller.scrollTop = 20; tileAside();
+console.log(JSON.stringify({down, top: [sets.app.has('away'), sets.stop.has('away')]}));
+'''
+r = subprocess.run(['node', '-e', code], capture_output=True, text=True)
+out = json.loads(r.stdout) if r.returncode == 0 else {'err': r.stderr[-200:]}
+check('scrolling down sends both tiles away', out.get('down') == [True, True], out)
+check('back at the top both come back', out.get('top') == [False, False], out)
 shown = re.search(r"stopTile\.classList\.toggle\('off', !\(nStop > 1 && !words\.length\)\)", page)
 check('it shows only with two or more to stop and no search', shown is not None)
 # Only what a press would really stop counts.

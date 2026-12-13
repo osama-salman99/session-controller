@@ -11254,32 +11254,23 @@ html.ios-app .wrap{position:absolute;top:0;height:calc(var(--app-h, 100vh) / var
 html.ios-app #osmosis-ver{position:absolute;bottom:calc(24px + 100% - var(--app-h, 100vh) / var(--z, 1))}
 html.ios-app #app,html.ios-app #stopall{bottom:14px}
 
-/* The corner tiles stand in a band of their own along the bottom, and the list
-   ends above it, so a tile never sits on a card's Stop or Resume. Over the list
-   at rest, the Claude tile covered the last card's Resume on a tablet. At every
-   width: from 1120px the cards fill the whole width, so they always reach the
-   corners. */
-html{--dock:calc(32px + 76px + 12px + env(safe-area-inset-bottom))}
-html.ios-home{--dock:calc(14px + 76px + 12px)}
-
 /* The list under the name is the only thing that scrolls. Full window width,
    so the scroll bar runs along the screen's edge rather than the column's, and
    cards fade out under the name instead of being cut off at a hard line. */
 #page{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;
-  margin:0 calc(50% - 50vw / var(--z, 1)) var(--dock);
+  margin:0 calc(50% - 50vw / var(--z, 1));
   padding:clamp(16px,2.6vw,26px) calc(50vw / var(--z, 1) - 50%)
-          max(24px, calc(var(--pinned-room,0px) - var(--dock) + 16px));
+          max(calc(32px + 76px + 16px + env(safe-area-inset-bottom)), /* clears the Claude button */
+              calc(var(--pinned-room,0px) + 16px));
   /* --pinned-room is how far up the screen the pinned cards (sign-in, launch
      failures) reach, measured by the page, so the last session can always be
      scrolled clear of them. */
-  /* Faded at the top under the name. The bottom edge is not faded: a card
-     half dissolved above the tiles' band looked like a smear. */
+  /* Faded at the top under the name only. The list runs to the bottom of the
+     screen under the corner tiles, at full strength: a fade along the bottom
+     looked like a washed-out smear. */
   -webkit-mask-image:linear-gradient(to bottom,transparent,#000 14px);
   mask-image:linear-gradient(to bottom,transparent,#000 14px)}
 #page::-webkit-scrollbar{display:none}
-/* Instead, a thin line marks where the list ends and the tiles' band begins,
-   so the band reads as a bar and a card cut by it looks meant. */
-#page{border-bottom:1px solid color-mix(in srgb,currentColor 12%,transparent)}
 
 /* ── header ───────────────────────────────────────────────────────────── */
 /* Above the list rather than over it. */
@@ -11368,9 +11359,11 @@ button{font-family:inherit}
   border:1px solid color-mix(in srgb,var(--ember) 36%,transparent);
   font-size:12px;font-weight:700;letter-spacing:-.01em;line-height:1}
 #stopall svg{width:22px;height:22px}
-/* Stop all steps down out of sight while it has nothing to do, and out of the
-   tap order too. */
-#stopall.off{transform:translateY(calc(100% + 20px + env(safe-area-inset-bottom)));
+/* The tiles step down out of the way while the list scrolls down and come back
+   on the way up and near either end (the rule for floating buttons, as
+   Home Control does it); Stop all also steps away while it has nothing to do.
+   Out of the tap order too once gone. */
+#app.away,#stopall.away,#stopall.off{transform:translateY(calc(100% + 20px + env(safe-area-inset-bottom)));
   opacity:0;pointer-events:none;visibility:hidden;
   transition:transform .24s cubic-bezier(.4,0,.6,1),opacity .2s ease-in,visibility 0s linear .24s}
 /* The logo fills just over half the tile, the share an app mark takes in its
@@ -11383,7 +11376,7 @@ button{font-family:inherit}
 #app:hover svg{transform:rotate(30deg)}
 #stopall:hover,#stopall:focus-visible{border-color:color-mix(in srgb,var(--ember) 64%,transparent);
   box-shadow:var(--float-shadow),0 0 26px color-mix(in srgb,var(--ember) 30%,transparent)}}
-@media (prefers-reduced-motion:reduce){#app,#app svg,#stopall,#stopall.off{transition:none}}
+@media (prefers-reduced-motion:reduce){#app,#app.away,#app svg,#stopall,#stopall.away,#stopall.off{transition:none}}
 .outline.warn{color:color-mix(in srgb,var(--ember) 66%,var(--text));
   background:color-mix(in srgb,var(--ember) 13%,transparent);
   border-color:color-mix(in srgb,var(--ember) 34%,transparent)}
@@ -12027,7 +12020,7 @@ dialog .actions button.danger:hover{background:var(--ember);
    instead left the card floating halfway up a phone screen. A single card is
    centred on the tile's height; more than one grow upward from its bottom. */
 @media (max-width:940px){
-#floats{bottom:calc(32px + env(safe-area-inset-bottom));min-height:76px;justify-content:center;
+#floats{bottom:calc(14px + env(safe-area-inset-bottom));min-height:76px;justify-content:center;
   padding-right:calc(14px + 76px + 10px + env(safe-area-inset-right))}}
 @media (max-width:940px){html.ios-home #floats{bottom:14px}}
 /* Beside the tile the lowest card is its twin: the same height, and the same
@@ -13965,7 +13958,7 @@ function afterOpening(fn) {
 // since the rows are measured mid-move then.
 const PLACE = 'sessions-place', PLACE_FOR = 3600e3;
 const scroller = document.getElementById('page');
-let placed = false, keptAt = 0, keepT = 0, openingOver = false;
+let placed = false, keptAt = 0, keepT = 0, openingOver = false, tileY = 0;
 afterOpening(() => { openingOver = true; });
 function topRow() {
   const top = scroller.getBoundingClientRect().top;
@@ -13998,8 +13991,23 @@ function placeBack() {
   const el = p.row && [...list.children].find(x => x.dataset.id === p.row.id && !x.classList.contains('leaving'));
   if (el) scroller.scrollTop += el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - p.row.off;
   else scroller.scrollTop = p.y;
+  tileY = scroller.scrollTop;   // the list put back where it was is not a scroll down
+}
+// The corner tiles go away after 12 px of scrolling down and comes back after 12 px up,
+// or within 40 px of the top or the end, where nothing scrolls under it any more.
+const tile = document.getElementById('app');
+function tileAside() {
+  const y = scroller.scrollTop, end = scroller.scrollHeight - scroller.clientHeight;
+  let away = tile.classList.contains('away');
+  if (y < 40 || y > end - 40) { away = false; tileY = y; }
+  else if (y - tileY > 12) { away = true; tileY = y; }
+  else if (tileY - y > 12) { away = false; tileY = y; }
+  else if (away ? y > tileY : y < tileY) tileY = y;
+  tile.classList.toggle('away', away);
+  stopTile.classList.toggle('away', away);
 }
 scroller.addEventListener('scroll', keepPlaceSoon, {passive: true});
+scroller.addEventListener('scroll', tileAside, {passive: true});
 addEventListener('pagehide', keepPlace);
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) return;
