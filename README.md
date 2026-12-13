@@ -3,9 +3,9 @@
 Resume and stop Claude Code sessions on your server from a phone.
 
 It runs at `session.<your domain>`, behind the shared `osmosis_sso` login of
-[auth-core](https://github.com/osama-salman99/auth-core)'s sign-in service.
+[auth-core](https://github.com/<owner>/auth-core)'s sign-in service.
 
-## What it is
+## What it does
 
 A single-file Python HTTP server on the host, next to a Coder workspace container where the sessions run. It lists every Claude session
 that has been `/rename`d, shows which are running and how much context each is
@@ -40,7 +40,7 @@ call. So the whole scraping layer is gone:
 ## How it works
 
 **Names → ids.** A renamed session writes a `custom-title` record into its own
-transcript. One `grep -H` across `~/.claude/projects/-home-coder/*.jsonl` pulls
+transcript. One `grep -H` across the workspace's `~/.claude/projects/<project>/*.jsonl` pulls
 just those lines out in a single round trip — that index is the only
 name→id mapping there is now that nothing drives the TUI's session picker.
 
@@ -124,13 +124,13 @@ release; a deployer installs it and restarts the unit. The pty launcher is embed
 stamps the badge `dev-<sha>*` so a hand-pushed build is never mistaken for a
 released one.
 
-Layout on the server:
+What goes on the server:
 
-| path | what |
+| file | what |
 |---|---|
-| `/opt/session-controller/` | `server.py`, `server.log` |
-| `/etc/systemd/system/session-controller.service` | the unit (port 8221) |
-| `/etc/caddy/Caddyfile` | the `session.<your domain>` vhost (`caddy-vhost.conf`) |
+| `server.py` | the whole service, in an install folder of your choice (the unit and `deploy.sh` use `/opt/session-controller/`) |
+| `systemd/session-controller.service` | the unit (port 8221, run as root for `docker exec`) |
+| `caddy-vhost.conf` | the `session.<your domain>` site for the reverse proxy |
 
 TLS is the shared Cloudflare origin certificate, not ACME, so the vhost is valid
 before DNS for it exists.
@@ -152,15 +152,35 @@ Environment variables, e.g. in a file the unit loads:
 | `AUTH_ME_URL` | Where the sign-in service answers who a login cookie belongs to (default `http://127.0.0.1:8209/api/me`) |
 | `CONTAINER_HOME` | The workspace user's home folder in the container (default `/home/coder`) |
 | `MIN_AVAILABLE_MB`, `MIN_CONTAINER_HEADROOM_MB` | Memory that must be free before a launch (default 500 and 600) |
-| `CLAIMS_DIR` | Optional board of what each session waits on (shows On hold) |
-| `AUTH_ME_URL` | Where guests' privileges are asked (default `http://127.0.0.1:8209/api/me`) |
-| `HEALTH_PORT_FILE` | Optional: where the usage strip's source says which port serves |
+| `CLAIMS_DIR` | Optional board of what each session waits on (shows On hold; default `~/.claude/shared/claims` in the container) |
+| `AUTH_URL` | The sign-in page signed-out browsers are sent to (default `https://auth.<domain>/`) |
+| `LOG_FILE`, `ALERTS_FILE`, `LIMIT_FILE` | Its log, its alerts and its usage-limit waits (default: files in `/opt/session-controller/`) |
+| `COMPACT_LOCK` | A lock file shared with an hourly compaction job, if you run one (default under `~/.claude/shared/` in the container) |
+| `HEALTH_PORT_FILE` | Optional: a file holding the port the health page serves on, for the usage strip (default 8200 when absent) |
 | `PORT` | Default 8221 |
 
 Every session started here runs with `--dangerously-skip-permissions`: nobody is at its terminal to answer a
 permission prompt.
 
+## Running it
+
+You need Python 3 (standard library only, nothing to install), Docker, and a running workspace container with
+Claude Code signed in. On the host:
+
+```bash
+git clone https://github.com/<owner>/session-controller
+cd session-controller
+CONTAINER=<workspace container> BASE_DOMAIN=example.org LOG_FILE=./server.log python3 server.py
+```
+
+It listens on `127.0.0.1:8221` only; put a reverse proxy with TLS in front of it. Each test runs on its own,
+for example `python3 tests/test_route_table.py`; the release workflow lists the ones it runs.
+
 ## Not done here
 
 * **Send a message to a running session** and **Restart all** are gone with the
   scraping layer. If they return it will be through a supported interface.
+
+## Licence
+
+MIT, see LICENSE.
