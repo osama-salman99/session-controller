@@ -209,9 +209,20 @@ jobs:
       # A card about to move shows a bar that runs out when it moves.
       - name: A card about to move shows its countdown
         run: python3 tests/test_move_countdown.py
-      # The Claude tile steps aside while the list scrolls down, so it never covers a Stop or Resume.
-      - name: Test the Claude tile steps aside
-        run: python3 tests/test_tile_steps_aside.py
+      # On a tablet nothing runs into anything else, and the corner tiles stand in a strip below the list.
+      - name: Test nothing collides on a tablet
+        run: python3 tests/test_tablet_room.py
+      # Tests that were written but never ran here.
+      - name: Test an oddly shaped request gets an answer
+        run: python3 tests/test_body_shape.py
+      - name: Test only Health's name lookup gets in without a login
+        run: python3 tests/test_loopback_names.py
+      - name: Test helpers pause before a restart
+        run: python3 tests/test_pause_helpers_for_restart.py
+      - name: Test a restart spares working helpers
+        run: python3 tests/test_restart_spares_helpers.py
+      - name: Test a title starting with a dash is kept
+        run: python3 tests/test_title_with_dash.py
       # Stop all is a raised tile in the bottom-left corner, the Claude tile's twin.
       - name: Test the Stop all tile
         run: python3 tests/test_stop_all_tile.py
