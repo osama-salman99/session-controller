@@ -9,10 +9,10 @@ Type=simple
 # container. Binds 127.0.0.1:8221 only; Caddy terminates TLS for
 # session.<your domain> and proxies here.
 ExecStart=/usr/bin/python3 /opt/session-controller/server.py
-# SSO_SIGNING_KEY, ADMIN_USERNAME and BASE_DOMAIN, shared with the other apps: this
-# service validates the osmosis_sso cookie, it never checks a password. Its own settings
-# (CONTAINER and the rest, see the README) in the second file.
-EnvironmentFile=/root/.secrets/admin-auth.env
+# BASE_DOMAIN only, shared with the other apps (not a secret): the sign-in service checks
+# every osmosis_sso cookie, so this service holds no signing key and never checks a password.
+# Its own settings (CONTAINER and the rest, see the README) in the second file.
+EnvironmentFile=/etc/osmosis/site.env
 EnvironmentFile=-/root/.secrets/session-controller.env
 Restart=on-failure
 RestartSec=5
