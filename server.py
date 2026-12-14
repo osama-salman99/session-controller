@@ -12140,6 +12140,76 @@ i.g::after { content: ""; position: absolute; top: 0; bottom: 0; left: -200%; wi
     animation: ghost 1.6s linear infinite; }
 @keyframes ghost { to { transform: translateX(66.667%); } }
 @media (prefers-reduced-motion: reduce) { i.g::after { animation: none; } }
+
+/* ── a wide screen: a tablet either way up, a computer ────────────────────
+   No thumb to reach for and a header with room in it, so the Claude app and
+   Stop all stand beside + New. In the corners they lay over the cards, on a
+   Resume button more often than not. "html:root" because the home-screen rules
+   near the top are as strong. */
+@media (min-width:1001px),(min-width:700px) and (min-height:481px){
+  .mark{line-height:44px}   /* as tall as the buttons, so they share one centre line */
+  #new{width:92px;justify-content:center;padding:0}
+  html:root #app,html:root #stopall{bottom:auto;height:44px;border-radius:14px;box-shadow:none;
+    top:calc(clamp(20px,4vw,44px) + env(safe-area-inset-top))}
+  html:root #app{width:44px;right:calc(clamp(14px,3.4vw,40px) + 92px + 8px + env(safe-area-inset-right))}
+  #app svg{width:26px;height:26px}
+  html:root #stopall{width:112px;left:auto;flex-direction:row;gap:7px;font-size:14px;
+    right:calc(clamp(14px,3.4vw,40px) + 92px + 8px + 44px + 8px + env(safe-area-inset-right))}
+  #stopall svg{width:15px;height:15px}
+  /* Nothing scrolls under them, so they stay put; Stop all still goes when it has nothing to stop. */
+  #app.away,#stopall.away:not(.off){transform:none;opacity:1;pointer-events:auto;visibility:visible}
+  #stopall.off{transform:none}
+  #page{padding-bottom:max(calc(48px + env(safe-area-inset-bottom)),calc(var(--pinned-room,0px) + 16px))}
+  #floats,body:has(#stopall:not(.off)) #floats{padding:0 14px;min-height:0}
+  #signin:has(+ #alerts:empty) .alert,#alerts .alert:last-child{min-height:0;border-bottom-left-radius:14px}
+}
+
+/* ── a phone held sideways ────────────────────────────────────────────────
+   Wide and very short, held in two hands and mostly tapped with the right
+   thumb. Stacked, the name, the rings and the search filled the screen and one
+   card showed. So what is looked at stands on the left (name, search, rings),
+   the cards fill the middle, and the buttons stand in a column at the right
+   edge: the Claude app lowest, + New over it, Stop all at the top, away from
+   where the thumb rests. Last in the sheet, so it wins over the widths above. */
+@media (orientation:landscape) and (min-width:560px) and (max-width:1000px) and (max-height:480px){
+  html:root .wrap{position:absolute;top:0;bottom:0;height:auto;width:auto;max-width:none;margin:0;
+    left:max(14px,env(safe-area-inset-left));right:max(14px,env(safe-area-inset-right));
+    display:grid;grid-template-columns:280px minmax(0,1fr) 60px;grid-template-rows:auto auto auto minmax(0,1fr);
+    column-gap:14px}
+  header{display:contents}
+  .head{grid-area:1/1;padding-top:12px}
+  .mark{font-size:24px;line-height:32px}
+  #find{grid-area:2/1;margin-top:8px;max-width:none;height:44px}
+  .quota,.ghost .quota{grid-area:3/1;margin-top:10px}
+  .quota .rings{padding:12px 4px}
+  #page{grid-area:1/2/-1/3;margin:0;
+    padding:12px 0 max(calc(16px + env(safe-area-inset-bottom)),calc(var(--pinned-room,0px) + 16px))}
+  #list{gap:8px;grid-template-columns:minmax(0,1fr)}
+  .row{padding:11px 14px}
+  .row.compact{grid-column:1/-1;padding-top:8px;padding-bottom:8px}
+  .tools{grid-area:1/3/-1/4;align-self:end;margin-bottom:calc(10px + 60px + 10px + env(safe-area-inset-bottom))}
+  #new{width:60px;height:60px;padding:0;justify-content:center;border-radius:18px;font-size:13.5px}
+  html:root #app,html:root #stopall{width:60px;height:60px;left:auto;right:max(14px,env(safe-area-inset-right));
+    border-radius:18px;box-shadow:none}
+  html:root #app{bottom:calc(10px + env(safe-area-inset-bottom))}
+  #app svg{width:32px;height:32px}
+  html:root #stopall{top:12px;bottom:auto;font-size:11.5px}
+  #app.away,#stopall.away:not(.off){transform:none;opacity:1;pointer-events:auto;visibility:visible}
+  #stopall.off{transform:none}
+  /* Messages stand over the foot of the cards, never over the buttons. */
+  html:root #floats,html:root body:has(#stopall:not(.off)) #floats{min-height:0;max-width:none;margin:0;padding:0;
+    left:calc(max(14px,env(safe-area-inset-left)) + 280px + 14px);
+    right:calc(max(14px,env(safe-area-inset-right)) + 60px + 14px);
+    bottom:calc(10px + env(safe-area-inset-bottom))}
+  #signin:has(+ #alerts:empty) .alert,#alerts .alert:last-child{min-height:0;border-bottom-left-radius:14px}
+  /* A question by the thumb; the one with a field at the top, over the keyboard. */
+  dialog{margin:auto max(14px,env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) auto;
+    max-height:calc(100dvh - 20px - env(safe-area-inset-bottom));overflow:auto}
+  #newdlg{margin-top:10px;margin-bottom:auto}
+  dialog .body{padding-top:16px}
+  dialog .actions{padding:14px 22px 16px}
+  #newtitle{margin-top:6px}
+}
 /* Big monitors and TVs: the page grows as a whole to fill the screen. Under zoom,
    vw and vh still measure the real screen, so any size taken straight from them is divided by --z. */
 html{--z:1}
