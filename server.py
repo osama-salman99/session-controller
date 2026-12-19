@@ -327,13 +327,23 @@ def pick_model(pin, last, picked=(None, None)):
 
 def session_model(session_id):
     """(model, effort) of the session's last real turn, read like the card's
-    chip (CTX_AWK over the transcript's tail); (None, None) if unknown."""
+    chip (CTX_AWK over the transcript's tail); (None, None) if unknown.
+
+    An effort the session set for itself counts as unknown: a session can start
+    a skill named effort-<level>, which holds until its turn ends. Kept across a
+    restart, that level would have stayed for good. The whole transcript is
+    searched for it, because a long turn pushes it out of the tail.
+    """
     if not SESSION_ID_RE.match(session_id or ''):
         return None, None
     path = shlex.quote(f'{PROJECT_DIR}/{session_id}.jsonl')
-    r = docker_exec('sh', '-c', f"tail -c {CTX_TAIL_BYTES} {path} 2>/dev/null | awk '{CTX_AWK}'",
-                    timeout=30)
-    return parse_model_lines(r.stdout.splitlines() if r.returncode == 0 else [])
+    r = docker_exec('sh', '-c', f"tail -c {CTX_TAIL_BYTES} {path} 2>/dev/null | awk '{CTX_AWK}'; "
+                    f"grep -ao '\"skill\":\"effort-[a-z]*\"' {path} 2>/dev/null | tail -n 1", timeout=30)
+    lines = r.stdout.splitlines() if r.returncode == 0 else []
+    model, effort = parse_model_lines(lines)
+    if effort and f'"skill":"effort-{effort}"' in lines:
+        effort = None
+    return model, effort
 
 
 def parse_model_lines(lines):

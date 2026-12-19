@@ -68,6 +68,14 @@ def turn(model, effort, tokens=1000):
     return json.dumps(rec, separators=(',', ':'))
 
 
+def steer(level, before='high'):
+    """The session raising or lowering its own effort for the rest of the turn."""
+    rec = json.loads(turn('claude-opus-5-5', before))
+    rec['message']['content'] = [{'type': 'tool_use', 'id': 'toolu_1', 'name': 'Skill',
+                                  'input': {'skill': f'effort-{level}'}}]
+    return json.dumps(rec, separators=(',', ':'))
+
+
 def dbg(*events):
     """A debug log: 'launch:<model>' is the launch's own set_model line,
     'model:<id>' a pick from the app, 'effort:<level>' an effort pick."""
@@ -131,6 +139,19 @@ cases = [
      lambda: launch(SID, [turn('claude-opus-5', 'medium')]), ('claude-opus-5-5', 'high')),
     ('an Opus session at max effort keeps max',
      lambda: launch(SID, [turn('claude-opus-5-5', 'max')]), ('claude-opus-5-5', 'max')),
+    ('an effort the session raised itself ends with a restart',
+     lambda: launch(SID, [steer('xhigh'), turn('claude-opus-5-5', 'xhigh')]), ('claude-opus-5-5', 'high')),
+    ('also when the raise is far behind the end of a long turn',
+     lambda: launch(SID, [steer('xhigh')] + [turn('claude-opus-5-5', 'xhigh')] * 6000),
+     ('claude-opus-5-5', 'high')),
+    ('a Fable session that lowered its own effort gets the pin effort back',
+     lambda: launch(SID, [steer('medium'), turn('claude-fable-5-2', 'medium')]), ('claude-fable-5-2', 'high')),
+    ('max picked before the session stepped down for one turn stays',
+     lambda: launch(SID, [steer('medium', 'max'), turn('claude-opus-5-5', 'max')]), ('claude-opus-5-5', 'max')),
+    ('an effort picked by hand beats one the session set itself',
+     lambda: launch(SID, [steer('xhigh'), turn('claude-opus-5-5', 'xhigh')],
+                    {f'{SID}.debug': dbg('launch:claude-opus-5-5', 'effort:xhigh')}),
+     ('claude-opus-5-5', 'xhigh')),
     ('no transcript means the pin', lambda: launch(SID), ('claude-opus-5-5', 'high')),
     ('a new session gets the pin', lambda: launch(''), ('claude-opus-5-5', 'high')),
     # From the picks in the debug log, which the last turn cannot show.
