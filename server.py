@@ -11264,18 +11264,6 @@ html.ios-app .wrap{position:absolute;top:0;height:calc(var(--app-h, 100vh) / var
 html.ios-app #osmosis-ver{position:absolute;bottom:calc(24px + 100% - var(--app-h, 100vh) / var(--z, 1))}
 html.ios-app #app,html.ios-app #stopall{bottom:14px}
 
-/* Tablet and desktop: ensure the version badge is visible. The shared osmosis-badge.js
-   script provides the styling, but add a fallback to ensure visibility. */
-@media not (display-mode:standalone){#osmosis-ver{position:fixed;left:0;bottom:0;z-index:2147483000;
-  margin:env(safe-area-inset-bottom, 0px) 0 0 0;
-  padding:2px 5px;border-top-right-radius:4px;background:#fff;border-top:1px solid rgba(0,0,0,.12);
-  border-right:1px solid rgba(0,0,0,.12);box-shadow:0 -1px 3px rgba(0,0,0,.06);
-  font:600 10px/1.2 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.02em;
-  color:#116329}#osmosis-ver.stale{color:#d1242f}
-  @media (prefers-color-scheme:dark){#osmosis-ver{background:#161B22;border-top-color:rgba(255,255,255,.14);
-    border-right-color:rgba(255,255,255,.14);box-shadow:none;color:#3fb950}#osmosis-ver.stale{color:#f87171}}
-}}
-
 /* The list under the name is the only thing that scrolls. Full window width,
    so the scroll bar runs along the screen's edge rather than the column's, and
    cards fade out under the name instead of being cut off at a hard line. */

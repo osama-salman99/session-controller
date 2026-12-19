@@ -66,6 +66,9 @@ for rule in ['html.ios-app body{height:calc(var(--app-h, 100vh) / var(--z, 1))}'
              'html.ios-app .wrap{position:absolute;top:0;height:calc(var(--app-h, 100vh) / var(--z, 1))',
              'html.ios-app #osmosis-ver{position:absolute;bottom:calc(24px + 100% - var(--app-h, 100vh) / var(--z, 1))}']:
     check('layout uses the screen height: ' + rule.split('{')[0], rule in css, '')
+# The tag's look comes from the shared script alone; the page only moves it in the iPhone app.
+own = [l for l in css.splitlines() if '#osmosis-ver' in l and '{' in l and not l.startswith('html.ios-')]
+check('the page has no look of its own for the version tag', not own, own)
 
 print('FAILED' if bad else 'all passed')
 sys.exit(1 if bad else 0)
