@@ -11552,6 +11552,11 @@ main{padding-bottom:72px}
 .row.compact .ctxbig.none,.row.compact .ctxbig.compacted{font-size:12px;font-weight:500}
 .row.compact .gauge{width:40px;justify-self:end;margin:6px 12px 0 12px;height:3px}
 .row.compact .gauge i{box-shadow:none}
+/* The narrowest phones, or one set to larger text: the time gives up its clock
+   and the figure some of its margin, so the words fit instead of being cut. */
+@media (max-width:339.98px){
+  .row.compact .when svg{display:none}
+  .row.compact .ctxbig,.row.compact .gauge{margin-left:6px;margin-right:6px}}
 /* A live short row (a helper) shows its memory under the number, in the
    gauge's place: sharing the number's cell drew the dash through "MB". */
 @media (min-width:560px){
