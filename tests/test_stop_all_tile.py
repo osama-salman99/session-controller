@@ -71,8 +71,8 @@ def rgb(v):
 
 
 f = rgb(var(dark, 'float'))
-g = rgb(var(dark, 'glass'))
-check('in the dark the tiles are lighter than the old glass (higher reads lighter)',
+g = rgb(var(dark, 'card'))
+check('in the dark the tiles are lighter than the cards (higher reads lighter)',
       f is not None and g is not None and sum(f) > sum(g) + 30, (f, g))
 for name, block in (('dark', dark), ('light', light)):
     sh = var(block, 'float-shadow')

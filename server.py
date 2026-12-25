@@ -11101,7 +11101,7 @@ PAGE = r"""<!doctype html>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <!-- The page's own background, before anything else arrives, so iOS never shows a blank light frame while it opens. -->
-<style>html{background:#190D07}@media (prefers-color-scheme: light){html{background:#FBF1EC}}</style>
+<style>html{background:#190D07}@media (prefers-color-scheme: light){html{background:#F3E1D7}}</style>
 <!-- The list and the plan usage are asked for first, while the opening script, the stylesheets and the rest of the
      page are still on their way. The start-up code at the end takes these answers (same options as its own calls, so
      a signed-out 401 still sends the page to the sign-in). -->
@@ -11160,7 +11160,7 @@ document.write('<script src="' + osmosisRoot + '/osmosis-start.js?2"><\/script>'
   look();
 })();
 </script>
-<meta name="theme-color" content="#FBF1EC" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#F3E1D7" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#190D07" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="/manifest.json">
@@ -11178,90 +11178,78 @@ document.write('<script src="' + osmosisRoot + '/osmosis-start.js?2"><\/script>'
 <script src="/usage.js" defer></script>
 <style>
 /* ── Atmosphere ───────────────────────────────────────────────────────────
-   A start page of glass tiles on a field of coloured light
-   floating on it, one light per service; the sign-in page is that room with a
-   single tile, and the media library is it laid out to be worked in. This page
-   is one of the tiles on that launcher, so it is the same room again — same
-   night, same Manrope, same glass — with a card per session instead of a card
-   per service.
+   A dark warm page with a faint field of coloured light behind it, and three
+   levels standing on it, each a visible step from the last: the page, the cards
+   (the usage, the search field, a card per session), and what is raised over
+   the cards (the corner tiles, dialogs, messages). A card is a solid surface,
+   not see-through glass: glass 3% lighter than the page ran into it.
 
-   The launcher gives every service a colour and this one's is burnt orange, so
-   the field here is violet against orange: the launcher's Coder violet, a
-   rust of this page's own, and that orange. What makes a field read as light
-   rather than as a wash is the hue spread between neighbours, so the three are
-   cycled and no two adjacent pools share a hue — three oranges would collapse
-   into one flat orange.
+   Shapes: a capsule means a state. A plain fact (a time, a model, a count) is a
+   muted icon and its value with nothing around it. Controls are rounded 12,
+   cards 18, what is raised 22.
 
-   Colour still means state, and each hue still has exactly one job — the jobs
-   are unchanged, the hues are now the launcher's own:
+   Colour means state, and each hue has exactly one job:
 
      orange  you pressed something and it is happening — the primary button,
              the focus ring, the starting card, the letters a search matched.
              Never a state a session reached on its own.
-     green   running. Idle and busy are the same green; busy pulses.
-             Activity is carried by motion, not by a second colour.
-     amber   the context window is filling up.
+     green   running, and ready for you.
+     amber   busy, on hold, and the context window filling up.
      ember   something failed — and the button that stops a running session,
              which is the one action that takes something away.
-     violet  unlit: not running. The card is still there, its light is not.
-
-   Most visits happen on a phone, so the touch build is not the desktop one
-   shrunk: it drops hover, turns the resting light up to compensate, presses
-   under the thumb, and gives up backdrop blur to save the battery. Every such
-   departure is marked "Touch:" below. */
+     grey    not running: a plain card, no tint, no lit dot. */
 :root{
   --night:#190D07; --text:#F7EDE7; --soft:#BB9D8D;
   --rose:var(--brand);    /* this service's colour, from /brand.css (its icon's burnt orange) — interaction */
-  --violet:#7C5CFF;  /* launcher's Coder — the cold end of the family */
-  --orchid:#C9593D;  /* this page's own third hue, so the field is a family */
-  --live:#55C157;    /* launcher's Home — a running session */
-  --amber:#FFA426;   /* launcher's Media — the context window filling */
-  --ember:#FF5A3C;   /* launcher's Age — a failure, and what stops a session */
-  --deep:#2F1000;    /* the dark the rose is mixed into for solid fills */
+  --violet:#7C5CFF;  /* the cold end of the light field, and a shell */
+  --orchid:#C9593D;  /* the field's third hue, so its neighbours differ */
+  --live:#55C157;    /* a running session */
+  --amber:#FFA426;   /* busy, and the context window filling */
+  --ember:#FF5A3C;   /* a failure, and what stops a session */
   --on-rose:#190D07; /* text on those fills: ink here, white by day */
-  --glass:rgba(39,21,10,.88);   /* what floats over the page rather than on it */
-  /* The two corner tiles stand above the page: a surface lighter than any card
-     (in the dark, higher reads lighter), a lit top edge and a shadow in three
-     layers from one light above. On the old glass, the cards' own brown, they
-     looked level with the page. */
-  --float:rgba(70,41,24,.96);
-  --float-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 1px 2px rgba(0,0,0,.5),
+  /* The surfaces, deepest to highest; the page itself is --night. Each is at
+     least 1.2:1 against the one under it, and --line frames a card at 1.5. */
+  --card:rgb(56,37,27);
+  --card-hi:rgb(65,44,33);      /* a card under the pointer or a finger */
+  --float:rgb(78,51,36);
+  --well:rgba(0,0,0,.2);        /* sunk into a card or a dialog: a field, a track */
+  --lift:255,255,255;           /* lines and faint fills: light by night, ink by day */
+  --line:rgba(var(--lift),.15);
+  --card-shadow:0 1px 2px rgba(0,0,0,.3),0 4px 12px rgba(0,0,0,.18);
+  /* Raised: a lit top edge and a shadow in three layers from one light above. */
+  --float-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 1px 2px rgba(0,0,0,.5),
     0 8px 18px rgba(0,0,0,.45),0 24px 52px rgba(0,0,0,.65);
-  /* The cards' glass and the lines and faint fills on it: white light on the
-     night, ink on the morning, so one stylesheet serves both. */
-  --lift:255,255,255;
-  --card:rgba(255,255,255,.045);
-  --card-hi:rgba(255,255,255,.07);
-  --card-touch:rgba(39,21,10,.42);
-  --card-touch-hi:rgba(52,28,14,.52);
   --scrim:rgba(14,6,3,.72);
-  --bad-pane:rgba(44,20,26,.9);
-  --shadow:rgba(0,0,0,.5);
-  --glow:1;          /* how strongly each card's state light shows through */
-  --field-opacity:.5;
+  --lit:0;           /* how strongly a card is tinted by its state */
+  --field-opacity:.42;
+  /* Type: five sizes. 12 units and tile labels, 13 facts, 15 names in a short
+     row, headings and buttons, 17 a running session's name, 28 the page's.
+     Weights: 500, 600, and 800 for the page's name alone. */
+  --f-unit:12px; --f-fact:13px; --f-text:15px; --f-name:17px; --f-page:28px;
+  --r-control:12px; --r-card:18px; --r-raised:22px;
+  /* Motion: one scale, one curve in, one curve out, no overshoot. */
+  --press:.11s; --quick:.18s; --move:.28s;
+  --ease:cubic-bezier(.2,.8,.2,1); --leave:cubic-bezier(.4,0,1,1);
   color-scheme:light dark;
 }
-/* When the phone is set to light, the same room by day: a pale peach floor,
-   thin white glass so each card's state light still shows, ink for text and
-   lines, and the state colours a shade deeper so they read on white. */
+/* When the phone is set to light, the same room by day: a peach floor deep
+   enough for near-white cards to stand on, ink for text and lines, and the
+   state colours a shade deeper so they read on white. */
 @media (prefers-color-scheme:light){
   :root{
-    --night:#FBF1EC; --text:#28160B; --soft:#72584A;
+    --night:#F3E1D7; --text:#28160B; --soft:#6B5143;
     --rose:var(--brand-ink); --live:#2F9E3C; --ember:#E0402A; --on-rose:#fff;
-    --glass:rgba(255,255,255,.94);
-    --float:rgba(255,255,255,.98);
-    --float-shadow:inset 0 1px 0 #fff,0 1px 2px rgba(79,33,0,.16),
-      0 8px 18px rgba(79,33,0,.14),0 24px 52px rgba(79,33,0,.26);
+    --card:rgb(255,252,250);
+    --card-hi:rgb(255,255,255);
+    --float:rgb(255,255,255);
+    --well:rgba(104,50,14,.07);
     --lift:68,28,2;
-    --card:rgba(255,255,255,.4);
-    --card-hi:rgba(255,255,255,.6);
-    --card-touch:rgba(255,255,255,.46);
-    --card-touch-hi:rgba(255,255,255,.64);
-    --scrim:rgba(58,27,9,.3);
-    --bad-pane:rgba(255,241,238,.96);
-    --shadow:rgba(79,33,0,.16);
-    --glow:1.6;
-    --field-opacity:.55;
+    --line:rgba(var(--lift),.2);
+    --card-shadow:0 1px 2px rgba(79,33,0,.1),0 5px 14px rgba(79,33,0,.08);
+    --float-shadow:inset 0 1px 0 #fff,0 1px 2px rgba(79,33,0,.18),
+      0 8px 18px rgba(79,33,0,.16),0 24px 52px rgba(79,33,0,.28);
+    --scrim:rgba(58,27,9,.36);
+    --field-opacity:.3;
   }
 }
 *{box-sizing:border-box}
@@ -11274,7 +11262,7 @@ html{background:var(--night)}
 body{
   background:var(--night);color:var(--text);
   font-family:'Manrope',system-ui,-apple-system,sans-serif;
-  font-weight:300;font-size:15px;line-height:1.5;
+  font-weight:500;font-size:var(--f-text);line-height:1.5;
   -webkit-font-smoothing:antialiased;
   position:relative;overflow-x:hidden;
   /* Touch: dvh, so hiding the iOS address bar doesn't leave the layout short
@@ -11292,8 +11280,8 @@ body{
 }
 
 /* ── the light field ─────────────────────────────────────────────────────
-   Seven sources at the launcher's own positions and mix levels, in this
-   page's family. */
+   Seven sources in this page's family, faint: colour for the room, never enough
+   to eat the step between the page and a card. */
 .field{
   position:fixed;inset:-25%;z-index:0;pointer-events:none;
   background:
@@ -11379,40 +11367,27 @@ header{flex:none;display:flex;align-items:flex-start;justify-content:space-betwe
 html.ios-app header{padding-top:calc(clamp(20px,4vw,44px) + max(env(safe-area-inset-top), var(--safe-top-last, 0px)) + 1.75rem)}
 /* The title also shows and hides the sign-in card; a press dips it slightly. */
 #mark{cursor:pointer;user-select:none;-webkit-user-select:none;
-  -webkit-tap-highlight-color:transparent;transition:opacity .15s ease}
+  -webkit-tap-highlight-color:transparent;transition:opacity var(--press) var(--ease)}
 #mark:active{opacity:.6}
-.mark{font-size:clamp(26px,5vw,40px);font-weight:800;letter-spacing:-.035em;
+.mark{font-size:var(--f-page);font-weight:800;letter-spacing:-.03em;
   margin:0}
 .head{min-width:0}
 
-/* + New is a glass chip in shape; .add lights it in Resume's orange, since
-   starting a session and resuming one are the same kind of action. */
+/* + New: the page's one filled button. */
 button{font-family:inherit}
-.outline{flex:none;margin-top:0;
+.outline{flex:none;
   display:inline-flex;align-items:center;height:44px;padding:0 16px;
-  border-radius:14px;cursor:pointer;touch-action:manipulation;
-  font-size:14px;font-weight:500;color:var(--soft);
-  background:rgba(var(--lift),.04);
-  border:1px solid rgba(var(--lift),.10);
-  transition:color .22s ease,border-color .22s ease,background .22s ease}
-@media (hover:hover) and (pointer:fine){
-.outline:hover,.outline:focus-visible{color:var(--text);
-  border-color:color-mix(in srgb,var(--rose) 50%,transparent);
-  background:rgba(var(--lift),.07)}}
+  border-radius:var(--r-control);cursor:pointer;touch-action:manipulation;
+  font-size:var(--f-text);font-weight:600;letter-spacing:-.01em;
+  border:1px solid transparent;
+  transition:background var(--quick) var(--ease),transform var(--press) var(--ease)}
 
-/* Stop all wears the same ember as each card's Stop, so the two read as one
-   action at two sizes. */
 .tools{flex:none;display:flex;gap:8px}
 /* The brand colour itself, not darkened: mixed toward the deep brown the dark
    ink on it read at 4.2:1, under the 4.5 text needs; on the brand it is 5.0. */
-.outline.add{color:var(--on-rose);font-weight:700;
-  background:var(--rose);
-  border-color:color-mix(in srgb,var(--rose) 70%,transparent)}
+.outline.add{color:var(--on-rose);background:var(--rose)}
 @media (hover:hover) and (pointer:fine){
-.outline.add:hover,.outline.add:focus-visible{color:var(--on-rose);
-  background:var(--rose);border-color:var(--rose);
-  box-shadow:0 0 26px color-mix(in srgb,var(--rose) 40%,transparent)}}
-.outline[hidden]{display:none}
+.outline.add:hover{background:color-mix(in srgb,var(--rose) 88%,var(--text))}}
 /* Opens the Claude app (its Code tab on the phone), where these sessions are
    driven from. claude:// is the app's own link scheme on iOS, Android, macOS
    and Windows. Claude's own logo (the same drawing as Health's Claude tab),
@@ -11435,14 +11410,12 @@ button{font-family:inherit}
   text-decoration:none;-webkit-tap-highlight-color:transparent;
   touch-action:manipulation;
   background:var(--float);
-  -webkit-backdrop-filter:blur(18px) saturate(150%);
-  backdrop-filter:blur(18px) saturate(150%);
   box-shadow:var(--float-shadow);
-  transition:border-color .22s ease,box-shadow .22s ease,
-    transform .32s cubic-bezier(.3,1.35,.5,1),opacity .18s ease-out,visibility 0s}
+  transition:border-color var(--quick) var(--ease),background var(--quick) var(--ease),
+    transform var(--move) var(--ease),opacity var(--quick) var(--ease),visibility 0s}
 #app{right:calc(14px + env(safe-area-inset-right));
-  border-radius:22px 22px 48px 22px;color:var(--rose);
-  border:1px solid color-mix(in srgb,var(--rose) 30%,transparent)}
+  border-radius:22px 22px 48px 22px;color:color-mix(in srgb,var(--rose) 84%,var(--text));
+  border:1px solid var(--line)}
 /* Stop all: the Claude tile's twin in the bottom-left corner, in each card's
    Stop colours. It shows while two or more sessions run and
    nothing is being searched. The version badge's band runs around its outer
@@ -11451,8 +11424,8 @@ button{font-family:inherit}
 #stopall{left:calc(14px + env(safe-area-inset-left));z-index:2147483001;
   border-radius:22px 22px 22px 48px;
   color:color-mix(in srgb,var(--ember) 72%,var(--text));
-  border:1px solid color-mix(in srgb,var(--ember) 36%,transparent);
-  font-size:12px;font-weight:700;letter-spacing:-.01em;line-height:1}
+  border:1px solid var(--line);
+  font-size:var(--f-unit);font-weight:600;letter-spacing:-.01em;line-height:1}
 #stopall svg{width:22px;height:22px}
 /* The tiles step down out of the way while the list scrolls down and come back
    on the way up and near either end (the rule for floating buttons, as
@@ -11460,25 +11433,14 @@ button{font-family:inherit}
    Out of the tap order too once gone. */
 #app.away,#stopall.away,#stopall.off{transform:translateY(calc(100% + 20px + env(safe-area-inset-bottom)));
   opacity:0;pointer-events:none;visibility:hidden;
-  transition:transform .24s cubic-bezier(.4,0,.6,1),opacity .2s ease-in,visibility 0s linear .24s}
+  transition:transform var(--quick) var(--leave),opacity var(--quick) var(--leave),visibility 0s linear var(--quick)}
 /* The logo fills just over half the tile, the share an app mark takes in its
    icon, and its frame is the drawing's own 24 units so no ray tip is cut off. */
-#app svg{width:40px;height:40px;transition:transform .35s ease}
-#app:active,#stopall:active{transform:scale(.94);transition:transform .15s ease}
+#app svg{width:40px;height:40px}
+#app:active,#stopall:active{transform:scale(.97);transition:transform var(--press) var(--ease)}
 @media (hover:hover) and (pointer:fine){
-#app:hover,#app:focus-visible{border-color:color-mix(in srgb,var(--rose) 60%,transparent);
-  box-shadow:var(--float-shadow),0 0 26px color-mix(in srgb,var(--rose) 30%,transparent)}
-#app:hover svg{transform:rotate(30deg)}
-#stopall:hover,#stopall:focus-visible{border-color:color-mix(in srgb,var(--ember) 64%,transparent);
-  box-shadow:var(--float-shadow),0 0 26px color-mix(in srgb,var(--ember) 30%,transparent)}}
-@media (prefers-reduced-motion:reduce){#app,#app.away,#app svg,#stopall,#stopall.away,#stopall.off{transition:none}}
-.outline.warn{color:color-mix(in srgb,var(--ember) 66%,var(--text));
-  background:color-mix(in srgb,var(--ember) 13%,transparent);
-  border-color:color-mix(in srgb,var(--ember) 34%,transparent)}
-@media (hover:hover) and (pointer:fine){
-.outline.warn:hover,.outline.warn:focus-visible{
-  background:var(--ember);border-color:var(--ember);color:#190D07;
-  box-shadow:0 0 26px color-mix(in srgb,var(--ember) 34%,transparent)}}
+#app:hover,#stopall:hover{background:color-mix(in srgb,var(--float) 90%,var(--text))}}
+@media (prefers-reduced-motion:reduce){#app,#app.away,#stopall,#stopall.away,#stopall.off{transition:none}}
 
 main{padding-bottom:72px}
 
@@ -11490,37 +11452,36 @@ main{padding-bottom:72px}
    each ring sits beside its words (Health's <usage-rings fit>), so the card is
    one ring tall instead of mostly empty. It sits between the header and the list, outside the
    part that scrolls. */
-.quota{flex:none;margin:12px 0 0;border-radius:14px;
-  background:var(--card);border:1px solid rgba(var(--lift),.12);color:var(--soft);
-  transition:border-color .22s ease,background .22s ease}
+.quota{flex:none;margin:12px 0 0;border-radius:var(--r-card);
+  background:var(--card);border:1px solid var(--line);box-shadow:var(--card-shadow);color:var(--soft);
+  transition:background var(--quick) var(--ease),transform var(--press) var(--ease)}
+.quota:active{transform:scale(.985)}
+.quota .qh:active{transform:none}   /* folded, the card under it is what presses */
 .quota[hidden]{display:none}
 .ghost .quota{display:flex;align-items:center;justify-content:center;gap:10px;min-height:182px;padding:0 14px}
 @media (min-width:620px){.ghost .quota{min-height:108px}}
 @media (hover:hover) and (pointer:fine){
-  .quota:hover{border-color:rgba(var(--lift),.22)}
+  .quota:hover{background:var(--card-hi);--ring-gap:var(--card-hi)}
 }
-.quota .qhw{display:grid;grid-template-rows:1fr;transition:grid-template-rows .3s cubic-bezier(.33,.9,.4,1)}
+.quota .qhw{display:grid;grid-template-rows:1fr;transition:grid-template-rows var(--move) var(--ease)}
 .quota.open .qhw{grid-template-rows:0fr}
 .quota .qhw>div{min-height:0;overflow:hidden}
 /* Open, the heading has no height, so a keyboard focus on it rings the card. */
 .quota:has(.qh:focus-visible){outline:2px solid var(--live);outline-offset:2px}
 .quota .qh:focus-visible{outline:none}
 .quota.open .qi{cursor:pointer;-webkit-tap-highlight-color:transparent}
-.quota.open .qi:active{opacity:.6}
 .quota .qh{position:relative;width:100%;min-height:44px;margin:0;padding:0 14px;border:0;border-radius:inherit;background:none;
   display:flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;touch-action:manipulation;
-  font:inherit;font-size:12px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;
-  color:var(--soft);text-align:left;-webkit-tap-highlight-color:transparent}
-.quota .qh:active{opacity:.6}
+  font:inherit;color:var(--soft);-webkit-tap-highlight-color:transparent}
 /* No heading word and no arrow: the small rings sit in the
    middle of the card, and the whole card is what opens and folds it. */
 /* Folded, each limit is a small copy of its ring: the arc in the ring's colour
    and what is left, in the rings' order, so the glance needs no opening. They
    fade while open, where the big rings say it. */
-.quota .qc{display:flex;align-items:center;gap:12px;min-width:0;transition:opacity .2s ease}
+.quota .qc{display:flex;align-items:center;gap:16px;min-width:0;transition:opacity var(--quick) var(--ease)}
 .quota.open .qc{opacity:0}
-.quota .qc span{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;font-weight:700;
-  letter-spacing:0;text-transform:none;white-space:nowrap;color:var(--text);font-variant-numeric:tabular-nums}
+.quota .qc span{display:inline-flex;align-items:center;gap:6px;font-size:var(--f-fact);font-weight:600;
+  white-space:nowrap;color:var(--text);font-variant-numeric:tabular-nums}
 .quota .qc svg{width:18px;height:18px;flex:none;transform:rotate(-90deg);overflow:visible}
 .quota .qc circle{fill:none;stroke-width:3}
 .quota .qc .t{stroke:rgba(var(--lift),.14)}
@@ -11532,9 +11493,9 @@ main{padding-bottom:72px}
 .quota .qc .none{color:var(--soft)}
 /* Opening grows the card smoothly to the rings' height; folded, the rings are
    out of the tab order too. */
-.quota .qb{display:grid;grid-template-rows:0fr;transition:grid-template-rows .3s cubic-bezier(.33,.9,.4,1)}
+.quota .qb{display:grid;grid-template-rows:0fr;transition:grid-template-rows var(--move) var(--ease)}
 .quota.open .qb{grid-template-rows:1fr}
-.quota .qi{min-height:0;overflow:hidden;visibility:hidden;transition:visibility 0s .3s}
+.quota .qi{min-height:0;overflow:hidden;visibility:hidden;transition:visibility 0s var(--move)}
 .quota.open .qi{visibility:visible;transition:none}
 /* The row itself (which limits, their rings, the grid) is Health's shared one; only its spacing is here. */
 .quota .rings{padding:14px 8px}
@@ -11544,48 +11505,43 @@ main{padding-bottom:72px}
 /* The ring itself is Health's shared one (usage.js); this gives it the page's
    colours. The gap behind the even-use tick is the card's colour. */
 .quota usage-ring{--ur-ok:var(--live);--ur-warn:var(--amber);--ur-bad:var(--ember);
-  --ur-track:rgba(var(--lift),.10);--ur-tick:var(--text);--ur-gap:color-mix(in srgb,#fff 4.5%,var(--night));
-  --ur-ink:var(--text);--ur-soft:var(--soft);--ur-faint:color-mix(in srgb,var(--soft) 80%,transparent);
+  --ur-track:rgba(var(--lift),.13);--ur-tick:var(--text);--ur-gap:var(--ring-gap,var(--card));
+  --ur-ink:var(--text);--ur-soft:var(--soft);--ur-faint:var(--soft);
   --ur-ok-ink:color-mix(in srgb,var(--live) 72%,var(--text));--ur-ok-bg:color-mix(in srgb,var(--live) 15%,transparent);
   --ur-warn-ink:color-mix(in srgb,var(--amber) 72%,var(--text));--ur-warn-bg:color-mix(in srgb,var(--amber) 15%,transparent);
   --ur-bad-ink:color-mix(in srgb,var(--ember) 70%,var(--text));--ur-bad-bg:color-mix(in srgb,var(--ember) 14%,transparent)}
-@media (prefers-color-scheme:light){.quota usage-ring{--ur-gap:color-mix(in srgb,#fff 40%,var(--night))}}
 
 /* ── search ───────────────────────────────────────────────────────────── */
 /* Pinned with the usage strip above the list, so it is always in reach. */
-#find{flex:none;position:relative;display:flex;align-items:center;gap:9px;
-  margin:12px 0 0;padding:0 1px 0 14px;height:46px;
+#find{flex:none;position:relative;display:flex;align-items:center;gap:10px;
+  margin:10px 0 0;padding:0 1px 0 14px;height:46px;
   background:var(--card);
-  border:1px solid rgba(var(--lift),.12);border-radius:14px;
-  transition:border-color .22s ease,background .22s ease,box-shadow .22s ease}
-#find:focus-within{
-  border-color:color-mix(in srgb,var(--rose) 65%,transparent);
-  background:rgba(var(--lift),.07);
-  box-shadow:0 0 0 4px color-mix(in srgb,var(--rose) 14%,transparent)}
+  border:1px solid var(--line);border-radius:var(--r-control);
+  transition:border-color var(--quick) var(--ease)}
+#find:focus-within{border-color:var(--rose);box-shadow:0 0 0 1px var(--rose)}
 #find>svg{width:16px;height:16px;flex:none;color:var(--soft);
-  transition:color .22s ease}
-#find:focus-within>svg{color:var(--rose)}
+  transition:color var(--quick) var(--ease)}
+#find:focus-within>svg{color:color-mix(in srgb,var(--rose) 80%,var(--text))}
 /* 16px, not smaller: iOS Safari force-zooms the page when a focused input is
    under 16px, and the viewport sets no maximum-scale to bound it, so it stays
    zoomed until the user pinches back out. */
 #q{flex:1;min-width:0;align-self:stretch;border:0;outline:0;background:none;color:var(--text);
-  font-family:inherit;font-size:16px;font-weight:500;padding:0}
-#q::placeholder{color:var(--soft);font-weight:300}
+  font-family:inherit;font-size:var(--f-name);font-weight:500;padding:0}
+#q::placeholder{color:var(--soft)}
 /* Safari and Chrome draw their own clear button in a search field, in their
    own place and their own grey. This page has one of its own. */
 #q::-webkit-search-cancel-button{-webkit-appearance:none;appearance:none}
-#count{flex:none;color:var(--soft);font-size:11.5px;font-weight:500;
+#count{flex:none;color:var(--soft);font-size:var(--f-fact);font-weight:500;
   font-variant-numeric:tabular-nums}
 #count:empty{display:none}
 /* Only there when there is something to clear — an × over an empty field is a
    control that does nothing. */
 #clear{flex:none;width:44px;height:44px;display:grid;place-items:center;
-  border:0;border-radius:13px;background:none;cursor:pointer;
-  color:var(--soft);font-family:inherit;font-size:17px;line-height:1;
-  transition:color .18s ease,background .18s ease}
+  border:0;border-radius:var(--r-control);background:none;cursor:pointer;
+  color:var(--soft);font-family:inherit;font-size:var(--f-name);line-height:1;
+  transition:color var(--quick) var(--ease)}
 @media (hover:hover) and (pointer:fine){
-#clear:hover,#clear:focus-visible{color:var(--text);
-  background:rgba(var(--lift),.08)}}
+#clear:hover{color:var(--text)}}
 #clear[hidden]{display:none}
 
 /* ── the cards ────────────────────────────────────────────────────────────
@@ -11599,44 +11555,42 @@ main{padding-bottom:72px}
 /* Stopped sessions: one line each under their own heading, so the running
    ones are what the screen opens on and the history still fits a thumb's
    scroll. Name and when on the left, how full its context is, then Resume. */
-#list>.group-head{grid-column:1/-1;margin:14px 0 0;min-height:20px;
+#list>.group-head{grid-column:1/-1;margin:20px 0 -1px;min-height:22px;
   display:flex;align-items:center;justify-content:space-between;gap:12px}
 #list>.group-head:first-child{margin-top:0}
-#list>.group-head h2{margin:0;color:var(--soft);
-  font-size:12px;font-weight:800;letter-spacing:.12em;text-transform:uppercase}
-#list>.group-head .n{margin-left:4px;color:var(--text);letter-spacing:0}
+#list>.group-head h2{margin:0;color:var(--text);
+  font-size:var(--f-text);line-height:22px;font-weight:600;letter-spacing:-.01em}
+#list>.group-head .n{margin-left:6px;color:var(--soft);font-weight:500;font-variant-numeric:tabular-nums}
 /* Older: the heading is the button that opens and closes the fold. */
 #list>.group-head.fold h2{flex:1}
 #list>.group-head.fold button{width:100%;min-height:44px;margin:-12px 0;padding:0;border:0;background:none;
   display:flex;align-items:center;gap:6px;cursor:pointer;touch-action:manipulation;
-  font:inherit;letter-spacing:inherit;text-transform:inherit;color:inherit;text-align:left;
+  font:inherit;letter-spacing:inherit;color:inherit;text-align:left;
   -webkit-tap-highlight-color:transparent}
 #list>.group-head.fold button:disabled{cursor:default}
 #list>.group-head.fold button:active:not(:disabled){opacity:.6;transform:none}
-#list>.group-head.fold .n{margin-left:0;color:var(--text)}
-#list>.group-head.fold svg{width:12px;height:12px;margin-left:auto;transition:transform .25s ease}
+#list>.group-head.fold .n{margin-left:0}
+#list>.group-head.fold svg{width:12px;height:12px;margin-left:auto;color:var(--soft);transition:transform var(--quick) var(--ease)}
 #list>.group-head.fold.open svg{transform:rotate(180deg)}
 #list>.group-head.fold button:disabled svg{display:none}
 @media (prefers-reduced-motion:reduce){#list>.group-head.fold svg{transition:none}}
-.row.compact{grid-column:1/-1;padding-top:9px;padding-bottom:9px;border-radius:16px;
+.row.compact{grid-column:1/-1;padding-top:9px;padding-bottom:9px;
   grid-template-columns:auto minmax(0,1fr) auto auto;
   grid-template-rows:auto auto;
   grid-template-areas:
     "dot title num   btn"
     "dot facts gauge btn";
   align-items:center}
-.row.compact>.dot{align-self:center;margin:0 11px 0 0}
-.row.compact .title{-webkit-line-clamp:1;font-size:14.5px}
-.row.compact .facts{margin-top:4px;flex-wrap:nowrap;overflow:hidden}
+.row.compact>.dot{align-self:center;margin:0 10px 0 0}
+.row.compact .title{-webkit-line-clamp:1;font-size:var(--f-text);line-height:21px}
+.row.compact .facts{margin-top:2px;flex-wrap:nowrap;overflow:hidden}
 /* A short row has no line for the model chip: its grid has no model area, so the
    chip fell into a third row of its own under the button. */
 .row.compact .badges{display:none}
 .row.compact .ctxbig{justify-self:end;margin:0 12px 0 12px;
-  font-size:14px;font-weight:800;letter-spacing:-.02em}
+  font-size:var(--f-fact);letter-spacing:-.01em}
 .row.compact .ctxbig .unit{display:none}
-.row.compact .ctxbig.none,.row.compact .ctxbig.compacted{font-size:12px;font-weight:500}
 .row.compact .gauge{width:40px;justify-self:end;margin:6px 12px 0 12px;height:3px}
-.row.compact .gauge i{box-shadow:none}
 /* The narrowest phones, or one set to larger text: the time gives up its clock
    and the figure some of its margin, so the words fit instead of being cut. */
 @media (max-width:339.98px){
@@ -11646,28 +11600,27 @@ main{padding-bottom:72px}
    gauge's place: sharing the number's cell drew the dash through "MB". */
 @media (min-width:560px){
   .row.compact .mem{grid-area:gauge;justify-self:end;align-self:start;
-    margin:3px 12px 0 12px;font-size:12px}
+    margin:3px 12px 0 12px}
   .row.compact .meta:has(.mem) .gauge{display:none}}
 /* Resume is the same size, and the same distance from the edge, as a running
    card's Stop: the two sat side by side 82 and 95px wide, 15 and 10px in.
    Only a longer word ("Compacting…") makes it wider. */
 .row.compact>button{grid-row:1/3;margin:0;width:auto;min-width:var(--btn-w)}
-.row.compact>button.go{color:color-mix(in srgb,var(--rose) 80%,var(--text));
-  background:color-mix(in srgb,var(--rose) 13%,transparent);
-  border-color:color-mix(in srgb,var(--rose) 36%,transparent)}
+/* Repeated on every row, so a quiet outline in the action's colour: the filled
+   orange is + New's alone. */
+.row.compact>button.go{color:color-mix(in srgb,var(--rose) 72%,var(--text));
+  background:none;border-color:var(--line)}
 @media (hover:hover) and (pointer:fine){
-.row.compact>button.go:hover:not(:disabled),.row.compact>button.go:focus-visible:not(:disabled){
-  color:var(--on-rose);background:color-mix(in srgb,var(--rose) 88%,var(--deep))}}
+.row.compact>button.go:hover:not(:disabled){
+  background:color-mix(in srgb,var(--rose) 16%,transparent);border-color:color-mix(in srgb,var(--rose) 50%,transparent)}}
 
 .row{
   position:relative;isolation:isolate;overflow:hidden;
   --btn-w:92px;                     /* every card's button, Stop or Resume */
-  --c:var(--violet);--lit:.06;      /* not running: the tile is there, unlit */
-  padding:13px 14px;border-radius:20px;
+  --c:var(--soft);                  /* its state's colour; stopped has none */
+  padding:12px 14px;border-radius:var(--r-card);
   background:var(--card);
-  border:1px solid rgba(var(--lift),.10);
-  -webkit-backdrop-filter:blur(18px) saturate(160%);
-  backdrop-filter:blur(18px) saturate(160%);
+  border:1px solid var(--line);box-shadow:var(--card-shadow);
   /* A running card is a full-width row: its name, then one line of what it is
      doing, then how full its context is as a bar with the figure at its end.
      Stop sits to the right of the name and facts, out of the bar's way. */
@@ -11679,7 +11632,7 @@ main{padding-bottom:72px}
     "dot title btn"
     ".   facts btn"
     ".   gauge num";
-  transition:border-color .32s ease,background .32s ease}
+  transition:border-color var(--quick) var(--ease),background var(--quick) var(--ease)}
 /* The countdown on a card the held list is about to move: the card's own outline,
    lit in its state colour, starts and ends at the very tip of the top-left corner;
    it runs out back towards that tip and is gone the moment the card moves. */
@@ -11690,35 +11643,32 @@ main{padding-bottom:72px}
 .row>.soon path{fill:none;stroke-width:2;stroke-linecap:round;stroke-dasharray:1 1;
   stroke:color-mix(in srgb,var(--c) 85%,var(--text));
   filter:drop-shadow(0 0 3px color-mix(in srgb,var(--c) 80%,transparent))}
-/* Its own light, held behind the glass, the way each launcher tile carries its
-   service's colour — except that here the colour is not the session's identity
-   but its state, so which sessions are running reads across a whole grid
-   without reading a word of any of them. */
+/* A live card is tinted by its state from its lower left corner and framed in
+   it, so what runs reads down the list without a word; a stopped one is plain. */
 .row::before{content:'';position:absolute;z-index:-1;inset:-40%;
   background:radial-gradient(50% 50% at 30% 110%,var(--c) 0%,transparent 68%);
-  opacity:calc(var(--lit) * var(--glow));transition:opacity .32s ease}
-.row.on{--c:var(--live);--lit:.30;
-  border-color:color-mix(in srgb,var(--live) 40%,transparent)}
-.row.starting{--c:var(--rose);--lit:.32;
-  border-color:color-mix(in srgb,var(--rose) 45%,transparent)}
+  opacity:var(--lit);transition:opacity var(--quick) var(--ease)}
+.row.on{--c:var(--live);--lit:.26;
+  border-color:color-mix(in srgb,var(--live) 42%,var(--line))}
+.row.starting{--c:var(--rose);--lit:.34;
+  border-color:color-mix(in srgb,var(--rose) 55%,var(--line))}
 /* A launch that died is a failure, which is the one thing ember is for. */
-.row.bad{--c:var(--ember);--lit:.30;
-  border-color:color-mix(in srgb,var(--ember) 40%,transparent)}
+.row.bad{--c:var(--ember);--lit:.3;
+  border-color:color-mix(in srgb,var(--ember) 50%,var(--line))}
 
-/* The launcher's pip, doing the launcher's job. */
-.dot{grid-area:dot;width:7px;height:7px;border-radius:50%;
+.dot{grid-area:dot;width:8px;height:8px;border-radius:50%;
   background:color-mix(in srgb,var(--soft) 38%,transparent);
-  align-self:start;margin:7px 11px 0 0}
-.dot.on{background:var(--live);box-shadow:0 0 8px var(--live)}
+  align-self:start;margin:7px 10px 0 0}
+.dot.on{background:var(--live)}
 /* Busy matches its pill: orange and pulsing while a reply is being written;
    idle settles back to green. */
-.dot.busy{background:var(--amber);box-shadow:0 0 8px var(--amber);
+.dot.busy{background:var(--amber);
   animation:pulse 1.6s ease-in-out infinite}
-.dot.starting{background:var(--rose);box-shadow:0 0 8px var(--rose);
+.dot.starting{background:var(--rose);
   animation:pulse 1.6s ease-in-out infinite}
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
 /* The search's offer to start a session: a plus in the dot's place. */
-.dot.plus{position:relative;width:11px;height:11px;margin-left:-2px;margin-right:9px;background:none;box-shadow:none}
+.dot.plus{position:relative;width:11px;height:11px;margin-left:-2px;margin-right:9px;background:none}
 .dot.plus::before,.dot.plus::after{content:'';position:absolute;left:0;right:0;top:4.5px;height:2px;
   border-radius:1px;background:var(--rose)}
 .dot.plus::after{transform:rotate(90deg)}
@@ -11728,35 +11678,34 @@ main{padding-bottom:72px}
 /* display:contents dissolves the wrapper so its children land in the card's
    grid directly. */
 .meta{display:contents}
-.title{grid-area:title;align-self:center;font-size:16px;font-weight:800;letter-spacing:-.025em;
-  line-height:1.3;
+.title{grid-area:title;align-self:center;font-size:var(--f-name);font-weight:600;letter-spacing:-.02em;
+  line-height:22px;
   display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
   overflow:hidden}
 .facts{grid-area:facts;align-self:start;color:var(--soft);
-  font-size:11.5px;font-weight:300;margin-top:7px;line-height:1.45;
+  font-size:var(--f-fact);font-weight:500;margin-top:6px;line-height:20px;
   font-variant-numeric:tabular-nums;overflow-wrap:anywhere;
-  display:flex;align-items:center;gap:8px;white-space:nowrap;min-width:0;
+  display:flex;align-items:center;gap:12px;white-space:nowrap;min-width:0;
   flex-wrap:nowrap}
 /* An error takes the time's place on the same line, cut short rather than
    wrapped, so a failed card stays the size of every other card. */
 .facts .err{min-width:0;overflow:hidden;text-overflow:ellipsis;
-  color:color-mix(in srgb,var(--ember) 62%,var(--text));font-weight:500}
+  color:color-mix(in srgb,var(--ember) 62%,var(--text))}
 
-/* Every chip on a card is one shape: the same height, padding, edge, type and
-   icon spacing, so the state, the time and the two about the model read as one
-   set. Only the state is coloured; the rest are quiet outlines. */
-.state,.when,.model,.squeeze{box-sizing:border-box;height:20px;padding:0 8px;
-  display:inline-flex;align-items:center;gap:5px;border-radius:999px;
-  border:1px solid color-mix(in srgb,var(--soft) 30%,transparent);background:none;
-  color:var(--soft);font-size:11.5px;font-weight:500;line-height:1;
+/* The state is the one capsule on a card. The time, the model and the
+   compactions beside it are plain facts, a muted icon and its value with
+   nothing around them; all four share one height, type and icon gap, so they
+   read as one set. */
+.state,.when,.model,.squeeze{box-sizing:border-box;height:20px;
+  display:inline-flex;align-items:center;gap:5px;
+  color:var(--soft);font-size:var(--f-fact);font-weight:500;line-height:1;letter-spacing:-.01em;
   font-variant-numeric:tabular-nums;white-space:nowrap}
-/* What a live session is doing: orange is working, green is ready for you,
-   red is waiting on your answer, violet is a shell, orange is starting. */
-.state{--s:var(--soft);flex:none;
-  background:color-mix(in srgb,var(--s) 15%,transparent);
-  border-color:color-mix(in srgb,var(--s) 32%,transparent);
-  color:color-mix(in srgb,var(--s) 72%,var(--text));
-  font-weight:600;letter-spacing:.01em}
+/* What a live session is doing: amber is working or on hold, green is ready for
+   you, red is waiting on your answer, violet is a shell, orange is starting. */
+.state{--s:var(--soft);flex:none;justify-content:center;padding:0 9px;border-radius:999px;
+  background:color-mix(in srgb,var(--s) 18%,transparent);
+  color:color-mix(in srgb,var(--s) 62%,var(--text));
+  font-weight:600}
 .state.busy{--s:var(--amber)}
 .state.idle{--s:var(--live)}
 .state.wait{--s:var(--ember)}
@@ -11770,7 +11719,7 @@ main{padding-bottom:72px}
 /* The list drawn from the phone's own copy while the server has not answered yet: what a running
    session is doing right now is not known, so its dot and state show grey, not a colour that may be
    out of date. Only if the answer is late (150 ms); it is usually in before the opening is over. */
-html.unsure .row.on .dot{background:color-mix(in srgb,var(--soft) 38%,transparent);box-shadow:none;animation:none}
+html.unsure .row.on .dot{background:color-mix(in srgb,var(--soft) 38%,transparent);animation:none}
 html.unsure .row.on .state{--s:var(--soft)}
 /* By day the pills sit on pale glass tinted by their own colour, where 72% of the state colour read
    2.7:1 (Busy, On hold) and 4.3:1 (Idle), measured on the real pixels. The same hues, darker, pass. */
@@ -11781,17 +11730,16 @@ html.unsure .row.on .state{--s:var(--soft)}
      outranks the plain rule further down). */
   button.stop.stop{color:color-mix(in srgb,var(--ember) 56%,var(--text))}
 }
-/* When the session last wrote: a quiet chip the same size as the state chip,
-   so the time sits in the row as one of its facts instead of loose text. */
+/* When the session last wrote. */
 .when{flex:none}
-.when svg,.squeeze svg{width:10px;height:10px;flex:none;opacity:.8}
+.when svg,.squeeze svg{width:12px;height:12px;flex:none;opacity:.85}
 /* Which model a running session answers with, and how hard it thinks: a dial
    whose needle swings right with its effort (low to max), then the name. */
 .badges{grid-area:model;margin-top:8px;min-width:0;
-  display:flex;align-items:center;gap:5px}
+  display:flex;align-items:center;gap:12px}
 .badges:empty{display:none}
 .model{min-width:0}
-.model svg{width:15px;height:10px;flex:none;overflow:visible;
+.model svg{width:16px;height:11px;flex:none;overflow:visible;
   fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round}
 .model svg .track{opacity:.25}
 .model svg circle{fill:currentColor;stroke:none}
@@ -11816,92 +11764,82 @@ html.unsure .row.on .state{--s:var(--soft)}
    tablet's two columns (cards about 360px wide) it ran into Stop. */
 .row:not(.compact) .facts{container-type:inline-size}
 @media (min-width:560px){
-  .mem{display:block;color:var(--soft);font-weight:500;font-variant-numeric:tabular-nums}
+  .mem{display:block;color:var(--soft);font-variant-numeric:tabular-nums;
+    font-size:var(--f-fact);font-weight:500}
 }
 @container (max-width:229px){.row:not(.compact) .facts>.mem{display:none}}
 
 /* How full its context is: the figure at the end of its bar. */
-.ctxbig{grid-area:num;justify-self:end;align-self:center;margin:7px 0 0 12px;
-  font-size:15px;font-weight:800;letter-spacing:-.02em;line-height:1;white-space:nowrap;
+.ctxbig{grid-area:num;justify-self:end;align-self:center;margin:8px 0 0 12px;
+  font-size:var(--f-text);font-weight:600;letter-spacing:-.02em;line-height:1;white-space:nowrap;
   font-variant-numeric:tabular-nums}
 /* Ember only past the wall, so it stays rare enough to mean something. Amber
    lives on the gauge alone — one signal per fact. */
-.ctxbig.over{color:var(--ember)}
+.ctxbig.over{color:color-mix(in srgb,var(--ember) 80%,var(--text))}
 .ctxbig.none{color:var(--soft);font-weight:500}
 /* Compacted is not a size: a quiet mark and word, never green (green is running). */
 .ctxbig.compacted{display:inline-flex;align-items:center;gap:4px;
-  color:var(--soft);font-size:12px;font-weight:500;letter-spacing:0}
+  color:var(--soft);font-size:var(--f-fact);font-weight:500;letter-spacing:0}
 .ctxbig.compacted svg{width:10px;height:10px;flex:none;opacity:.8}
-.ctxbig .unit{font-size:12px;font-weight:500;color:var(--soft);letter-spacing:0;margin-left:4px}
+.ctxbig .unit{font-size:var(--f-unit);font-weight:500;color:var(--soft);letter-spacing:0;margin-left:4px}
 
 /* A running card's bottom line: what it runs on (model and effort, how often it
    compacted) and how full its context is, so the line above stays one line of
    what it is doing and every card keeps the short height. */
-.fuel{grid-area:gauge;align-self:center;margin-top:7px;min-width:0;
-  display:flex;align-items:center;gap:8px;container-type:inline-size}
+.fuel{grid-area:gauge;align-self:center;margin-top:8px;min-width:0;min-height:20px;
+  display:flex;align-items:center;gap:12px;container-type:inline-size}
 .fuel>.model,.fuel>.squeeze{flex:none}
-/* A running card's pills stand in two columns, the same on every card: the state
-   over the model, the time over the compactions, each pair one width with its
-   words centred, and the bar filling the third column. Pills of four widths
-   staggered on two lines looked untidy. The widths fit the widest of each
-   pair (Fable 5.2, a "15m"); a longer state simply runs on. */
-.row:not(.compact){--c1:86px;--c2:58px}
-.row:not(.compact) .facts>.state,.fuel>.model{min-width:var(--c1);justify-content:center}
-.row:not(.compact) .facts>.when,.fuel>.squeeze{min-width:var(--c2);justify-content:center}
+/* A running card's facts stand in two columns, the same on every card: the state
+   over the model, the time over the compactions, each column one width and each
+   fact starting on the column's left edge (the state fills its column), and the
+   bar filling the third. The widths fit the widest of each pair (Fable 5.2,
+   a "47h"); a longer state simply runs on. */
+.row:not(.compact){--c1:86px;--c2:46px}
+.row:not(.compact) .facts>.state,.fuel>.model{min-width:var(--c1)}
+.row:not(.compact) .facts>.when,.fuel>.squeeze{min-width:var(--c2)}
 /* Every bar starts and ends at the same place down the list, so how full each
    session is compares at a glance, with or without a compactions pill. */
-.fuel>.gauge{flex:0 1 calc(100% - var(--c1) - var(--c2) - 16px);min-width:48px;margin:0 0 0 auto}
+.fuel>.gauge{flex:0 1 calc(100% - var(--c1) - var(--c2) - 24px);min-width:48px;margin:0 0 0 auto}
 .gauge{grid-area:gauge;align-self:center;margin-top:12px;height:4px;border-radius:999px;
-  background:rgba(var(--lift),.10);overflow:hidden}
+  background:rgba(var(--lift),.14);overflow:hidden}
 .gauge.none{visibility:hidden}
 .gauge i{display:block;height:100%;border-radius:999px;
-  background:var(--live);box-shadow:0 0 10px color-mix(in srgb,var(--live) 55%,transparent);
-  transition:width .45s ease}
-.gauge i.fill{background:var(--amber);
-  box-shadow:0 0 10px color-mix(in srgb,var(--amber) 55%,transparent)}
-.gauge i.over{background:var(--ember);
-  box-shadow:0 0 10px color-mix(in srgb,var(--ember) 55%,transparent)}
+  background:var(--live);
+  transition:width .45s var(--ease)}   /* the same 450 ms as the figure counting up beside it */
+.gauge i.fill{background:var(--amber)}
+.gauge i.over{background:var(--ember)}
 @media (prefers-reduced-motion:reduce){.gauge i{transition:none}}
 
 
-/* ── the card's action ───────────────────────────────────────────────────
-   The card is dark and its action is the light — which is the launcher's own
-   logic, one step in. */
+/* ── the card's action ──────────────────────────────────────────────────── */
 .row>button{grid-area:btn;align-self:center;justify-self:stretch;margin:0 0 0 14px;padding:0 10px;height:44px;
   position:relative;z-index:1;
-  border-radius:14px;cursor:pointer;touch-action:manipulation;
-  font-family:inherit;font-size:14px;font-weight:800;letter-spacing:-.01em;
+  border-radius:var(--r-control);cursor:pointer;touch-action:manipulation;
+  font-family:inherit;font-size:var(--f-text);font-weight:600;letter-spacing:-.01em;
   border:1px solid transparent;
-  transition:background .22s ease,border-color .22s ease,color .22s ease,
-             box-shadow .22s ease,transform .22s cubic-bezier(.2,.8,.3,1)}
-button.go{color:var(--on-rose);
-  background:color-mix(in srgb,var(--rose) 88%,var(--deep));
-  border-color:color-mix(in srgb,var(--rose) 70%,transparent)}
+  transition:background var(--quick) var(--ease),border-color var(--quick) var(--ease),
+             color var(--quick) var(--ease),transform var(--press) var(--ease)}
+button.go{color:var(--on-rose);background:var(--rose)}
 @media (hover:hover) and (pointer:fine){
-button.go:hover:not(:disabled),button.go:focus-visible:not(:disabled){
-  background:var(--rose);
-  box-shadow:0 0 26px color-mix(in srgb,var(--rose) 40%,transparent);
-  transform:translateY(-1px)}}
+button.go:hover:not(:disabled){background:color-mix(in srgb,var(--rose) 88%,var(--text))}}
 /* Stop reads ember at rest — it is the button that takes a running thing away,
-   and it should look like it before the pointer arrives. It is a lit outline
+   and it should look like it before the pointer arrives. It is an outline
    rather than a fill because stopping keeps the session's history and can be
    undone by resuming; the solid ember is saved for the press in the dialog
-   that actually does it. Hovering fills it, which is the same ember arriving
-   one step early. */
+   that actually does it. */
 button.stop{color:color-mix(in srgb,var(--ember) 66%,var(--text));
-  background:color-mix(in srgb,var(--ember) 13%,transparent);
-  border-color:color-mix(in srgb,var(--ember) 34%,transparent)}
+  background:none;
+  border-color:color-mix(in srgb,var(--ember) 45%,transparent)}
 @media (hover:hover) and (pointer:fine){
-button.stop:hover:not(:disabled),button.stop:focus-visible:not(:disabled){
-  background:var(--ember);border-color:var(--ember);color:#190D07;
-  box-shadow:0 0 26px color-mix(in srgb,var(--ember) 34%,transparent)}}
+button.stop:hover:not(:disabled){
+  background:color-mix(in srgb,var(--ember) 16%,transparent)}}
 /* Touch: a finger has no hover, so the press carries the feedback. */
-button:active:not(:disabled){transform:scale(.985);transition-duration:90ms}
+button:active:not(:disabled){transform:scale(.97);transition-duration:var(--press)}
 /* Waiting is the resting state of a press that landed, not an error — so it
    goes quiet rather than looking broken. Last, so it wins over both fills. */
 button:disabled{cursor:default;color:var(--soft);
-  background:rgba(var(--lift),.05);border-color:rgba(var(--lift),.10);
-  box-shadow:none;transform:none}
+  background:rgba(var(--lift),.05);border-color:transparent;
+  transform:none}
 /* A full card's button while it waits holds a sign, not a word ("Stopping…"
    ran 13px out of the button). The two waits must not look alike:
    starting is Resume's own play triangle in the brand colour, the
@@ -11929,10 +11867,10 @@ button:disabled{cursor:default;color:var(--soft);
    but its Stop button. The link itself is invisible and only there for the
    keyboard; the card's press is the feedback. */
 .row.on{cursor:pointer;-webkit-tap-highlight-color:transparent;
-  transition:border-color .32s ease,background .32s ease,transform .15s ease}
-.row.on:active:not(:has(button:active)){transform:scale(.985);transition-duration:90ms}
+  transition:border-color var(--quick) var(--ease),background var(--quick) var(--ease),transform var(--press) var(--ease)}
+.row.on:active:not(:has(button:active)){transform:scale(.985);background:var(--card-hi)}
 @media (hover:hover) and (pointer:fine){
-.row.on:hover{border-color:color-mix(in srgb,var(--live) 55%,transparent)}}
+.row.on:hover{border-color:color-mix(in srgb,var(--live) 60%,var(--line))}}
 .row.on:has(a.open:focus-visible){outline:2px solid var(--rose);outline-offset:2px}
 a.open,.row .open{position:absolute;inset:0;z-index:0;border-radius:inherit;
   -webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;outline:none}
@@ -11940,8 +11878,8 @@ a.open,.row .open{position:absolute;inset:0;z-index:0;border-radius:inherit;
    (a resume); a brand-new one takes the tap as "open it once it is up": the same
    press as a running card, and a small arrow in its Starting pill marks the one
    card that will open. */
-.row.starting:has(.open){cursor:pointer;-webkit-tap-highlight-color:transparent;transition:transform .15s ease}
-.row.starting:has(.open):active{transform:scale(.985);transition-duration:90ms}
+.row.starting:has(.open){cursor:pointer;-webkit-tap-highlight-color:transparent;transition:transform var(--press) var(--ease)}
+.row.starting:has(.open):active{transform:scale(.985)}
 .row.starting:has(.open:focus-visible){outline:2px solid var(--rose);outline-offset:2px}
 /* On a phone only a finger on a link hands a session to the Claude app: a page
    that opens it by itself lands in iOS's in-app browser instead.
@@ -11949,85 +11887,73 @@ a.open,.row .open{position:absolute;inset:0;z-index:0;border-radius:inherit;
    arrow still in its pill, until it is tapped. */
 @keyframes row-go{0%,100%{box-shadow:0 0 0 0 transparent}
   50%{box-shadow:0 0 0 1px var(--live),0 0 22px 2px rgb(from var(--live) r g b / .4)}}
-.row.go{--lit:.5;border-color:var(--live);animation:row-go 1.6s ease-in-out infinite}
+.row.go{--lit:.3;border-color:var(--live);animation:row-go 1.6s ease-in-out infinite}
 @media (prefers-reduced-motion:reduce){.row.go{animation:none;box-shadow:0 0 0 1px var(--live)}}
 .state .to{width:8px;height:8px;margin-left:-1px;vertical-align:0;fill:none;stroke:currentColor;
   stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 
 /* The letters that answered what was typed. Orange, because this is the page
-   responding to a keystroke — the same job the colour has everywhere else —
-   and lit, because in this room that is what responding looks like. */
-.title mark{background:none;color:var(--rose);
-  text-shadow:0 0 14px color-mix(in srgb,var(--rose) 50%,transparent)}
+   responding to a keystroke — the same job the colour has everywhere else. */
+.title mark{background:none;color:color-mix(in srgb,var(--rose) 72%,var(--text))}
 
-#empty{color:var(--soft);text-align:center;padding:44px 0;
-  font-size:13.5px;font-weight:300}
+#empty{color:var(--soft);text-align:center;font-size:var(--f-text)}
+/* Alone on the page, it sits in the middle of the room the list would have had. */
+#page:has(>#empty:not([hidden])){display:flex;flex-direction:column}
+#empty:not([hidden]){flex:1;display:grid;place-items:center;min-height:88px}
 
 /* ── dialogs ──────────────────────────────────────────────────────────────
    Native <dialog>: it brings the modal focus trap, Esc-to-close and the
    top-layer stacking with it, none of which is worth reimplementing here. It
-   floats over the light rather than sitting in it, so it is a solid pane of
-   the same glass rather than the near-transparent kind the cards use. */
-dialog{border:1px solid rgba(var(--lift),.14);border-radius:20px;
-  background:var(--glass);
-  -webkit-backdrop-filter:blur(22px) saturate(150%);
-  backdrop-filter:blur(22px) saturate(150%);
+   is raised, like the corner tiles: lighter than a card, with their shadow. */
+dialog{border:1px solid var(--line);border-radius:var(--r-raised);
+  background:var(--float);
   color:var(--text);padding:0;max-width:min(calc(92vw / var(--z, 1)),400px);width:100%;
-  box-shadow:0 24px 70px var(--shadow)}
-dialog::backdrop{background:var(--scrim);
-  -webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+  box-shadow:var(--float-shadow)}
+dialog::backdrop{background:var(--scrim)}
 /* It rises into place over a fading backdrop, and sinks away the same way when
    it closes (closeModal holds the close until that has played). */
-dialog[open]{animation:dlg-in .3s cubic-bezier(.2,.8,.2,1)}
-dialog[open]::backdrop{animation:dlg-fade .3s ease-out}
-dialog.closing{animation:dlg-out .18s cubic-bezier(.4,0,1,1) forwards}
-dialog.closing::backdrop{animation:dlg-fade-out .18s ease-in forwards}
+dialog[open]{animation:dlg-in var(--move) var(--ease)}
+dialog[open]::backdrop{animation:dlg-fade var(--move) var(--ease)}
+dialog.closing{animation:dlg-out var(--quick) var(--leave) forwards}   /* closeModal waits for it */
+dialog.closing::backdrop{animation:dlg-fade-out var(--quick) var(--leave) forwards}
 @keyframes dlg-in{from{opacity:0;transform:translateY(24px) scale(.98)}}
 @keyframes dlg-out{to{opacity:0;transform:translateY(16px) scale(.98)}}
 @keyframes dlg-fade{from{opacity:0}}
 @keyframes dlg-fade-out{to{opacity:0}}
 @media (prefers-reduced-motion:reduce){
   dialog[open]{animation-name:dlg-fade}dialog.closing{animation-name:dlg-fade-out}}
-dialog .body{padding:22px 22px 0}
-dialog h2{margin:0 0 7px;font-size:18px;font-weight:800;letter-spacing:-.03em}
-dialog p{margin:0;color:var(--soft);font-size:13.5px;font-weight:300;
-  line-height:1.5}
-dialog p strong{color:var(--text);font-weight:500}
-dialog p.err{margin-top:9px;color:color-mix(in srgb,var(--ember) 72%,var(--text));font-weight:400}
+dialog .body{padding:20px 20px 0}
+dialog h2{margin:0 0 6px;font-size:var(--f-name);line-height:24px;font-weight:600;letter-spacing:-.02em}
+dialog p{margin:0;color:color-mix(in srgb,var(--soft) 80%,var(--text));font-size:var(--f-text);line-height:1.5}
+dialog p strong{color:var(--text);font-weight:600}
+dialog p.err{margin-top:8px;font-size:var(--f-fact);color:color-mix(in srgb,var(--ember) 60%,var(--text))}
 dialog input[aria-invalid=true]{border-color:color-mix(in srgb,var(--ember) 60%,transparent)}
-dialog input{width:100%;margin-top:16px;height:46px;padding:0 14px;
-  font-family:inherit;font-size:16px;font-weight:500;color:var(--text);
-  background:var(--card);
-  border:1px solid rgba(var(--lift),.12);border-radius:14px;outline:none;
-  transition:border-color .22s ease,background .22s ease,box-shadow .22s ease}
-dialog input::placeholder{color:var(--soft);font-weight:300}
-dialog input:focus{border-color:color-mix(in srgb,var(--rose) 65%,transparent);
-  background:rgba(var(--lift),.07);
-  box-shadow:0 0 0 4px color-mix(in srgb,var(--rose) 14%,transparent)}
+dialog input{width:100%;margin-top:14px;height:48px;padding:0 14px;
+  font-family:inherit;font-size:var(--f-name);font-weight:500;color:var(--text);
+  background:var(--well);
+  border:1px solid var(--line);border-radius:var(--r-control);outline:none;
+  transition:border-color var(--quick) var(--ease)}
+dialog input::placeholder{color:color-mix(in srgb,var(--soft) 85%,var(--text))}
+dialog input:focus{outline:none;border-color:var(--rose);box-shadow:0 0 0 1px var(--rose)}
 dialog .actions{display:flex;gap:8px;justify-content:flex-end;
-  padding:20px 22px 22px}
-dialog .actions button{height:44px;padding:0 18px;border-radius:14px;
+  padding:20px}
+dialog .actions button{height:44px;min-width:92px;padding:0 18px;border-radius:var(--r-control);
   cursor:pointer;touch-action:manipulation;
-  font-size:14px;font-weight:800;letter-spacing:-.01em;
-  color:var(--soft);background:rgba(var(--lift),.05);
-  border:1px solid rgba(var(--lift),.12);
-  transition:background .22s ease,border-color .22s ease,color .22s ease,
-             box-shadow .22s ease,transform .22s cubic-bezier(.2,.8,.3,1)}
+  font-size:var(--f-text);font-weight:600;letter-spacing:-.01em;
+  color:var(--text);background:rgba(var(--lift),.08);
+  border:1px solid transparent;
+  transition:background var(--quick) var(--ease),transform var(--press) var(--ease)}
 @media (hover:hover) and (pointer:fine){
-dialog .actions button:hover{color:var(--text);background:rgba(var(--lift),.09)}}
-dialog .actions button.go{color:var(--on-rose);
-  background:color-mix(in srgb,var(--rose) 88%,var(--deep));
-  border-color:color-mix(in srgb,var(--rose) 70%,transparent)}
+dialog .actions button:hover{background:rgba(var(--lift),.14)}}
+dialog .actions button.go{color:var(--on-rose);background:var(--rose)}
+@media (hover:hover) and (pointer:fine){
+dialog .actions button.go:hover{background:color-mix(in srgb,var(--rose) 88%,var(--text))}}
 /* The confirming button in the stop dialog, which is a different thing from
    the Stop in a row: by the time it is on screen the warning has been read and
    this is the press that does it. That one is solid. */
-dialog .actions button.danger{color:#190D07;
-  background:color-mix(in srgb,var(--ember) 90%,#3D1200);
-  border-color:color-mix(in srgb,var(--ember) 70%,transparent)}
+dialog .actions button.danger{color:#190D07;background:color-mix(in srgb,var(--ember) 93%,#fff)}
 @media (hover:hover) and (pointer:fine){
-dialog .actions button.danger:hover{background:var(--ember);
-  box-shadow:0 0 26px color-mix(in srgb,var(--ember) 40%,transparent);
-  transform:translateY(-1px)}}
+dialog .actions button.danger:hover{background:color-mix(in srgb,var(--ember) 88%,#fff)}}
 
 /* ── wider screens ────────────────────────────────────────────────────────
    Only sizes and column counts change from here down; the card's structure is
@@ -12042,9 +11968,7 @@ dialog .actions button.danger:hover{background:var(--ember);
      reads as a page-wide input for something else entirely. */
   #find{max-width:380px}
   #list{gap:12px;grid-template-columns:repeat(auto-fill,minmax(340px,1fr))}
-  .row{padding:15px 16px}
-  .row .facts{font-size:12px}
-  .row .mem{font-size:12px}
+  .row{padding:14px 16px}
 }
 
 @media (min-width:860px){
@@ -12052,25 +11976,15 @@ dialog .actions button.danger:hover{background:var(--ember);
   #find{max-width:440px}
   #list{gap:14px;grid-template-columns:repeat(auto-fill,minmax(380px,1fr))}
 
-  .row{padding:17px 19px}
-  /* Reaching for a card brightens its own light rather than lifting it: the
-     cards are not links, and a tile that rises under the pointer says it can
-     be pressed when only the button inside it can. */
+  .row{padding:16px 18px}
+  /* Reaching for a card lightens it rather than lifting it: a tile that rises
+     under the pointer says it can be pressed when, on a stopped one, only the
+     button inside it can. */
   @media (hover:hover) and (pointer:fine){
-  .row:hover{background:var(--card-hi);
-    border-color:color-mix(in srgb,var(--c) 55%,rgba(var(--lift),.16))}
-  .row:hover::before{opacity:calc(var(--lit) + .16)}}
+  .row:hover{background:var(--card-hi)}}
 
-  .row>.dot{margin:8px 10px 0 0}
-  .row .facts{font-size:12.5px}
-  .row .mem{font-size:12.5px}
   /* Wide screens: the stopped ones fill the columns as short tiles. */
   .row.compact{grid-column:auto;padding-top:11px;padding-bottom:11px}
-  .row.compact .title{font-size:15px}
-  .row.compact .ctxbig{margin-top:0;font-size:15px}
-  .row.compact .gauge{margin-top:6px}
-  .row.compact .facts{margin-top:4px}
-  .row.compact>button{margin-top:0}
 }
 /* An iPad held sideways and anything wider: three columns, as on a computer
    (two left a 1180px iPad with half as many cards in view), and the page
@@ -12082,24 +11996,14 @@ dialog .actions button.danger:hover{background:var(--ember);
   #list{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
 
-/* Touch: with no hover state to reveal them the lights sit higher at rest,
-   otherwise a phone only ever sees the dimmest version of the design. And a
-   grid of backdrop-filtered cards over an animating backdrop is the one
-   genuinely expensive thing on this page — it re-composites every blur every
-   frame, which shows up as jank and battery. The field behind is already soft,
-   so opaque glass costs almost nothing visually. */
+/* Touch: a finger has no hover, so the press lightens the card. */
 @media (hover:none){
-  .row{-webkit-backdrop-filter:none;backdrop-filter:none;
-    background:var(--card-touch);border-color:rgba(var(--lift),.13);--lit:.11}
-  .row.on{--lit:.40}
-  .row.starting{--lit:.42}
-  .row.bad{--lit:.40}
-  .row:active{background:var(--card-touch-hi)}
+  .row:active{background:var(--card-hi)}
 }
 
 @media (prefers-reduced-motion:reduce){
   .field{animation:none}
-  button:hover:not(:disabled),button:active:not(:disabled){transform:none}
+  button:active:not(:disabled),.row:active,.quota:active,#app:active,#stopall:active{transform:none!important}
 }
 
 /* ── what floats over the list ────────────────────────────────────────────
@@ -12132,7 +12036,7 @@ dialog .actions button.danger:hover{background:var(--ember);
 @media (max-width:940px){
 body:has(#stopall:not(.off)) #floats{padding-left:calc(14px + 76px + 10px + env(safe-area-inset-left))}
 body:has(#stopall:not(.off)) #signin:has(+ #alerts:empty) .alert,
-body:has(#stopall:not(.off)) #alerts .alert:last-child{border-bottom-left-radius:14px}}
+body:has(#stopall:not(.off)) #alerts .alert:last-child{border-bottom-left-radius:var(--r-raised)}}
 
 /* Launch failures are pinned, not toasted. A resume can take a minute and a
    half to be declared dead, by which point the phone that started it is in a
@@ -12142,96 +12046,91 @@ body:has(#stopall:not(.off)) #alerts .alert:last-child{border-bottom-left-radius
    stack, so they stay glued to the bottom edge and a toast appearing above
    them does not shift them under a thumb already reaching for the ×.
 
-   The lit left edge is the shape the Media app gives a message that is
-   telling you something went wrong. */
+   Raised like the tiles beside them, framed in the colour of what is wrong, with
+   its dot in front. */
 #alerts{width:100%;display:flex;flex-direction:column;gap:8px;align-items:stretch}
 #alerts:empty{display:none}
 .alert{pointer-events:auto;width:100%;
   display:flex;gap:12px;align-items:center;
-  padding:12px 12px 12px 14px;border-radius:14px;
-  font-size:13px;font-weight:500;line-height:1.45;color:var(--text);
-  background:var(--glass);
-  -webkit-backdrop-filter:blur(18px) saturate(150%);
-  backdrop-filter:blur(18px) saturate(150%);
-  border:1px solid color-mix(in srgb,var(--ember) 32%,transparent);
-  border-left:3px solid var(--ember);
-  box-shadow:0 14px 40px var(--shadow)}
+  --a:var(--ember);
+  padding:12px 12px 12px 16px;border-radius:var(--r-raised);
+  font-size:var(--f-fact);font-weight:500;line-height:1.45;color:var(--text);
+  background:var(--float);
+  border:1px solid color-mix(in srgb,var(--a) 60%,var(--line));
+  box-shadow:var(--float-shadow)}
+.alert:not(:has(>.key))::before{content:'';flex:none;width:8px;height:8px;border-radius:50%;background:var(--a)}
 .alert .body{flex:1;min-width:0}
-.alert .who{font-weight:800;letter-spacing:-.015em}
-.alert .what{color:var(--soft);font-weight:300}
+/* Between the two corner tiles there is no room for the words and a button side by
+   side (they stood one word to a line): the button goes under them. */
+.alert:has(>button.go){flex-wrap:wrap}
+.alert:has(>button.go)>.body{flex:1000 1 130px}
+.alert:has(>button.go)>button.go{flex:1 0 auto}
+.alert .who{font-weight:600}
+.alert .what{color:color-mix(in srgb,var(--soft) 80%,var(--text))}
 .alert button{flex:none;width:28px;height:28px;display:grid;place-items:center;
-  background:none;border:0;color:var(--soft);font-size:17px;line-height:1;
-  cursor:pointer;border-radius:9px;
-  transition:color .18s ease,background .18s ease}
+  position:relative;background:none;border:0;color:color-mix(in srgb,var(--soft) 80%,var(--text));font-size:var(--f-name);line-height:1;
+  cursor:pointer;border-radius:50%;
+  transition:background var(--quick) var(--ease),transform var(--press) var(--ease)}
+/* The × keeps its size and takes a finger's 44. */
+.alert button:not(.go)::before{content:'';position:absolute;inset:-8px}
 @media (hover:hover) and (pointer:fine){
-.alert button:hover{color:var(--ember);
-  background:color-mix(in srgb,var(--ember) 14%,transparent)}}
+.alert button:not(.go):hover{background:rgba(var(--lift),.1)}}
 
 /* Claude's sign-in, pinned like a launch failure because it is the same kind
-   of news: nothing starts until it is dealt with. Ember once signed out; while
-   it only ends soon the edge is half that, a heads-up rather than a fault.
+   of news: nothing starts until it is dealt with. Framed in ember once
+   signed out; while it only ends soon the frame is plain, a heads-up rather than a fault.
    Pressing Sign in turns the card into the two steps: open the sign-in page,
    paste back the code it shows. */
 #signin{width:100%;display:flex;flex-direction:column}
 #signin:empty{display:none}
-.alert.soon{border-color:rgba(var(--lift),.14);
-  border-left-color:color-mix(in srgb,var(--ember) 55%,var(--soft))}
-.alert.memlow{border-left-color:var(--amber)}
+.alert.soon{--a:color-mix(in srgb,var(--ember) 40%,var(--soft));border-color:var(--line)}
+.alert.memlow{--a:var(--amber);border-color:color-mix(in srgb,var(--amber) 55%,var(--line))}
 .alert>.key{flex:none;width:18px;height:18px;align-self:center;
-  fill:none;stroke:var(--ember);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+  fill:none;stroke:var(--a);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .alert:has(.steps)>.key{align-self:flex-start;margin-top:1px}
 /* With the steps open the × sits up beside the title, so the code field gets
    the whole width (beside the Claude tile on a phone there is little to spare). */
 .alert:has(.steps){position:relative}
 .alert:has(.steps)>.x{position:absolute;top:8px;right:8px}
-.alert.soon>.key{stroke:color-mix(in srgb,var(--ember) 55%,var(--soft))}
-.alert button.go,.alert a.go{flex:none;width:auto;height:34px;padding:0 14px;
+.alert button.go,.alert a.go{flex:none;width:auto;height:44px;padding:0 14px;
   display:inline-flex;align-items:center;justify-content:center;
-  border-radius:11px;font-size:12.5px;font-weight:700;text-decoration:none;
-  color:var(--on-rose);background:color-mix(in srgb,var(--rose) 88%,var(--deep));
-  border:1px solid color-mix(in srgb,var(--rose) 70%,transparent);
+  border-radius:var(--r-control);font-size:var(--f-text);font-weight:600;letter-spacing:-.01em;text-decoration:none;
+  color:var(--on-rose);background:var(--rose);
   touch-action:manipulation}
-.alert a.go.out{color:var(--text);font-weight:500;
-  background:rgba(var(--lift),.05);border-color:rgba(var(--lift),.16)}
+.alert a.go.out{flex:1;color:var(--text);background:rgba(var(--lift),.08)}
 .alert button.go:disabled{opacity:.55;cursor:default}
 @media (hover:hover) and (pointer:fine){
-.alert button.go:hover:not(:disabled){color:var(--on-rose);background:var(--rose)}
-.alert a.go.out:hover{color:var(--text);border-color:color-mix(in srgb,var(--rose) 50%,transparent)}}
+.alert a.go.out:hover{background:rgba(var(--lift),.14)}}
 .alert button.go:active:not(:disabled),.alert a.go:active{transform:scale(.97)}
 .alert .steps{display:flex;flex-direction:column;gap:9px;margin-top:9px}
 .alert .step{display:flex;align-items:center;gap:9px;min-width:0}
 .alert .step>b{flex:none;width:20px;height:20px;display:grid;place-items:center;
-  border-radius:50%;font-size:11px;font-weight:700;color:var(--soft);
+  border-radius:50%;font-size:var(--f-unit);font-weight:600;color:var(--text);
   background:rgba(var(--lift),.08)}
-.alert .step input{flex:1;min-width:0;height:34px;padding:0 11px;border-radius:11px;
-  font:inherit;font-size:16px;font-weight:500;color:var(--text);
-  background:rgba(var(--lift),.05);border:1px solid rgba(var(--lift),.16);outline:0}
-.alert .step input:focus{border-color:color-mix(in srgb,var(--rose) 60%,transparent)}
-.alert .step input::placeholder{color:var(--soft);font-weight:300}
+.alert .step input{flex:1;min-width:0;height:44px;padding:0 12px;border-radius:var(--r-control);
+  font:inherit;font-size:var(--f-name);font-weight:500;color:var(--text);
+  background:var(--well);border:1px solid var(--line);outline:0}
+.alert .step input:focus{border-color:var(--rose);box-shadow:0 0 0 1px var(--rose)}
+.alert .step input::placeholder{color:color-mix(in srgb,var(--soft) 80%,var(--text))}
 
 /* The transient toast. Shrink-wrapped around its text and centred, so it reads
    as a passing message rather than another card — the pinned alerts below it
    are the ones sized like rows. It is deliberately colourless when it works:
    it is information, not a state something reached. */
 #msg{pointer-events:auto;max-width:100%;
-  padding:11px 15px;border-radius:14px;
-  font-size:13px;font-weight:500;line-height:1.45;color:var(--text);
-  background:var(--glass);
-  -webkit-backdrop-filter:blur(18px) saturate(150%);
-  backdrop-filter:blur(18px) saturate(150%);
-  border:1px solid rgba(var(--lift),.13);
-  border-left:3px solid rgba(var(--lift),.22);
-  box-shadow:0 14px 40px var(--shadow);display:none}
-#msg.bad{color:color-mix(in srgb,var(--ember) 60%,var(--text));
-  border-color:color-mix(in srgb,var(--ember) 32%,transparent);
-  border-left-color:var(--ember);
-  background:var(--bad-pane)}
+  padding:12px 16px;border-radius:var(--r-raised);
+  font-size:var(--f-fact);font-weight:500;line-height:1.45;color:var(--text);
+  background:var(--float);
+  border:1px solid var(--line);
+  box-shadow:var(--float-shadow);display:none}
+#msg.bad{color:color-mix(in srgb,var(--ember) 50%,var(--text));
+  border-color:color-mix(in srgb,var(--ember) 60%,var(--line))}
 
 
 /* ── Faint shapes where the content will appear, until the first answer, with a soft shine sweeping across ──
    The same block as every other osmosis app (.ghost, the name the shared opening script waits for while it is on screen); the shapes sit in the page's real classes, so nothing moves when the content arrives. */
 .ghost { display: contents; pointer-events: none; }
-i.g { display: block; position: relative; overflow: hidden; width: var(--w, 100%); height: var(--h, 14px); border-radius: 7px;
+i.g { display: block; position: relative; overflow: hidden; width: var(--w, 100%); height: var(--h, 14px); border-radius: 999px;
     background: color-mix(in srgb, currentColor 9%, transparent); }
 /* The shine is a sheet three bars wide slid across by a transform, so it runs on the graphics chip
    and keeps gliding while the page is busy loading. */
@@ -12249,11 +12148,15 @@ i.g::after { content: ""; position: absolute; top: 0; bottom: 0; left: -200%; wi
 @media (min-width:1001px),(min-width:700px) and (min-height:481px){
   .mark{line-height:44px}   /* as tall as the buttons, so they share one centre line */
   #new{width:92px;justify-content:center;padding:0}
-  html:root #app,html:root #stopall{bottom:auto;height:44px;border-radius:14px;box-shadow:none;
+  html:root #app,html:root #stopall{bottom:auto;height:44px;border-radius:var(--r-control);box-shadow:none;
     top:calc(clamp(20px,4vw,44px) + env(safe-area-inset-top))}
+  /* An iPad's home-screen app held upright: the header starts lower there (the rule by
+     the header), and the two stood 19px above + New. */
+  html.ios-app #app,html.ios-app #stopall{
+    top:calc(clamp(20px,4vw,44px) + max(env(safe-area-inset-top),var(--safe-top-last,0px)) + 1.75rem)}
   html:root #app{width:44px;right:calc(clamp(14px,3.4vw,40px) + 92px + 8px + env(safe-area-inset-right))}
   #app svg{width:26px;height:26px}
-  html:root #stopall{width:112px;left:auto;flex-direction:row;gap:7px;font-size:14px;
+  html:root #stopall{width:112px;left:auto;flex-direction:row;gap:8px;font-size:var(--f-text);
     right:calc(clamp(14px,3.4vw,40px) + 92px + 8px + 44px + 8px + env(safe-area-inset-right))}
   #stopall svg{width:15px;height:15px}
   /* Nothing scrolls under them, so they stay put; Stop all still goes when it has nothing to stop. */
@@ -12261,7 +12164,7 @@ i.g::after { content: ""; position: absolute; top: 0; bottom: 0; left: -200%; wi
   #stopall.off{transform:none}
   #page{padding-bottom:max(calc(48px + env(safe-area-inset-bottom)),calc(var(--pinned-room,0px) + 16px))}
   #floats,body:has(#stopall:not(.off)) #floats{padding:0 14px;min-height:0}
-  #signin:has(+ #alerts:empty) .alert,#alerts .alert:last-child{min-height:0;border-bottom-left-radius:14px}
+  #signin:has(+ #alerts:empty) .alert,#alerts .alert:last-child{min-height:0;border-bottom-left-radius:var(--r-raised)}
 }
 
 /* ── a phone held sideways ────────────────────────────────────────────────
@@ -12278,7 +12181,7 @@ i.g::after { content: ""; position: absolute; top: 0; bottom: 0; left: -200%; wi
     column-gap:14px}
   header{display:contents}
   .head{grid-area:1/1;padding-top:12px}
-  .mark{font-size:24px;line-height:32px}
+  .mark{line-height:32px}
   #find{grid-area:2/1;margin-top:8px;max-width:none;height:44px}
   .quota,.ghost .quota{grid-area:3/1;margin-top:10px}
   .quota .rings{padding:12px 4px}
@@ -12288,12 +12191,12 @@ i.g::after { content: ""; position: absolute; top: 0; bottom: 0; left: -200%; wi
   .row{padding:11px 14px}
   .row.compact{grid-column:1/-1;padding-top:8px;padding-bottom:8px}
   .tools{grid-area:1/3/-1/4;align-self:end;margin-bottom:calc(10px + 60px + 10px + env(safe-area-inset-bottom))}
-  #new{width:60px;height:60px;padding:0;justify-content:center;border-radius:18px;font-size:13.5px}
+  #new{width:60px;height:60px;padding:0;justify-content:center;border-radius:var(--r-card)}
   html:root #app,html:root #stopall{width:60px;height:60px;left:auto;right:max(14px,env(safe-area-inset-right));
-    border-radius:18px;box-shadow:none}
+    border-radius:var(--r-card);box-shadow:none}
   html:root #app{bottom:calc(10px + env(safe-area-inset-bottom))}
   #app svg{width:32px;height:32px}
-  html:root #stopall{top:12px;bottom:auto;font-size:11.5px}
+  html:root #stopall{top:12px;bottom:auto}
   #app.away,#stopall.away:not(.off){transform:none;opacity:1;pointer-events:auto;visibility:visible}
   #stopall.off{transform:none}
   /* Messages stand over the foot of the cards, never over the buttons. */
@@ -12301,13 +12204,13 @@ i.g::after { content: ""; position: absolute; top: 0; bottom: 0; left: -200%; wi
     left:calc(max(14px,env(safe-area-inset-left)) + 280px + 14px);
     right:calc(max(14px,env(safe-area-inset-right)) + 60px + 14px);
     bottom:calc(10px + env(safe-area-inset-bottom))}
-  #signin:has(+ #alerts:empty) .alert,#alerts .alert:last-child{min-height:0;border-bottom-left-radius:14px}
+  #signin:has(+ #alerts:empty) .alert,#alerts .alert:last-child{min-height:0;border-bottom-left-radius:var(--r-raised)}
   /* A question by the thumb; the one with a field at the top, over the keyboard. */
   dialog{margin:auto max(14px,env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) auto;
     max-height:calc(100dvh - 20px - env(safe-area-inset-bottom));overflow:auto}
   #newdlg{margin-top:10px;margin-bottom:auto}
   dialog .body{padding-top:16px}
-  dialog .actions{padding:14px 22px 16px}
+  dialog .actions{padding:14px 20px 16px}
   #newtitle{margin-top:6px}
 }
 /* Big monitors and TVs: the page grows as a whole to fill the screen. Under zoom,
@@ -12347,7 +12250,7 @@ html{--z:1}
           title="Clear search">&times;</button>
 </div>
 <main id="page">
-  <div id="list"><div class="ghost" aria-hidden="true"><i class="g" style="--w:90px;--h:12px;margin:4px 2px;grid-column:1/-1"></i><div class="row"><span class="dot"></span><i class="g" style="grid-area:title;--w:45%;--h:14px;margin:3px 0"></i><div class="facts"><i class="g" style="--w:52px;--h:20px;border-radius:999px"></i><i class="g" style="--w:80px;--h:20px;border-radius:999px"></i></div><div class="gauge"></div><i class="g" style="grid-area:num;--w:76px;--h:15px;margin:12px 0 0 12px"></i><i class="g" style="grid-area:btn;--w:92px;--h:44px;border-radius:14px;margin-left:14px"></i></div><i class="g" style="--w:74px;--h:12px;margin:17px 2px 3px;grid-column:1/-1"></i><div class="row compact"><span class="dot"></span><i class="g" style="grid-area:title;--w:52%;--h:12px;margin:3px 0"></i><div class="facts"><i class="g" style="--w:64px;--h:20px;border-radius:999px"></i></div><i class="g" style="grid-area:num;--w:30px;--h:12px;margin:0 12px"></i><div class="gauge"></div><i class="g" style="grid-area:btn;--w:92px;--h:44px;border-radius:14px"></i></div><div class="row compact"><span class="dot"></span><i class="g" style="grid-area:title;--w:38%;--h:12px;margin:3px 0"></i><div class="facts"><i class="g" style="--w:64px;--h:20px;border-radius:999px"></i></div><i class="g" style="grid-area:num;--w:30px;--h:12px;margin:0 12px"></i><div class="gauge"></div><i class="g" style="grid-area:btn;--w:92px;--h:44px;border-radius:14px"></i></div><div class="row compact"><span class="dot"></span><i class="g" style="grid-area:title;--w:60%;--h:12px;margin:3px 0"></i><div class="facts"><i class="g" style="--w:64px;--h:20px;border-radius:999px"></i></div><i class="g" style="grid-area:num;--w:30px;--h:12px;margin:0 12px"></i><div class="gauge"></div><i class="g" style="grid-area:btn;--w:92px;--h:44px;border-radius:14px"></i></div><div class="row compact"><span class="dot"></span><i class="g" style="grid-area:title;--w:45%;--h:12px;margin:3px 0"></i><div class="facts"><i class="g" style="--w:64px;--h:20px;border-radius:999px"></i></div><i class="g" style="grid-area:num;--w:30px;--h:12px;margin:0 12px"></i><div class="gauge"></div><i class="g" style="grid-area:btn;--w:92px;--h:44px;border-radius:14px"></i></div><div class="row compact"><span class="dot"></span><i class="g" style="grid-area:title;--w:56%;--h:12px;margin:3px 0"></i><div class="facts"><i class="g" style="--w:64px;--h:20px;border-radius:999px"></i></div><i class="g" style="grid-area:num;--w:30px;--h:12px;margin:0 12px"></i><div class="gauge"></div><i class="g" style="grid-area:btn;--w:92px;--h:44px;border-radius:14px"></i></div></div></div><div id="empty" hidden>No sessions yet.</div>
+  <div id="list"><div class="ghost" aria-hidden="true"><i class="g" style="--w:78px;--h:14px;margin:4px 0 3px;grid-column:1/-1"></i><div class="row"><span class="dot"></span><i class="g" style="grid-area:title;--w:45%;--h:14px;margin:3px 0"></i><div class="facts"><i class="g" style="--w:86px;--h:20px"></i><i class="g" style="--w:46px;--h:12px"></i></div><div class="gauge"></div><i class="g" style="grid-area:num;--w:76px;--h:15px;margin:12px 0 0 12px"></i><i class="g" style="grid-area:btn;--w:92px;--h:44px;border-radius:12px;margin-left:14px"></i></div><i class="g" style="--w:78px;--h:14px;margin:24px 0 3px;grid-column:1/-1"></i><div class="row compact"><span class="dot"></span><i class="g" style="grid-area:title;--w:52%;--h:12px;margin:3px 0"></i><div class="facts"><i class="g" style="--w:64px;--h:12px;margin:4px 0"></i></div><i class="g" style="grid-area:num;--w:30px;--h:12px;margin:0 12px"></i><div class="gauge"></div><i class="g" style="grid-area:btn;--w:92px;--h:44px;border-radius:12px"></i></div><div class="row compact"><span class="dot"></span><i class="g" style="grid-area:title;--w:38%;--h:12px;margin:3px 0"></i><div class="facts"><i class="g" style="--w:64px;--h:12px;margin:4px 0"></i></div><i class="g" style="grid-area:num;--w:30px;--h:12px;margin:0 12px"></i><div class="gauge"></div><i class="g" style="grid-area:btn;--w:92px;--h:44px;border-radius:12px"></i></div><div class="row compact"><span class="dot"></span><i class="g" style="grid-area:title;--w:60%;--h:12px;margin:3px 0"></i><div class="facts"><i class="g" style="--w:64px;--h:12px;margin:4px 0"></i></div><i class="g" style="grid-area:num;--w:30px;--h:12px;margin:0 12px"></i><div class="gauge"></div><i class="g" style="grid-area:btn;--w:92px;--h:44px;border-radius:12px"></i></div><div class="row compact"><span class="dot"></span><i class="g" style="grid-area:title;--w:45%;--h:12px;margin:3px 0"></i><div class="facts"><i class="g" style="--w:64px;--h:12px;margin:4px 0"></i></div><i class="g" style="grid-area:num;--w:30px;--h:12px;margin:0 12px"></i><div class="gauge"></div><i class="g" style="grid-area:btn;--w:92px;--h:44px;border-radius:12px"></i></div><div class="row compact"><span class="dot"></span><i class="g" style="grid-area:title;--w:56%;--h:12px;margin:3px 0"></i><div class="facts"><i class="g" style="--w:64px;--h:12px;margin:4px 0"></i></div><i class="g" style="grid-area:num;--w:30px;--h:12px;margin:0 12px"></i><div class="gauge"></div><i class="g" style="grid-area:btn;--w:92px;--h:44px;border-radius:12px"></i></div></div></div><div id="empty" hidden>No sessions yet.</div>
 </main>
 </div>
 <dialog id="newdlg">
@@ -12405,11 +12308,11 @@ function toast(text, bad) {
     msgEl.style.display = 'block';
     msgEl.animate(calm() ? [{opacity: 0}, {opacity: 1}]
                          : [{opacity: 0, transform: 'translateY(10px)'}, {opacity: 1, transform: 'none'}],
-                  {duration: 240, easing: 'cubic-bezier(.2,.8,.2,1)'});
+                  {duration: 280, easing: 'cubic-bezier(.2,.8,.2,1)'});
   }
   msgEl._t = setTimeout(() => {
     const out = msgEl._out = msgEl.animate([{opacity: 1}, {opacity: 0}],
-                                           {duration: 200, easing: 'ease-in', fill: 'forwards'});
+                                           {duration: 180, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards'});
     out.onfinish = () => { msgEl.style.display = 'none'; out.cancel(); msgEl._out = null; };
   }, 6000);
 }
@@ -13734,13 +13637,13 @@ function slideFrom(before, were) {
     moved = true;
     if (still) continue;
     el.animate([{transform: `translate(${dx}px,${dy}px)`}, {transform: 'none'}],
-               {duration: 420, easing: 'cubic-bezier(.2,.8,.3,1)'});
+               {duration: 320, easing: 'cubic-bezier(.2,.8,.2,1)'});
   }
   if (!moved) return;
   keepSpots(were);
   if (still) return;
   // A finger can be aimed at a card that is still sliding, so where they are is kept on the way.
-  slideEnds = at + 420;
+  slideEnds = at + 320;
   if (watching) return;
   watching = true;
   const look = () => {
@@ -13778,7 +13681,12 @@ function openModal(dlg) {
 function closeModal(dlg, value) {
   if (!dlg.open || dlg.classList.contains('closing')) return;
   dlg.classList.add('closing');
-  setTimeout(() => dlg.close(value), 180);
+  // Closed when its way out has played, not after a fixed 180 ms: that cut the end off
+  // whenever the first frame came late. The timer is for an animation that never ends.
+  let gone = false;
+  const close = () => { if (!gone) { gone = true; dlg.close(value); } };
+  Promise.all(dlg.getAnimations().map(a => a.finished)).then(close, close);
+  setTimeout(close, 600);
 }
 
 // A phone keyboard covers the bottom of the screen without shrinking the
@@ -14502,13 +14410,13 @@ NO_ACCESS_PAGE = r"""<!doctype html>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <!-- The page's own background, before anything else arrives, so iOS never shows a blank light frame while it opens. -->
-<style>html{background:#190D07}@media (prefers-color-scheme: light){html{background:#FBF1EC}}</style>
+<style>html{background:#190D07}@media (prefers-color-scheme: light){html{background:#F3E1D7}}</style>
 <!-- Opening from the home screen: the parts settle into place like iOS after unlocking; light mode fades up from dark. -->
 <!-- The shared scripts come from the site's main domain: this page's address without its first part
      (app.example.org loads them from example.org). The page works without them. -->
 <script>window.osmosisRoot = 'https://' + location.hostname.replace(/^[^.]+\./, '');
 document.write('<script src="' + osmosisRoot + '/osmosis-start.js?2"><\/script>');</script>
-<meta name="theme-color" content="#FBF1EC" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#F3E1D7" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#190D07" media="(prefers-color-scheme: dark)">
 <meta name="robots" content="noindex">
 <link rel="stylesheet" href="/brand.css">
@@ -14520,18 +14428,19 @@ document.write('<script src="' + osmosisRoot + '/osmosis-start.js?2"><\/script>'
 <title>Sessions</title>
 <style>
 :root{--night:#190D07;--text:#F7EDE7;--soft:#BB9D8D;--rose:var(--brand,#CB6620);
-  --violet:#7C5CFF;--orchid:#C9593D;--deep:#2F1000;--on-rose:#190D07;
-  --lift:255,255,255;--card:rgba(255,255,255,.045);--shadow:rgba(0,0,0,.5);
-  --field-opacity:.5;color-scheme:light dark}
-@media (prefers-color-scheme:light){:root{--night:#FBF1EC;--text:#28160B;--soft:#72584A;
+  --violet:#7C5CFF;--orchid:#C9593D;--on-rose:#190D07;
+  --lift:255,255,255;--card:rgb(56,37,27);--line:rgba(var(--lift),.15);
+  --card-shadow:0 1px 2px rgba(0,0,0,.3),0 4px 12px rgba(0,0,0,.18);--field-opacity:.42;color-scheme:light dark}
+@media (prefers-color-scheme:light){:root{--night:#F3E1D7;--text:#28160B;--soft:#6B5143;
   --rose:var(--brand-ink,#984B18);--on-rose:#FFFFFF;--lift:68,28,2;
-  --card:rgba(255,255,255,.4);--shadow:rgba(79,33,0,.16);--field-opacity:.55}}
+  --card:rgb(255,252,250);--line:rgba(var(--lift),.2);
+  --card-shadow:0 1px 2px rgba(79,33,0,.1),0 5px 14px rgba(79,33,0,.08);--field-opacity:.3}}
 *{box-sizing:border-box}
 :focus-visible{outline:2px solid var(--rose);outline-offset:2px}
 html,body{margin:0}
 html{background:var(--night)}
 body{background:var(--night);color:var(--text);
-  font-family:'Manrope',system-ui,-apple-system,sans-serif;font-weight:300;
+  font-family:'Manrope',system-ui,-apple-system,sans-serif;font-weight:500;
   font-size:16px;line-height:1.5;-webkit-font-smoothing:antialiased;
   min-height:calc(100vh / var(--z, 1));min-height:calc(100dvh / var(--z, 1));display:grid;place-items:center;overflow-x:hidden;
   padding:calc(24px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right))
@@ -14545,27 +14454,22 @@ body{background:var(--night);color:var(--text);
     radial-gradient(26% 30% at 76% 82%, color-mix(in srgb, var(--violet) 40%, transparent) 0%, transparent 70%);
   filter:blur(46px) saturate(125%);opacity:var(--field-opacity)}
 .tile{position:relative;z-index:1;width:100%;max-width:360px;text-align:center;
-  padding:30px 24px 24px;border-radius:26px;background:var(--card);
-  border:1px solid rgba(var(--lift),.12);box-shadow:0 20px 60px var(--shadow);
-  -webkit-backdrop-filter:blur(18px) saturate(160%);backdrop-filter:blur(18px) saturate(160%)}
+  padding:28px 20px 20px;border-radius:18px;background:var(--card);
+  border:1px solid var(--line);box-shadow:var(--card-shadow)}
 .tile>img{display:block;width:56px;height:56px;margin:0 auto 12px}
-h1{margin:0;font-size:32px;font-weight:800;letter-spacing:-.035em;line-height:1.15}
-.who{display:inline-flex;align-items:center;gap:7px;max-width:100%;margin-top:14px;
-  padding:4px 13px 4px 10px;border-radius:999px;font-size:16px;font-weight:500;
-  background:rgba(var(--lift),.06);border:1px solid rgba(var(--lift),.12)}
+h1{margin:0;font-size:28px;font-weight:800;letter-spacing:-.03em;line-height:1.15}
+.who{display:inline-flex;align-items:center;gap:7px;max-width:100%;margin-top:10px}
 .who svg{flex:none;width:16px;height:16px;color:var(--soft)}
 .who span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-p{margin:14px 0 22px;color:var(--soft);font-size:16px}
-.out{display:flex;align-items:center;justify-content:center;gap:9px;height:48px;
-  border-radius:14px;text-decoration:none;font-size:16px;font-weight:800;color:var(--on-rose);
-  background:color-mix(in srgb,var(--rose) 88%,var(--deep));
-  border:1px solid color-mix(in srgb,var(--rose) 70%,transparent);touch-action:manipulation;
-  transition:background .15s ease,box-shadow .22s ease,transform .15s ease}
+p{margin:4px 0 24px;color:var(--soft)}
+.out{display:flex;align-items:center;justify-content:center;gap:8px;height:48px;
+  border-radius:12px;text-decoration:none;font-size:16px;font-weight:600;color:var(--on-rose);
+  background:var(--rose);touch-action:manipulation;
+  transition:background .18s cubic-bezier(.2,.8,.2,1),transform .11s cubic-bezier(.2,.8,.2,1)}
 .out svg{width:18px;height:18px}
-.out:active{background:var(--rose);transform:scale(.97)}
+.out:active{transform:scale(.97)}
 @media (hover:hover) and (pointer:fine){
-.out:hover,.out:focus-visible{background:var(--rose);
-  box-shadow:0 0 26px color-mix(in srgb,var(--rose) 40%,transparent)}}
+.out:hover{background:color-mix(in srgb,var(--rose) 88%,var(--text))}}
 @media (prefers-reduced-motion:reduce){.out{transition:none}}
 /* Big monitors and TVs: the page grows as a whole to fill the screen. Under zoom,
    vw and vh still measure the real screen, so any size taken straight from them is divided by --z. */
