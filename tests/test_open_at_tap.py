@@ -79,7 +79,7 @@ check('a starting card that has a page is that link', bool(re.search(
     r"const link = boot \? \(s\.helper \? '' : linkOf\(s\)\)", page)))
 js = (link_of or 'function linkOf() { return ""; }') + '\n' + (open_tap or 'function openTap() {}') + """
 let openWhenUp = null, readyToOpen = null;
-const justMoved = () => false;
+const misaimed = () => false, meantLink = () => null;
 const out = {};
 out.resumed = linkOf({session_id: 'a', starting: true, live: false, link_id: 'session_01AbCdEf'});
 out.brandNew = linkOf({session_id: 'b', starting: true, live: false, link_id: ''});

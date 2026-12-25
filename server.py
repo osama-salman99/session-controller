@@ -12927,7 +12927,6 @@ const REFILL_MS = 320;
 const TOUCH_MS = REFILL_MS + HOLD_MS;
 let lastTouch = 0;
 let drawnOrder = [];      // session ids, in the order last put on screen
-let reorderedAt = 0;      // when a card last changed place
 let settleT = null;
 let serverOrder = '';     // the server's order of the cards already on screen
 let orderSince = 0;       // ...and when it last changed
@@ -12947,8 +12946,8 @@ function newOrder(sessions) {
 }
 // A mouse is left out: its pointer moving or clicking somewhere else on the
 // page kept restarting the wait on a desktop, so a card never got to move.
-// A card a mouse is about to click is still safe: a click
-// in the half second after a card moves is ignored (justMoved).
+// A card a mouse is about to click is still safe: a click just after the cards
+// moved goes to the card it was aimed at (aimedAt).
 function touched(e) {
   if (e && e.pointerType === 'mouse') return;
   lastTouch = performance.now();
@@ -13096,9 +13095,55 @@ function tickSoon() {
   }
 }
 
-// A tap that lands on a button which only just moved under the finger was
-// meant for whatever used to be there.
-function justMoved() { return performance.now() - reorderedAt < 500; }
+// A tap that lands just after the cards moved was aimed at what was there before: a person
+// needs about 300 ms to see a move and aim again. So a press looks up which card was at that
+// spot then, and opens that one. Every tap used to be ignored for half a second after any
+// card changed place, even on cards that had stayed put, so while a few stopped sessions left
+// the list one by one, tapping another did nothing (user 2026-12-25).
+const AIM_MS = 300;
+let spots = [];               // {at, cards}: where every card was, up to that moment
+let aim = null;               // the last press: the card it was meant for ('' for none), whether on a button
+const movedAt = new Map();    // session id -> when its card last changed place
+const holds = (r, x, y) => x >= r.left && x < r.right && y >= r.top && y < r.bottom;
+function cardSpots() {
+  const cards = new Map();
+  for (const el of list.children)
+    if (el.classList.contains('row') && !el.classList.contains('leaving'))
+      cards.set(el.dataset.id, {box: el.getBoundingClientRect(),
+        buttons: [...el.querySelectorAll('button')].map(b => b.getBoundingClientRect())});
+  return cards;
+}
+function keepSpots(cards) {
+  const at = performance.now();
+  spots = spots.filter(s => s.at > at - AIM_MS).concat({at, cards});
+}
+function aimedAt(x, y, t) {   // null: nothing moved lately, so it is what is under the finger
+  const s = spots.find(s => s.at > t - AIM_MS);
+  if (!s) return null;
+  for (const [id, c] of s.cards)
+    if (holds(c.box, x, y)) return {id, button: c.buttons.some(b => holds(b, x, y))};
+  return {id: '', button: false};
+}
+addEventListener('pointerdown', e => {
+  const t = performance.now(), on = e.target.closest?.('#list>.row');
+  aim = aimedAt(e.clientX, e.clientY, t) ||
+        {id: on ? on.dataset.id : '', button: !!e.target.closest?.('button')};
+  Object.assign(aim, {x: e.clientX, y: e.clientY, t});
+}, {passive: true, capture: true});
+addEventListener('keydown', () => { aim = null; }, {passive: true, capture: true});
+// A click with no press of its own (a screen reader's) is never judged by an old press.
+const misaimed = id => !!aim && performance.now() - aim.t < 1500 && aim.id !== id;
+const meantLink = () => aim.button ? null : [...list.children].find(el =>
+  el.dataset.id === aim.id && !el.classList.contains('leaving'))?.querySelector(':scope>a.open');
+// Stop and Resume do something, so they never follow the finger to another card: on a card
+// that itself moved within the last half second, or was not the one aimed at, they do nothing.
+const slipped = id => misaimed(id) || performance.now() - (movedAt.get(id) ?? -1e9) < 500;
+// The tap can also end where there is no link to open: on a stopped row that slid in there, or on
+// the list itself when the card left between a mouse button's down and up. A drag is not a tap.
+list.addEventListener('click', e => {
+  if (e.target.closest('a.open') || !misaimed(e.target.closest('.row')?.dataset.id)) return;
+  if (Math.hypot(e.clientX - aim.x, e.clientY - aim.y) < 10) meantLink()?.click();
+});
 
 // Which part of the page a card is in: running sessions at the top, the
 // headless helpers the hooks start in a list of their own under them (they come
@@ -13156,8 +13201,6 @@ function render(sessions) {
   const soon = movers(raw, sessions, group);
   drawnGroup = group;
   const order = sessions.map(s => s.session_id);
-  if (drawnOrder.length && order.join() !== drawnOrder.join())
-    reorderedAt = performance.now();
   drawnOrder = order;
   // Once the row is dead — or gone from the list entirely — the stop it was
   // waiting on has happened, and the button goes back to being a Resume.
@@ -13207,6 +13250,7 @@ function render(sessions) {
     before.set(el.dataset.id, el.getBoundingClientRect());
     olds.set(el.dataset.id, el);
   }
+  const were = cardSpots();
   const box = list.getBoundingClientRect();
   const counts = [];
 
@@ -13349,18 +13393,18 @@ function render(sessions) {
     } else if (s.live) {
       btn.textContent = 'Stop';
       btn.className = 'stop';
-      btn.onclick = () => { if (!justMoved()) act('stop', current(s)); };
+      btn.onclick = () => { if (!slipped(s.session_id)) act('stop', current(s)); };
     } else {
       btn.textContent = 'Resume';
       btn.className = 'go';
-      btn.onclick = () => { if (!justMoved()) act('resume', current(s)); };
+      btn.onclick = () => { if (!slipped(s.session_id)) act('resume', current(s)); };
     }
     row.appendChild(btn);
     // A running card is a link to the session's own page in the Claude app, and
     // so is a resumed one while it starts: its page is the one it had before, so
     // a tap opens it in the app at once and it comes alive there when it is up.
-    // A tap on Stop, or one landing while the cards are still sliding into a new
-    // order, does not open it.
+    // A tap on Stop does not open it, and one landing while the cards are still
+    // sliding opens the card it was aimed at (openTap).
     const link = boot ? (s.helper ? '' : linkOf(s)) : s.live ? linkOf(s) : '';
     if (link) {
       const open = document.createElement('a');
@@ -13440,7 +13484,7 @@ function render(sessions) {
   }
   countUp(counts);
   enterLeave(before, olds, box);
-  slideFrom(before);
+  slideFrom(before, were);
   paintSoon(soon);
 }
 
@@ -13590,11 +13634,21 @@ function linkOf(s) {
   return /^session_[A-Za-z0-9]+$/.test(id) ? 'https://claude.ai/code/' + id : '';
 }
 // A tap on a card's link: it has been opened, so nothing is left to open or light
-// up for it. A tap landing while the cards are still sliding was meant for
-// whatever used to be there.
+// up for it. A tap that landed on this card because the cards had just moved opens
+// the one it was aimed at: the link takes that address for this one tap, since on a
+// phone only the link under the finger reaches the Claude app.
 function openTap(e) {
-  if (justMoved()) { e.preventDefault(); return; }
-  const row = e.currentTarget.closest('.row'), id = row.dataset.id;
+  const link = e.currentTarget;
+  let row = link.closest('.row');
+  if (misaimed(row.dataset.id)) {
+    const meant = meantLink();
+    if (!meant) { e.preventDefault(); return; }
+    const own = link.href;
+    link.href = meant.href;
+    setTimeout(() => { if (link.href === meant.href) link.href = own; });
+    row = meant.closest('.row');
+  }
+  const id = row.dataset.id;
   if (openWhenUp && openWhenUp.id === id) openWhenUp = null;
   if (readyToOpen && readyToOpen.id === id) { readyToOpen = null; row.classList.remove('go'); }
 }
@@ -13602,8 +13656,8 @@ function goCard(s, boot) {
   return !!readyToOpen && readyToOpen.id === s.session_id && s.live && !boot;
 }
 function wantOpenTap(e) {
-  if (justMoved()) return;
   const id = e.currentTarget.closest('.row').dataset.id;
+  if (misaimed(id)) return;
   openWhenUp = openWhenUp && openWhenUp.id === id ? null : {id, at: Date.now()};
   render(lastSessions);
 }
@@ -13663,18 +13717,37 @@ function statePill(s, marked) {
          '>' + esc(label) + '</span>';
 }
 
-function slideFrom(before) {
-  if (!before.size || calm()) return;
+let slideEnds = 0, watching = false;
+function slideFrom(before, were) {
+  if (!before.size) return;
+  const still = calm(), at = performance.now();
+  let moved = false;
   for (const el of list.children) {
-    if (el.classList.contains('leaving') || swapped.has(el.dataset.id)) continue;
+    if (el.classList.contains('leaving')) continue;
+    if (swapped.has(el.dataset.id)) { movedAt.set(el.dataset.id, at); moved = true; continue; }
     const was = before.get(el.dataset.id);
     if (!was) continue;
     const now = el.getBoundingClientRect();
     const dx = was.left - now.left, dy = was.top - now.top;
     if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
+    movedAt.set(el.dataset.id, at);
+    moved = true;
+    if (still) continue;
     el.animate([{transform: `translate(${dx}px,${dy}px)`}, {transform: 'none'}],
                {duration: 420, easing: 'cubic-bezier(.2,.8,.3,1)'});
   }
+  if (!moved) return;
+  keepSpots(were);
+  if (still) return;
+  // A finger can be aimed at a card that is still sliding, so where they are is kept on the way.
+  slideEnds = at + 420;
+  if (watching) return;
+  watching = true;
+  const look = () => {
+    keepSpots(cardSpots());
+    if (performance.now() < slideEnds) setTimeout(look, 40); else watching = false;
+  };
+  setTimeout(look, 40);
 }
 
 // Opens a dialog with the list behind it held in place. A modal <dialog>

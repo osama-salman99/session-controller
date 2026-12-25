@@ -39,7 +39,7 @@ js = '''
 function esc(t) { return String(t); }
 const STATES = {idle: ['idle', 'Idle', '']};
 const stopping = new Set(['live']);
-const justMoved = () => false, act = () => {}, current = s => s;
+const slipped = () => false, act = () => {}, current = s => s;
 let bootNow = false;
 const booting = () => bootNow;
 ''' + pill + '''

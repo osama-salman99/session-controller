@@ -44,7 +44,7 @@ now = 10_000_000
 
 js = '\n'.join(parts) + f"""
 Date.now = () => {now};
-const justMoved = () => false;
+const misaimed = () => false;
 const A = 'a1', B = 'b2';
 const boot = i => ({{session_id: i, title: i, live: false, starting: true}});
 const upNoBridge = i => ({{session_id: i, title: i, live: true, bridged: false, started: {now} - 3000}});
