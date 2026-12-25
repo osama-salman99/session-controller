@@ -787,9 +787,16 @@ def retention_text():
 # a raise does that at once (it asked to be cut off mid-step and told to carry
 # on), a reset waits until the session has sat idle for CTX_RESET_IDLE.
 #
-# Scaling context: this server also writes the wish itself.
-# A session that compacts on its own CTX_SCALE_UP_COMPACTS times within
-# CTX_SCALE_UP_WITHIN is scaled up to CTX_SCALE_SIZE; any raised session that
+# Scaling context: this server also writes the wish itself. A session is scaled
+# up to CTX_SCALE_SIZE when, on its own, it compacts
+#   - CTX_SCALE_UP_COMPACTS times within CTX_SCALE_UP_WITHIN, or
+#   - twice within CTX_BURST_WITHIN (a burst: a third nearly always follows), or
+#   - once, if it had a burst in the last CTX_BURST_REMEMBER.
+# The last two only while it is working. Replayed over five weeks of sessions
+# (2026-12-25) they prevent about 125 compactions where the first alone
+# prevented 11. How full a session is right after compacting predicted little.
+# A raise by the third rule does not renew the memory of the burst, so a session
+# has to show the need again every few days. Any raised session that
 # has gone CTX_SCALE_DOWN_QUIET without compacting is scaled back down (which
 # then waits for it to be idle, like any reset). At most CTX_SCALE_MAX live
 # sessions run raised at once, since every step of a bigger session costs more.
@@ -798,6 +805,8 @@ CTX_DEFAULT = 200_000
 CTX_SCALE_SIZE = 400_000
 CTX_SCALE_UP_COMPACTS = 3
 CTX_SCALE_UP_WITHIN = 3600
+CTX_BURST_WITHIN = 1200
+CTX_BURST_REMEMBER = 3 * 86400
 CTX_SCALE_DOWN_QUIET = 7200
 CTX_SCALE_MAX = 3
 CTX_GIVE_UP = 3          # restarts for one window change before it stops trying
@@ -805,8 +814,14 @@ CTX_FIRST_LOOK = 32_000_000   # bytes of a transcript read the first time it is 
 CTX_OVERLAP = 65_536     # re-read on each pass, so a record cut mid-write is not lost
 CTX_LIMITS_PATH = CLAUDE_DIR + '/state/context-limits.json'
 CTX_RUNNING_PATH = CLAUDE_DIR + '/state/context-running.json'
+CTX_BURSTS_PATH = CLAUDE_DIR + '/state/context-bursts.json'   # name -> epoch of its last burst
 CTX_RESET_IDLE = 600
 CTX_RETRY = 600          # a restart that did not take is tried again after this
+# Not a message: the session is told to pick its cut-off turn up by itself, with
+# Claude Code's own hidden note, so nothing shows in the chat (user 2026-12-25).
+CONTINUE_HIDDEN = '<continue the cut-off turn, hidden>'
+CARRY_ON_WAIT = 90       # a session that has not started working by then gets the message
+# The visible one, for when the hidden way does not apply or did not take.
 CTX_RAISE_PROMPT = ('You were restarted with a larger context window for this big task; '
                     'carry on exactly where you left off.')
 # Added when its helpers were paused for the restart (hooks/pause-for-restart.py).
@@ -817,6 +832,7 @@ _CTX_PAUSED = {}         # session id -> when its helpers were asked to pause
 _CTX_RUNNING = None      # name -> window launched with; None until first read
 _CTX_TRIED = {}          # name -> when a restart for a new window was last tried
 _CTX_TRIES = {}          # name -> (window, restarts tried for it)
+_CTX_LAST_RAISED = {}    # name -> when it was last seen with a raise standing
 _COMPACT_SEEN = {}       # transcript path -> (bytes read up to, {timestamp: epoch})
 _CTX_LOCK = threading.Lock()
 
@@ -952,7 +968,15 @@ def context_check(now=None, live=None, wanted=None):
             continue
         prompt = None
         if want > has:
-            prompt = CTX_RAISE_PROMPT + (CTX_RESUME_HELPERS if session_id in _CTX_PAUSED else '')
+            if session_id in _CTX_PAUSED:
+                prompt = CTX_RAISE_PROMPT + CTX_RESUME_HELPERS
+            elif e.get('status') == 'busy':
+                prompt = CONTINUE_HIDDEN
+            elif e.get('commands'):
+                # Between turns, waiting for a command the restart ends: no turn
+                # to pick up, and nothing else would wake it.
+                prompt = CTX_RAISE_PROMPT
+            # Idle with nothing running: it comes back idle, with nothing to say.
         else:
             # Back to normal only once nothing is happening, so the restart
             # interrupts no work and, coming between turns, needs no "continue".
@@ -1029,13 +1053,23 @@ def _since_epoch(v):
         return 0
 
 
-def scale_plan(now, live, limits, compacts):
+def had_burst(ts, now):
+    """When this session last compacted twice within CTX_BURST_WITHIN, if that
+    was in the last CTX_SCALE_UP_WITHIN; else 0. `ts` is sorted."""
+    return max([b for a, b in zip(ts, ts[1:])
+                if b - a < CTX_BURST_WITHIN and now - b < CTX_SCALE_UP_WITHIN], default=0)
+
+
+def scale_plan(now, live, limits, compacts, bursts=None):
     """Which sessions to scale up and which to scale back down.
 
     `limits` is context-limits.json as read, `compacts` name -> [epochs of
-    automatic compactions] for the live sessions read this pass. Returns
-    (up, down): names to raise to CTX_SCALE_SIZE, names whose wish to drop.
+    automatic compactions] for the live sessions read this pass, `bursts`
+    name -> epoch of its last burst. Returns (up, down): {name: why} to raise
+    to CTX_SCALE_SIZE, names whose wish to drop.
     """
+    bursts = bursts or {}
+    working = {e.get('name') for e in live.values() if e.get('status') == 'busy'}
     names = {e.get('name') for e in live.values()
              if e.get('name') and not e.get('helper')}
     raised = {k for k, v in limits.items()
@@ -1048,11 +1082,41 @@ def scale_plan(now, live, limits, compacts):
         if now - last >= CTX_SCALE_DOWN_QUIET:
             down.append(name)
     slots = CTX_SCALE_MAX - len((raised - set(down)) & names)
-    busy = sorted(((sum(1 for t in ts if now - t < CTX_SCALE_UP_WITHIN), name)
-                   for name, ts in compacts.items()
-                   if name in names and name not in raised), reverse=True)
-    up = [name for n, name in busy if n >= CTX_SCALE_UP_COMPACTS][:max(0, slots)]
+    asks = []
+    for name, ts in compacts.items():
+        if name not in names or name in raised:
+            continue
+        # What it did before or during its last raise is spent: a raise dropped
+        # when its task ended must not come straight back for the same reasons.
+        ts = [t for t in ts if t > _CTX_LAST_RAISED.get(name, 0)]
+        n = sum(1 for t in ts if now - t < CTX_SCALE_UP_WITHIN)
+        why = None
+        if n >= CTX_SCALE_UP_COMPACTS:
+            why = f'{n} compactions in the last hour'
+        elif name in working and ts and now - ts[-1] < CTX_BURST_WITHIN:
+            if had_burst(ts, now):
+                why = f'2 compactions within {CTX_BURST_WITHIN // 60} minutes'
+            elif 0 <= now - bursts.get(name, 0) < CTX_BURST_REMEMBER:
+                why = 'compacted, and kept compacting on a recent day'
+        if why:
+            asks.append((-n, name, why))
+    up = {name: why for _, name, why in sorted(asks)[:max(0, slots)]}
     return up, down
+
+
+def note_bursts(compacts, bursts, now):
+    """Remember each session's latest burst across restarts of this server.
+    Returns the updated {name: epoch}; written only when it changed."""
+    new = {k: v for k, v in bursts.items()
+           if isinstance(v, (int, float)) and now - v < CTX_BURST_REMEMBER}
+    for name, ts in compacts.items():
+        at = had_burst(ts, now)
+        if at > new.get(name, 0):
+            new[name] = at
+    if new != bursts:
+        docker_exec('sh', '-c', 'mkdir -p "$(dirname "$1")" && cat > "$1.$$" && mv "$1.$$" "$1"',
+                    'sh', CTX_BURSTS_PATH, input=json.dumps(new, indent=1, sort_keys=True), timeout=15)
+    return new
 
 
 def write_limits(up, down, now):
@@ -1076,11 +1140,14 @@ def scale_context(now=None, live=None):
     by_path = {f'{PROJECT_DIR}/{sid}.jsonl': e.get('name') for sid, e in live.items()
                if e.get('name') and not e.get('helper')}
     compacts = {by_path[p]: ts for p, ts in compactions(list(by_path)).items()}
-    up, down = scale_plan(now, live, _read_json(CTX_LIMITS_PATH), compacts)
+    limits = _read_json(CTX_LIMITS_PATH)
+    bursts = note_bursts(compacts, _read_json(CTX_BURSTS_PATH), now)
+    up, down = scale_plan(now, live, limits, compacts, bursts)
+    for name in set(limits) - set(down):
+        _CTX_LAST_RAISED[name] = now
     if up or down:
-        for name in up:
-            log(f'scaling context: {name!r} up to {CTX_SCALE_SIZE // 1000}k '
-                f'({len([t for t in compacts[name] if now - t < CTX_SCALE_UP_WITHIN])} compactions in the last hour)')
+        for name, why in up.items():
+            log(f'scaling context: {name!r} up to {CTX_SCALE_SIZE // 1000}k ({why})')
         for name in down:
             log(f'scaling context: {name!r} back to {CTX_DEFAULT // 1000}k (quiet for 2 hours)')
         write_limits(up, down, now)
@@ -1091,8 +1158,8 @@ def context_restarts(start=None, checked=None):
     """Start the restarts one context_check pass asks for; returns
     [(session_id, name, prompt, compact_over)] as handed to restart_session.
 
-    A window that goes DOWN (prompt None: a reset, never a raise) is handed the
-    new window as compact_over, so a session still carrying more than that is
+    A window that goes DOWN (prompt None; so is the raise of an idle session,
+    where it changes nothing) is handed the new window as compact_over, so a session still carrying more than that is
     compacted while it is stopped and comes back small, rather than at 200k
     with 300k in it and a compaction waiting on its next message."""
     start = start or (lambda *a: threading.Thread(target=restart_session, args=a,
@@ -1161,6 +1228,7 @@ def launch(session_id, title, fork=False, prompt=None):
         '-e', 'DISABLE_AUTOUPDATER=1',
         '-e', f'LAUNCH_LOG={log_path}',
         '-e', f'CLAUDE_BIN={claude_binary()}',
+        *(['-e', 'CLAUDE_CODE_RESUME_INTERRUPTED_TURN=1'] if prompt == CONTINUE_HIDDEN else []),
         CONTAINER,
         'python3', '-c', f'import base64;exec(base64.b64decode("{payload}"))',
         '--debug-file', dbg_path,
@@ -1204,7 +1272,7 @@ def launch(session_id, title, fork=False, prompt=None):
     # A message for the session to send as soon as it is up. After `--` so it
     # can never be read as --remote-control's optional name, which is what it
     # would become on a launch with no title.
-    if prompt:
+    if prompt and prompt != CONTINUE_HIDDEN:
         args += ['--', prompt]
     try:
         r = subprocess.run(args, capture_output=True, text=True, timeout=30)
@@ -2972,6 +3040,9 @@ def _restart(session_id, title, prompt, why, compact_over=None):
     while True:
         ok, message = resume(session_id, title, prompt=prompt)
         if ok or message in ('That session is already running.', 'Already starting.'):
+            if ok and prompt == CONTINUE_HIDDEN and carried_on(session_id) is False:
+                log(f'{why}: {session_id} did not carry on by itself; restarting it with a message')
+                _restart(session_id, title, CTX_RAISE_PROMPT, why)
             return
         if time.time() + wait > give_up:
             log(f'{why}: resume of {session_id} refused for good: {message}')
@@ -2979,6 +3050,20 @@ def _restart(session_id, title, prompt, why, compact_over=None):
         log(f'{why}: resume of {session_id} refused ({message}); again in {wait}s')
         time.sleep(wait)
         wait = min(wait * 2, 120)
+
+
+def carried_on(session_id):
+    """After a hidden continue: True once the session works, False if it came up
+    and sat idle for CARRY_ON_WAIT, None if it is not running at all (stopped by
+    hand, or a launch that failed, which its own watcher handles)."""
+    deadline = time.time() + CARRY_ON_WAIT
+    entry = None
+    while time.time() < deadline:
+        entry = live_sessions().get(session_id)
+        if entry and (entry.get('status') == 'busy' or entry.get('commands')):
+            return True
+        time.sleep(2)
+    return False if entry else None
 
 
 def _continue_after_limit(session_id, title):

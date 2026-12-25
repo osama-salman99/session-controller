@@ -33,7 +33,8 @@ if not hasattr(server, 'helpers_running'):
 tmp = tempfile.mkdtemp()
 server.PROJECT_DIR = tmp
 server.CTX_PAUSE_DIR = os.path.join(tmp, "ctx-pause")
-server.docker_exec = lambda *a, **k: subprocess.run(list(a), capture_output=True, text=True)
+# input always given: without it the pause request's `cat` waits for the terminal the test runs in.
+server.docker_exec = lambda *a, **k: subprocess.run(list(a), capture_output=True, text=True, input=k.get('input') or '')
 server._CTX_RUNNING = {}
 sid = '44444444-4444-4444-4444-444444444444'
 sub = os.path.join(tmp, sid, 'subagents')

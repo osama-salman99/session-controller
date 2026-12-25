@@ -105,7 +105,7 @@ server.clear_pause(sid)    # what restart_session does once the restart is over
 check('the request is gone after the restart', not os.path.exists(req))
 check('hook: nothing is refused after it', hook('PreToolUse', tool='Agent') is None)
 check('a restart with no pause before it says nothing about helpers',
-      check_pass()[0][3] == server.CTX_RAISE_PROMPT)
+      check_pass()[0][3] == server.CONTINUE_HIDDEN)
 
 helper('busy', False)
 check_pass()

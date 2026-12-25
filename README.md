@@ -141,6 +141,11 @@ context window, it tells the session's helpers to report where they stopped and 
 further step but writing notes), so the restart kills none of them; the session starts them again afterwards. Without the hook the restart
 just waits until the helpers finish.
 
+A session gets the larger window by itself when it compacts three times within an hour, twice within
+20 minutes, or once if it did the latter in the last three days (kept in
+`~/.claude/state/context-bursts.json`). A working session picks its cut-off step up again with
+nothing added to the chat; if it does not start within 90 seconds it gets a short message instead.
+
 ## Settings
 
 Environment variables, e.g. in a file the unit loads:

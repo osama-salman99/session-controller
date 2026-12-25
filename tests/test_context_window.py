@@ -62,8 +62,8 @@ server._CTX_RUNNING = {}
 server._CTX_TRIED.clear()
 busy = {sid: {'name': 'Home Control', 'status': 'busy', 'commands': 1}}
 got = server.context_check(now, busy, {'Home Control': 400_000})
-check('a raise restarts the session at once, even mid-step, telling it to carry on',
-      got == [(sid, 'Home Control', 400_000, server.CTX_RAISE_PROMPT)], got)
+check('a raise restarts the session at once, even mid-step, and it carries on with nothing in the chat',
+      got == [(sid, 'Home Control', 400_000, server.CONTINUE_HIDDEN)], got)
 got = server.context_check(now + 60, busy, {'Home Control': 400_000})
 check('and is not tried again a minute later', got == [], got)
 
