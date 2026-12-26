@@ -11632,6 +11632,12 @@ html.ios-app .wrap{position:absolute;top:0;height:calc(var(--app-h, 100vh) / var
   right:calc(clamp(14px,3.4vw,40px) + env(safe-area-inset-right))}
 html.ios-app #osmosis-ver{position:absolute;bottom:calc(24px + 100% - var(--app-h, 100vh) / var(--z, 1))}
 html.ios-app #app,html.ios-app #stopall{bottom:14px}
+/* Upright there is nothing to keep clear of at the sides, but just after the phone is
+   turned back iOS still reports the 62px it kept clear while sideways. The column was
+   then laid out 250 wide, and the cards stayed that narrow once the 62px were gone (the
+   list's own box is the screen's width both times, so iOS did not lay them out again). */
+@media (orientation:portrait){html.ios-home .wrap{left:clamp(14px,3.4vw,40px);right:clamp(14px,3.4vw,40px)}
+html.ios-app .wrap{left:clamp(14px,3.4vw,40px);right:clamp(14px,3.4vw,40px)}}
 
 /* The list under the name is the only thing that scrolls. Full window width,
    so the scroll bar runs along the screen's edge rather than the column's, and
