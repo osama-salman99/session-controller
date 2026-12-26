@@ -14403,7 +14403,8 @@ def route_privilege(method, path):
 
 
 # What someone signed in without any of this service's privileges sees: the same room as the page,
-# with one tile. The logo is the page's own favicon file, not a copy.
+# with one tile. The logo is the favicon's own drawing, put in the page so the page paints it for the look
+# it is in: as a picture it picked by itself, on the iPhone sometimes the light-page colour on dark.
 NO_ACCESS_PAGE = r"""<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
@@ -14456,7 +14457,7 @@ body{background:var(--night);color:var(--text);
 .tile{position:relative;z-index:1;width:100%;max-width:360px;text-align:center;
   padding:28px 20px 20px;border-radius:18px;background:var(--card);
   border:1px solid var(--line);box-shadow:var(--card-shadow)}
-.tile>img{display:block;width:56px;height:56px;margin:0 auto 12px}
+.tile>svg{display:block;width:56px;height:56px;margin:0 auto 12px}
 h1{margin:0;font-size:28px;font-weight:800;letter-spacing:-.03em;line-height:1.15}
 .who{display:inline-flex;align-items:center;gap:7px;max-width:100%;margin-top:10px}
 .who svg{flex:none;width:16px;height:16px;color:var(--soft)}
@@ -14482,7 +14483,7 @@ html{--z:1}
 </style>
 <div class="field" aria-hidden="true"></div>
 <main class="tile">
-  <img src="/favicon.svg" alt="" width="56" height="56">
+  __LOGO__
   <h1>Sessions</h1>
   <div class="who" title="Signed in as"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none"
     stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/>
@@ -14499,7 +14500,7 @@ html{--z:1}
 """
 
 
-NO_ACCESS_PAGE = tag_files(NO_ACCESS_PAGE)
+NO_ACCESS_PAGE = tag_files(NO_ACCESS_PAGE).replace('__LOGO__', FAVICON.replace('<svg ', '<svg aria-hidden="true" ', 1))
 
 
 def no_access_page(user, here):

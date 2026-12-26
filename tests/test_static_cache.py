@@ -60,6 +60,11 @@ check('the usage bar runs from the cached copy and is refreshed behind it',
 noacc = server.NO_ACCESS_PAGE
 check('the no-access page uses the same tagged stylesheet',
       'href="/brand.css?v=' + server.STATIC_TAGS['/brand.css'] + '"' in noacc)
+# A picture picks its colour by itself, on the iPhone sometimes the light-page one on a dark page.
+logo = re.search(r'<svg aria-hidden="true"[^>]*viewBox="0 0 64 64".*?</svg>', noacc, re.S)
+check('the no-access page draws the logo itself, from the favicon',
+      logo is not None and logo.group(0).replace(' aria-hidden="true"', '', 1) == server.FAVICON
+      and '<img' not in noacc and '__LOGO__' not in noacc)
 httpd.shutdown()
 print('FAIL: ' + ', '.join(fails) if fails else 'PASS')
 sys.exit(1 if fails else 0)
