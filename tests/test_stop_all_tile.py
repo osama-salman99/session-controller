@@ -39,8 +39,8 @@ check('both tiles share one look (76px, fixed, bottom corner, above the badge ch
       'width:76px;height:76px' in shared and 'position:fixed' in shared and 'bottom:calc(32px' in shared, shared[:120])
 mine, claude = rule('#stopall'), rule('#app')
 check('Stop all sits in the bottom-left corner, its outer curve on the screen\'s',
-      'left:calc(14px' in mine and 'border-radius:22px 22px 22px 48px' in mine, mine[:160])
-check('the Claude tile stays bottom right', 'right:calc(14px' in claude and '22px 22px 48px 22px' in claude, claude[:160])
+      'left:calc(14px' in mine and 'border-radius:24px 24px 24px 48px' in mine, mine[:160])
+check('the Claude tile stays bottom right', 'right:calc(14px' in claude and '24px 24px 48px 24px' in claude, claude[:160])
 check('Stop all is above the version badge\'s tap area', re.search(r'z-index:(\d+)', mine) is not None
       and int(re.search(r'z-index:(\d+)', mine).group(1)) > 2147483000, mine[:160])
 for sel in ('#app.away', '#stopall.away', '#stopall.off'):

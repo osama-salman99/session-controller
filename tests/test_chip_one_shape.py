@@ -1,9 +1,10 @@
-"""On a session card only the state is a capsule; the plain facts beside it have nothing around them.
+"""On a session card nothing stands in a capsule but its button: the state is a coloured word, the facts are plain.
 
 The state, the time, the model and the compaction count were four sizes (19.5 to 21.5px tall) side by
 side. One shared rule sets the height, type and icon gap of them all, so they still read as one set. A
 time, a model and a count are plain facts, a muted icon and its value: as outlined capsules like the
-state's they all looked like states. So only the state may have padding, a round edge, a fill or a border.
+state's they all looked like states. The state itself lost its fill when Stop became a capsule: two of them
+in one row looked like two buttons. So none of the four may have padding, a round edge, a fill or a border.
 Run: python3 tests/test_chip_one_shape.py
 """
 import os
@@ -37,15 +38,19 @@ for c in CHIPS:
         for prop in SHAPE:
             if re.search(r'(^|[;{\s])' + prop + r'\s*:', m.group(1)):
                 fails.append(f'{c} sets its own {prop}, so it no longer matches the other chips')
-        for prop in CAPSULE if c != '.state' else ():
+        for prop in CAPSULE:
             if re.search(r'(^|[;{\s])' + prop + r'\s*:', m.group(1)):
-                fails.append(f'{c} sets {prop}: a plain fact has nothing around it')
+                fails.append(f'{c} sets {prop}: a state or a fact has nothing around it')
 state = ' '.join(re.findall(r'(?m)^\.state\{([^}]*)\}', SRC))
-if not all(re.search(r'(^|[;{\s])' + p + r'\s*:', state) for p in ('padding', 'border-radius', 'background')):
-    fails.append('the state is no longer a coloured capsule')
+if not re.search(r'(^|[;{\s])color\s*:[^;]*var\(--s\)', state):
+    fails.append('the state word is not in its state\'s colour')
+# The card's dot stands for the state beside the name, so it may not say something else than the word.
+for kind in ('wait', 'hold', 'shell', 'stopping', 'limit'):
+    if not re.search(r'\.row:has\(\.state\.' + kind + r'\)>\.dot', SRC):
+        fails.append(f'the dot does not take the colour of the state "{kind}"')
 
 if fails:
     for f in fails:
         print('FAIL', f)
     sys.exit(1)
-print('ok: the state is the one capsule; time, model and compactions are plain facts of the same height and type')
+print('ok: the state is a coloured word with its dot; time, model and compactions are plain facts of the same height and type')
