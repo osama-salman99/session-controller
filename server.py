@@ -12372,16 +12372,31 @@ body:has(#stopall:not(.off)) #alerts .alert:last-child{border-bottom-left-radius
    signed out; while it only ends soon it is plain, a heads-up rather than a fault.
    Pressing Sign in turns the card into the two steps: open the sign-in page,
    paste back the code it shows. */
-#signin{width:100%;display:flex;flex-direction:column}
+#signin{width:100%;display:flex;flex-direction:column;container-type:inline-size}
 #signin:empty{display:none}
-/* The offer to turn notifications on: the words, Turn on, and a × that puts it away for a week.
-   Beside the corner tiles Turn on goes under the words, the × stays up beside them. */
-#pushask{width:100%}
+/* The offer to turn notifications on: the words, Turn on, and a × that puts it away for a week. */
+#pushask{width:100%;container-type:inline-size}
 #pushask:empty{display:none}
-@media (max-width:559px){
-#pushask .alert>.body{flex:1 1 80px}
-#pushask .alert>.x{align-self:flex-start}
-#pushask .alert>.go{order:1;flex-basis:100%}}
+/* Between the corner tiles both cards say it in a word or two, so they stay one row, as tall as the tiles.
+   By the room the card itself has, not the screen: with Stop all gone the sign-in's full words fit again. */
+.alert .short{display:none}
+@container (max-width:479px){#signin .what{display:none}}
+@container (max-width:279px){
+#signin .full{display:none}
+#signin .short{display:inline}
+#signin .alert:has(>button.go){gap:8px}
+#signin .alert:has(>button.go)>.body{flex:1 1 48px}
+#signin .alert:has(>button.go)>button.go{flex:none}
+#signin .alert>button.go:disabled{padding:0 6px}}
+@container (max-width:194px){
+.alert:has(>button.go)>.key{display:none}
+#signin .alert:has(>button.go){padding-left:13px}}
+@container (max-width:319px){
+#pushask .full{display:none}
+#pushask .short{display:inline}
+#pushask .alert{gap:8px;flex-wrap:nowrap}
+#pushask .alert:has(>.go)>.body{display:none}
+#pushask .alert>.go{padding:0 8px}}
 .alert.soon{--a:color-mix(in srgb,var(--ember) 40%,var(--soft));--tinted:0%}
 .alert.memlow{--a:var(--amber);--tinted:12%}
 .alert>.key{flex:none;width:18px;height:18px;align-self:center;
@@ -12804,6 +12819,15 @@ function signinWhen(ends) {
   return 'within the hour';
 }
 
+// The same in a word or two, for the card between the corner tiles.
+function signinShort(ends) {
+  const h = (ends * 1000 - Date.now()) / 3600000;
+  if (h >= 48) return 'Ends in ' + Math.floor(h / 24) + '\u00a0days';
+  if (h >= 24) return 'Ends in 1\u00a0day';
+  if (h >= 2) return 'Ends in ' + Math.floor(h) + 'h';
+  return 'Under 1\u00a0hour';
+}
+
 function renderSignin(si) {
   if (si !== undefined) signinNow = si;
   if (signinOpen) return;
@@ -12819,9 +12843,11 @@ function renderSignin(si) {
   if (!show) return;
   const card = document.createElement('div');
   card.className = 'alert' + (st === 'out' ? '' : ' soon');
-  card.innerHTML = KEY_ICON + '<div class="body"><span class="who"></span> ' +
-    '<span class="what"></span></div><button class="go" type="button">Sign in</button>';
-  card.querySelector('.who').textContent = st === 'out' ? 'Claude is signed out'
+  card.innerHTML = KEY_ICON + '<div class="body"><span class="who"><span class="full"></span>' +
+    '<span class="short"></span></span> <span class="what"></span></div><button class="go" type="button">Sign in</button>';
+  card.querySelector('.short').textContent = st === 'out' ? 'Signed out'
+    : st === 'soon' ? signinShort(signinNow.ends) : 'Claude';
+  card.querySelector('.full').textContent = st === 'out' ? 'Claude is signed out'
     : st === 'soon' ? 'Claude’s sign-in ends ' + signinWhen(signinNow.ends)
     : 'Sign Claude in again';
   card.querySelector('.what').textContent = st === 'out'
@@ -12961,8 +12987,9 @@ window.addEventListener('hashchange', () => { signinPick = null; renderSignin();
     const off = Notification.permission === 'denied';
     box.innerHTML = '<div class="alert soon ask"><svg class="key" viewBox="0 0 18 18" aria-hidden="true">' +
       '<path d="M4.5 12.5V8a4.5 4.5 0 0 1 9 0v4.5l1.3 1.5H3.2zM7.4 16.2h3.2"/></svg>' +
-      '<div class="body"><span class="who"></span> <span class="what"></span></div>' +
-      (off ? '' : '<button class="go" type="button"></button>') +
+      '<div class="body"><span class="full"><span class="who"></span> <span class="what"></span></span>' +
+      '<span class="who short">Notifications off in Settings</span></div>' +
+      (off ? '' : '<button class="go" type="button"><span class="full"></span><span class="short"></span></button>') +
       '<button class="x" type="button" title="Not now" aria-label="Not now">\u00d7</button></div>';
     box.querySelector('.who').textContent = off ? 'Notifications are off'
       : failed ? 'Notifications did not turn on' : 'Get alerts from Sessions';
@@ -12973,7 +13000,8 @@ window.addEventListener('hashchange', () => { signinPick = null; renderSignin();
     };
     const go = box.querySelector('.go');
     if (!go) return;
-    go.textContent = failed ? 'Try again' : 'Turn on';
+    go.querySelector('.full').textContent = failed ? 'Try again' : 'Turn on';
+    go.querySelector('.short').textContent = failed ? 'Try again' : 'Get alerts';
     go.onclick = async () => {
       go.disabled = true;
       go.textContent = 'Turning on\u2026';
