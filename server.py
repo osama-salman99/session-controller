@@ -12317,6 +12317,10 @@ dialog .actions button.danger:hover{background:color-mix(in srgb,var(--ember) 88
 #floats{bottom:calc(14px + env(safe-area-inset-bottom));min-height:76px;justify-content:center;
   padding-right:calc(14px + 76px + 10px + env(safe-area-inset-right))}}
 @media (max-width:940px){html.ios-home #floats{bottom:14px}}
+/* In a browser tab the tiles stand higher, clear of the version badge, and the stack with them. */
+@media (max-width:699px){
+#floats{bottom:calc(32px + env(safe-area-inset-bottom))}
+html.ios-app #floats{bottom:14px}}
 /* Beside the tile the lowest card is its twin: the same height, and the same
    outer curve mirrored, so the pair run along the bottom of the screen. */
 @media (max-width:940px){
@@ -12374,6 +12378,25 @@ body:has(#stopall:not(.off)) #alerts .alert:last-child{border-bottom-left-radius
    paste back the code it shows. */
 #signin{width:100%;display:flex;flex-direction:column;container-type:inline-size}
 #signin:empty{display:none}
+/* Beside the Claude tile the sign-in card and the tile are one shape: the card runs on under the
+   logo, which says whose sign-in it is, and the logo still opens the Claude app. It steps away and comes
+   back with the tiles, except while a code is being pasted: then the card and its logo stay. */
+@media (max-width:699px){
+#signin:has(+ #alerts:empty) .alert{width:calc(100% + 86px);margin-right:-86px;padding-right:76px;
+  border-bottom-right-radius:48px}
+#pushask:has(+ #signin:not(:empty) + #alerts:empty){width:calc(100% + 86px);margin-right:-86px}
+#signin,#pushask{transition:transform var(--move) var(--ease),opacity var(--quick) var(--ease),visibility 0s}
+#signin.away:not(:has(.steps)),#pushask.away{transform:translateY(calc(100% + 20px + env(safe-area-inset-bottom)));
+  opacity:0;visibility:hidden;
+  transition:transform var(--quick) var(--leave),opacity var(--quick) var(--leave),visibility 0s linear var(--quick)}
+html:root:has(#signin .steps) #app{transform:none;opacity:1;pointer-events:auto;visibility:visible}}
+@media (max-width:699px) and (prefers-reduced-motion:reduce){
+#signin,#pushask,#signin.away:not(:has(.steps)),#pushask.away{transition:none}}
+@media (max-width:699px),(orientation:landscape) and (min-width:560px) and (max-width:1000px) and (max-height:480px){
+#signin:has(+ #alerts:empty) .alert>.key{display:none}
+html:root:has(#signin:not(:empty) + #alerts:empty) #app{background:none;box-shadow:none}
+@media (hover:hover) and (pointer:fine){
+html:root:has(#signin:not(:empty) + #alerts:empty) #app:hover{background:rgba(var(--lift),.1)}}}
 /* The offer to turn notifications on: the words, Turn on, and a × that puts it away for a week. */
 #pushask{width:100%;container-type:inline-size}
 #pushask:empty{display:none}
@@ -12401,6 +12424,7 @@ body:has(#stopall:not(.off)) #alerts .alert:last-child{border-bottom-left-radius
 .alert.memlow{--a:var(--amber);--tinted:12%}
 .alert>.key{flex:none;width:18px;height:18px;align-self:center;
   fill:none;stroke:var(--a);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.alert>.key.logo{width:22px;height:22px;fill:color-mix(in srgb,var(--rose) 84%,var(--text));stroke:none}
 .alert:has(.steps)>.key{align-self:flex-start;margin-top:1px}
 /* With the steps open the × sits up beside the title, so the code field gets
    the whole width (beside the Claude tile on a phone there is little to spare). */
@@ -12521,6 +12545,11 @@ i.g::after { content: ""; position: absolute; top: 0; bottom: 0; left: -200%; wi
     bottom:calc(10px + env(safe-area-inset-bottom))}
   #pushask:has(+ #signin:empty + #alerts:empty) .alert,
   #signin:has(+ #alerts:empty) .alert,#alerts .alert:last-child{min-height:0;border-bottom-left-radius:var(--r-card)}
+  /* The sign-in card takes in the Claude button here too (the rule by #signin). */
+  #signin:has(+ #alerts:empty) .alert{width:calc(100% + 74px);margin-right:-74px;padding-right:66px;
+    border-bottom-right-radius:var(--r-card)}
+  #signin:has(+ #alerts:empty) .alert:not(:has(.steps)){padding-top:8px;padding-bottom:8px}
+  #pushask:has(+ #signin:not(:empty) + #alerts:empty){width:100%;margin-right:0}
   /* A question by the thumb; the one with a field at the top, over the keyboard. */
   dialog{margin:auto max(14px,env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) auto;
     max-height:calc(100dvh - 20px - env(safe-area-inset-bottom));overflow:auto}
@@ -12805,17 +12834,17 @@ function renderAlerts(items) {
 // with #signin in the address, to sign in again by choice). While the steps are
 // on screen the polls leave the card alone, so the code being pasted is never
 // wiped by a repaint.
-const KEY_ICON = '<svg class="key" viewBox="0 0 18 18" aria-hidden="true">' +
-  '<circle cx="6" cy="9" r="3.4"/><path d="M9.4 9h6.6M13.6 9v2.6M15.9 9v1.8"/></svg>';
+const CLAUDE_ICON = '<svg class="key logo" viewBox="0 0 24 24" aria-hidden="true">' +
+  document.querySelector('#app svg').innerHTML + '</svg>';
 // signinPick is a choice made on this page: true shows the card, false hides it
 // even while the server warns, null follows the server.
 let signinNow = null, signinOpen = false, signinPick = null;
 
 function signinWhen(ends) {
   const h = (ends * 1000 - Date.now()) / 3600000;
-  if (h >= 48) return 'in ' + Math.floor(h / 24) + ' days';
+  if (h >= 48) return 'in ' + Math.floor(h / 24) + '\u00a0days';
   if (h >= 24) return 'tomorrow';
-  if (h >= 2) return 'in ' + Math.floor(h) + ' hours';
+  if (h >= 2) return 'in ' + Math.floor(h) + '\u00a0hours';
   return 'within the hour';
 }
 
@@ -12843,7 +12872,7 @@ function renderSignin(si) {
   if (!show) return;
   const card = document.createElement('div');
   card.className = 'alert' + (st === 'out' ? '' : ' soon');
-  card.innerHTML = KEY_ICON + '<div class="body"><span class="who"><span class="full"></span>' +
+  card.innerHTML = CLAUDE_ICON + '<div class="body"><span class="who"><span class="full"></span>' +
     '<span class="short"></span></span> <span class="what"></span></div><button class="go" type="button">Sign in</button>';
   card.querySelector('.short').textContent = st === 'out' ? 'Signed out'
     : st === 'soon' ? signinShort(signinNow.ends) : 'Claude';
@@ -12885,11 +12914,11 @@ function showSigninSteps(url) {
   box.innerHTML = '';
   const card = document.createElement('div');
   card.className = 'alert soon';
-  card.innerHTML = KEY_ICON +
+  card.innerHTML = CLAUDE_ICON +
     '<div class="body"><span class="who">Sign in to Claude</span>' +
     '<div class="steps">' +
-      '<div class="step"><b>1</b><a class="go out" target="_blank" rel="noopener noreferrer">Open the sign-in page</a></div>' +
-      '<form class="step"><b>2</b><input name="code" placeholder="Paste code" ' +
+      '<div class="step"><b>1</b><a class="go out" target="_blank" rel="noopener noreferrer">Open sign-in</a></div>' +
+      '<form class="step"><b>2</b><input name="code" placeholder="Code" aria-label="Paste the code" ' +
         'autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done">' +
         '<button class="go" type="submit">Done</button></form>' +
     '</div></div>' +
@@ -12926,11 +12955,13 @@ window.addEventListener('hashchange', () => { signinPick = null; renderSignin();
 // passing toast is left out, so the list doesn't jump each time one shows.
 {
   const pinned = ['pushask', 'signin', 'alerts'].map(id => document.getElementById(id));
+  const floats = document.getElementById('floats');
   const fit = () => {
-    const tops = pinned.filter(e => e.childElementCount > 0)
-      .map(e => e.getBoundingClientRect().top);
     // Measured in screen pixels; a big screen's zoom (the CSS) lays the page out in larger ones.
     const zoom = document.documentElement.currentCSSZoom || 1;
+    const tops = pinned.filter(e => e.childElementCount > 0)
+      // Where each card stands, also while it has stepped aside.
+      .map(e => floats.getBoundingClientRect().top + e.offsetTop * zoom);
     const room = tops.length ? Math.max(0, Math.round((innerHeight - Math.min(...tops)) / zoom)) : 0;
     document.documentElement.style.setProperty('--pinned-room', room + 'px');
   };
@@ -14554,6 +14585,7 @@ function tileAside() {
   else if (away ? y > tileY : y < tileY) tileY = y;
   tile.classList.toggle('away', away);
   stopTile.classList.toggle('away', away);
+  for (const id of ['signin', 'pushask']) document.getElementById(id).classList.toggle('away', away);
 }
 scroller.addEventListener('scroll', keepPlaceSoon, {passive: true});
 scroller.addEventListener('scroll', tileAside, {passive: true});

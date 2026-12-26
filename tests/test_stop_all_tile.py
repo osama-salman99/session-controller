@@ -93,21 +93,25 @@ check('no bar or line along the bottom: that space is the corner tiles\'',
 JS = page[page.index('function tileAside('):]
 JS = JS[:JS.index('\n}\n') + 3]
 code = r'''
-const sets = {app: new Set(), stop: new Set()};
+const sets = {app: new Set(), stop: new Set(), signin: new Set(), pushask: new Set()};
 const mk = k => ({classList: {contains: c => sets[k].has(c), toggle: (c, on) => on ? sets[k].add(c) : sets[k].delete(c)}});
 const tile = mk('app'), stopTile = mk('stop');
+const document = {getElementById: mk};
+const away = () => Object.values(sets).map(s => s.has('away'));
 const scroller = {scrollTop: 0, scrollHeight: 2000, clientHeight: 800};
 let tileY = 0;
 ''' + JS + r'''
 scroller.scrollTop = 300; tileAside();
-const down = [sets.app.has('away'), sets.stop.has('away')];
+const down = away();
 scroller.scrollTop = 20; tileAside();
-console.log(JSON.stringify({down, top: [sets.app.has('away'), sets.stop.has('away')]}));
+console.log(JSON.stringify({down, top: away()}));
 '''
 r = subprocess.run(['node', '-e', code], capture_output=True, text=True)
 out = json.loads(r.stdout) if r.returncode == 0 else {'err': r.stderr[-200:]}
-check('scrolling down sends both tiles away', out.get('down') == [True, True], out)
-check('back at the top both come back', out.get('top') == [False, False], out)
+check('scrolling down sends both tiles and the cards between them away', out.get('down') == [True] * 4, out)
+check('back at the top they all come back', out.get('top') == [False] * 4, out)
+check('the sign-in card stays while a code is being pasted', '#signin.away:not(:has(.steps))' in page
+      and ':has(#signin .steps) #app{transform:none' in page)
 shown = re.search(r"stopTile\.classList\.toggle\('off', !\(nStop > 1 && !words\.length\)\)", page)
 check('it shows only with two or more to stop and no search', shown is not None)
 # Only what a press would really stop counts.

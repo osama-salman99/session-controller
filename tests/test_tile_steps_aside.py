@@ -54,6 +54,7 @@ JS = r'''
 const cls = new Set();
 const tile = {classList: {contains: c => cls.has(c), toggle: (c, on) => on ? cls.add(c) : cls.delete(c)}};
 const stopTile = {classList: {toggle() {}}};
+const document = {getElementById: () => stopTile};
 const scroller = {scrollTop: 0, scrollHeight: 2000, clientHeight: 800};   // end at 1200
 let tileY = 0;
 ''' + take('function tileAside(') + r'''
