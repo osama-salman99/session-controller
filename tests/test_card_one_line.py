@@ -3,6 +3,8 @@
 The model chip and the compaction count used to sit on the line of what a session is doing,
 so an idle session with a time, or one on hold with a reason, wrapped onto a second line and
 its card stood 26px taller than the rest. They now sit beside the context bar; nothing is dropped.
+On a wide card they are written on the line of facts too (tests/test_wide_card_one_run.py): there the
+line shows one row only, so the card still keeps its height.
 Run: python3 tests/test_card_one_line.py
 """
 import os
@@ -24,15 +26,19 @@ if not facts:
     fails.append('no .facts rule found')
 elif re.search(r'flex-wrap:\s*wrap', facts):
     fails.append('the line of facts may still wrap onto a second line')
+running = rule('.row:not(.compact) .facts')
+if re.search(r'flex-wrap:\s*wrap', running) and not ('height:20px' in running and 'overflow:hidden' in running):
+    fails.append("a running card's line of facts wraps without being held to one row")
 
 m = re.search(r"'<div class=\"facts\">' \+ ([^\n]*?)'</div>'", SRC)
 if not m:
     fails.append('running card markup for the facts line not found')
 else:
     line = m.group(1)
+    shown = rule('.row:not(.compact) .facts>.mem,.facts>.model,.facts>.squeeze')
     for chip in ('modelChip', 'compactChip'):
-        if chip in line:
-            fails.append(f'{chip} is still on the line of facts, which then needs two lines')
+        if chip in line and 'display:none' not in shown:
+            fails.append(f'{chip} is on the line of facts of a narrow card, which then needs two lines')
 
 fuel = re.search(r"'<div class=\"fuel\">' \+ ([^\n]*?)'</div>'", SRC)
 if not fuel:

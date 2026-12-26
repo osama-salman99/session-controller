@@ -12062,12 +12062,15 @@ html.unsure .row.on .state{--s:var(--soft)}
 /* A running card's facts line is its own container, so the memory figure only
    shows where the line has room for it beside the state and the time: on a
    tablet's two columns (cards about 360px wide) it ran into Stop. */
-.row:not(.compact) .facts{container-type:inline-size}
+.row:not(.compact) .facts{container-type:inline-size;flex-wrap:wrap;height:20px;overflow:hidden}
+.row:not(.compact) .facts>*{flex:none}
 @media (min-width:560px){
   .mem{display:block;color:var(--soft);font-variant-numeric:tabular-nums;
     font-size:var(--f-fact);font-weight:500}
 }
-@container (max-width:229px){.row:not(.compact) .facts>.mem{display:none}}
+/* On a running card the memory, the model and the compactions stand in the line
+   of facts only where that line is wide enough to hold them (see below). */
+.row:not(.compact) .facts>.mem,.facts>.model,.facts>.squeeze{display:none}
 
 /* How full its context is: the figure at the end of its bar. */
 .ctxbig{grid-area:num;justify-self:end;align-self:center;margin:8px 0 0 12px;
@@ -12100,6 +12103,27 @@ html.unsure .row.on .state{--s:var(--soft)}
 /* Every bar starts and ends at the same place down the list, so how full each
    session is compares at a glance, with or without a compactions pill. */
 .fuel>.gauge{flex:0 1 calc(100% - var(--c1) - var(--c2) - 24px);min-width:48px;margin:0 0 0 auto}
+/* A wide card (three across on a desktop, two on a wide tablet) had the same two
+   columns with the memory set beside them and the bar squeezed in after the
+   compactions: five things at five places, "very scattered and hard to point out
+   or read in a glance" (user 2026-12-26). There every fact stands in one run from
+   the left, in one order (state, time, model, compactions, memory), and the bar
+   below runs the card's whole width, so every bar starts and ends at the same
+   place. A fact with no room left goes whole, the last first, never cut short:
+   the line wraps and only its first row (20px) shows; that is set on the line
+   itself above, since a container cannot be styled by its own width. The facts
+   line and the bar's line are both containers of one width, so the two switch
+   together. */
+@container (min-width:250px){
+  .row:not(.compact) .facts>.state,.row:not(.compact) .facts>.when{min-width:0}
+  .row:not(.compact) .facts>.when{margin-left:-4px}
+  .row:not(.compact) .facts>.model,.row:not(.compact) .facts>.squeeze{display:inline-flex}
+  .row:not(.compact) .facts>.mem{display:block;line-height:20px}
+  .facts>.squeeze .word{display:none}
+  .fuel>.model,.fuel>.squeeze{display:none}
+  .fuel>.gauge{flex:1 1 auto;margin:0}
+}
+@container (min-width:400px){.facts>.squeeze .word{display:inline}}
 .gauge{grid-area:gauge;align-self:center;margin-top:12px;height:4px;border-radius:999px;
   background:rgba(var(--lift),.14);overflow:hidden}
 .gauge.none{visibility:hidden}
@@ -12776,12 +12800,15 @@ function ctxHero(n, max) {
   return '<div class="ctxbig ' + ctxTone(n, max) + '">' + Math.round(n / 1000) + 'k' +
          '<span class="unit">of ' + Math.round(max / 1000) + 'k</span></div>';
 }
-function ctxGauge(n, max) {
+function ctxGauge(n, max, running) {
   const pct = n > 0 ? Math.min(100, n / (max / 100)) : 0;
+  // A running card that was just compacted keeps its track, empty: "compacted"
+  // alone at the end of a blank line read as a stray word.
+  const track = n > 0 || (running && n === -1);
   // No reading is not a reading of zero, so an unknown session gets no track:
   // drawing one would claim a scale that does not apply to it. The space it
   // would have taken stays, so its card still lines up with its neighbours.
-  return '<div class="gauge' + (n > 0 ? '' : ' none') + '"><i class="' +
+  return '<div class="gauge' + (track ? '' : ' none') + '"><i class="' +
          (n > 0 ? ctxTone(n, max) : 'ok') +
          '" style="width:' + pct.toFixed(1) + '%"></i></div>';
 }
@@ -13689,9 +13716,11 @@ function render(sessions) {
       // wrote is beside the point then, and both do not fit on a phone.
       : whenChip(s));
     const dot = boot ? ' starting' : s.live ? (s.status === 'busy' ? ' busy' : ' on') : '';
-    // A running card is one line of what it is doing (and, on wider screens, its
-    // memory), then one line of what it runs on: the model, how often it
-    // compacted, and how full its context is.
+    // A running card is one line of what it is doing, then one line of what it runs
+    // on: the model, how often it compacted, and how full its context is. Where
+    // the card is wide the model, the compactions and the memory join the first
+    // line as one run from the left, and the bar has the second to itself: the
+    // model and the compactions are written in both places and the styles show one.
     row.innerHTML = compact
       ? '<span class="dot' + dot + '"></span>' +
         '<div class="meta"><div class="title"></div><div class="badges">' + modelChip(s) +
@@ -13700,8 +13729,8 @@ function render(sessions) {
         '<div class="facts">' + facts + '</div></div>'
       : '<span class="dot' + dot + '"></span>' +
         '<div class="meta"><div class="title"></div>' +
-        '<div class="facts">' + facts + mem + '</div>' +
-        '<div class="fuel">' + modelChip(s) + compactChip(s) + ctxGauge(s.ctx, ctxMax(s)) + '</div>' +
+        '<div class="facts">' + facts + modelChip(s) + compactChip(s) + mem + '</div>' +
+        '<div class="fuel">' + modelChip(s) + compactChip(s) + ctxGauge(s.ctx, ctxMax(s), true) + '</div>' +
         ctxHero(s.ctx, ctxMax(s)) + '</div>';
     paintTitle(row.querySelector('.title'), s.title, hits.get(s.session_id));
     const was = drawnCtx.get(s.session_id);

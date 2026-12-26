@@ -32,10 +32,15 @@ def rule(sel):
 # The facts line holds the state (86px), the time (58px) and the memory (up to ~50px), 8px apart.
 check("a running card's facts line is a size container",
       'container-type:inline-size' in rule('.row:not(.compact) .facts'), rule('.row:not(.compact) .facts'))
-m = re.search(r'@container \(max-width:(\d+)px\)\{\.row:not\(\.compact\) \.facts>\.mem\{display:none\}\}', page)
-check('the memory figure hides where the line cannot hold all three', m is not None)
+# Since the wide card (tests/test_wide_card_one_run.py) the memory is off unless the line is wide.
+check('the memory figure is hidden on a running card unless its line is wide',
+      re.search(r'\.row:not\(\.compact\) \.facts>\.mem,[^{]*\{display:none\}', page) is not None)
+m = re.search(r'@container \(min-width:(\d+)px\)\{\n(?:  [^\n]*\n)*?  \.row:not\(\.compact\) \.facts>\.mem\{display:block', page)
+check('it shows where the line can hold it', m is not None)
 check('the cut-off leaves room for all three (at least 86+58+50+16 px)', m and int(m.group(1)) >= 210,
       m and m.group(1))
+check('and where it still does not fit it goes whole',
+      'overflow:hidden' in rule('.row:not(.compact) .facts') and 'flex-wrap:wrap' in rule('.row:not(.compact) .facts'))
 
 tiles = rule('#app,#stopall')
 b = re.search(r'bottom:calc\((\d+)px \+ env\(safe-area-inset-bottom\)\)', tiles)
