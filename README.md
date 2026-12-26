@@ -74,6 +74,11 @@ re-read rather than a flat refusal. Counting only anon here was a real bug: it
 reported 2GB free at 181MB from the limit and the kernel OOM-killed three
 sessions seconds after they bridged.
 
+**Notifications.** Three days before Claude's sign-in runs out, and again if it has, a notification goes to
+the phones that turned them on in the Sessions home-screen app: standard Web Push, encrypted for each phone.
+The page offers this once it runs as a home-screen app. While no phone has signed up the alert goes through
+Health's local inbox instead (`HEALTH_NOTIFY_URL`), and one that nobody took is tried again ten minutes later.
+
 ## Endpoints
 
 | route | what |
@@ -89,8 +94,10 @@ sessions seconds after they bridged.
 | `POST /api/dismiss` | `{key}` — drop a launch record, so the × on an alert sticks |
 | `POST /api/signin/start` | start `claude auth login`, answer the link to open |
 | `POST /api/signin/code` | `{code}` — hand the pasted code to the waiting sign-in |
+| `GET /api/push/key` | the public key a phone signs up for notifications with |
+| `POST /api/push/subscribe` | `{endpoint, p256dh, auth}` — send this phone the notifications |
 | `GET /healthz`, `/api/version`, `/version.json` | build version, no auth |
-| `GET /favicon.svg`, icons, fonts, `/manifest.json`, `/brand.css` | no auth |
+| `GET /favicon.svg`, icons, fonts, `/manifest.json`, `/brand.css`, `/sw.js` | no auth |
 
 Auth is the shared `osmosis_sso` cookie; unauthenticated browsers are redirected
 to `auth.<your domain>` with `?next` back here. One read skips it: vps-health's
@@ -160,6 +167,8 @@ Environment variables, e.g. in a file the unit loads:
 | `CLAIMS_DIR` | Optional board of what each session waits on (shows On hold; default `~/.claude/shared/claims` in the container) |
 | `AUTH_URL` | The sign-in page signed-out browsers are sent to (default `https://auth.<domain>/`) |
 | `LOG_FILE`, `ALERTS_FILE`, `LIMIT_FILE` | Its log, its alerts and its usage-limit waits (default: files in `/opt/session-controller/`) |
+| `PUSH_FILE`, `SIGNIN_ALERT_FILE` | The notification key with the signed-up phones, and which sign-in alerts went out (default: files in `/opt/session-controller/`) |
+| `HEALTH_NOTIFY_URL` | Health's local alert inbox (default `http://127.0.0.1:8201/notify`) |
 | `COMPACT_LOCK` | A lock file shared with an hourly compaction job, if you run one (default under `~/.claude/shared/` in the container) |
 | `HEALTH_PORT_FILE` | Optional: a file holding the port the health page serves on, for the usage strip (default 8200 when absent) |
 | `PORT` | Default 8221 |
@@ -169,7 +178,8 @@ permission prompt.
 
 ## Running it
 
-You need Python 3 (standard library only, nothing to install), Docker, and a running workspace container with
+You need Python 3 (plus its `cryptography` package for the notifications, `python3-cryptography` on Ubuntu; the rest is
+standard library), Docker, and a running workspace container with
 Claude Code signed in. On the host:
 
 ```bash

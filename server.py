@@ -485,12 +485,12 @@ def plan_effort():
 # Signing in used to mean opening a Coder workspace; this page now
 # does it itself: `claude auth login` prints a link, the user opens it, and the
 # code that page shows is pasted back here and handed to the waiting command.
-# Health sends the warning three days ahead (vps-health otel/signin.go).
+# A notification warns three days ahead, and again if it has ended (_signin_watch_loop).
 #
 # The end date is the one Claude saves, but a sign-in that arrives without one
 # keeps the old date. So once
 # the date has passed this asks Claude itself, with a one-word request to the
-# smallest model, before it says signed out; Health does the same.
+# smallest model, before it says signed out.
 #
 # Only times ever leave this server: the tokens stay in the container's file.
 
@@ -502,7 +502,8 @@ SIGNIN_CODE = re.compile(r'[A-Za-z0-9#_.~\-]{8,512}')
 
 _SIGNIN_LOCK = threading.Lock()
 _signin = {'proc': None, 'buf': b'', 'url': None, 'started': 0.0, 'ends_before': None}
-_signin_cache = {'at': 0.0, 'value': None}
+# sure: False while 'out' only rests on the saved date and Claude could not be asked.
+_signin_cache = {'at': 0.0, 'value': None, 'sure': True}
 SIGNIN_RECHECK_OK = 3600        # a check that worked is believed for an hour
 SIGNIN_RECHECK_OUT = 600        # one that failed is tried again after ten minutes
 SIGNIN_REFUSED = re.compile(r'OAuth session expired|Failed to authenticate|'
@@ -570,18 +571,21 @@ def _signin_refresh():
         return None
     signed_in, ends, *rest = read
     now = time.time()
+    sure = True
     if not signed_in:
         state = 'out'
     elif ends and now >= ends:
         # The date says it has ended; Claude has the last word.
-        state = 'ok' if _signin_works(rest[0] if rest else None) else 'out'
+        works = _signin_works(rest[0] if rest else None)
+        state = 'ok' if works else 'out'
+        sure = works is not None
     elif ends and ends - now <= SIGNIN_WARN_AHEAD:
         state = 'soon'
     else:
         state = 'ok'
     value = {'state': state, 'ends': int(ends) or None}
     with _SIGNIN_LOCK:
-        _signin_cache.update(at=now, value=value)
+        _signin_cache.update(at=now, value=value, sure=sure)
     return value
 
 
@@ -770,6 +774,296 @@ def retention_text():
         text = f'{days} day' + ('s' if days > 1 else '')
     _retention.update(at=now, text=text)
     return text
+
+
+# ----------------------------------------------------------- notifications --
+#
+# Standard Web Push to the Sessions home-screen app, so an alert carries this
+# app's name and icon. Each message is encrypted for the phone it goes to
+# (RFC 8291: the push service only carries ciphertext) and signed with this
+# service's own key (VAPID, RFC 8292), made on first use and kept in PUSH_FILE
+# with the phones that signed up. The same scheme as Health's push package.
+# It needs the `cryptography` package (Ubuntu: python3-cryptography); without it
+# only the notifications are missing.
+
+PUSH_FILE = os.environ.get('PUSH_FILE', '/opt/session-controller/push.json')
+# Only real push services are ever called, so a stored "subscription" can't turn
+# this into a way to make requests to anything else.
+PUSH_HOSTS = ('.push.apple.com', '.googleapis.com', '.mozilla.com', '.notify.windows.com')
+PUSH_PHONES_MAX = 20
+_PUSH_LOCK = threading.RLock()
+
+
+def _b64u(raw):
+    return base64.urlsafe_b64encode(raw).rstrip(b'=').decode()
+
+
+def _unb64u(text):
+    """base64url with or without padding, as browsers differ. ValueError when it is not."""
+    return base64.b64decode(text.rstrip('=') + '=' * (-len(text.rstrip('=')) % 4), altchars=b'-_', validate=True)
+
+
+def _push_load():
+    try:
+        with open(PUSH_FILE) as f:
+            state = json.load(f)
+    except FileNotFoundError:
+        state = {}
+    return {'private': state.get('private', ''), 'public': state.get('public', ''),
+            'subs': state.get('subs', [])}
+
+
+def _push_save(state):
+    """Whole or not at all, and readable by this service only: it holds the signing key."""
+    tmp = PUSH_FILE + '.tmp'
+    with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w') as f:
+        json.dump(state, f)
+    os.replace(tmp, PUSH_FILE)
+
+
+def push_key():
+    """The public key a phone signs up with; the pair is made on first use."""
+    from cryptography.hazmat.primitives import serialization as ser
+    from cryptography.hazmat.primitives.asymmetric import ec
+    with _PUSH_LOCK:
+        state = _push_load()
+        if not state['public']:
+            key = ec.generate_private_key(ec.SECP256R1())
+            state['private'] = _b64u(key.private_bytes(ser.Encoding.DER, ser.PrivateFormat.PKCS8,
+                                                       ser.NoEncryption()))
+            state['public'] = _b64u(key.public_key().public_bytes(ser.Encoding.X962,
+                                                                  ser.PublicFormat.UncompressedPoint))
+            _push_save(state)
+        return state['public']
+
+
+def is_push_service(endpoint):
+    """Whether endpoint is an https address on a real push service."""
+    try:
+        u = urlparse(endpoint)
+        return (u.scheme == 'https' and '@' not in u.netloc and u.port in (None, 443)
+                and not re.search(r'[\x00-\x20\x7f\\]', endpoint)
+                and (u.hostname or '').endswith(PUSH_HOSTS))
+    except ValueError:
+        return False
+
+
+def push_subscribe(endpoint, p256dh, auth):
+    """Store a phone's sign-up: (ok, message). A new or changed one gets a first
+    notification at once, which also proves that it arrives."""
+    try:
+        good = (is_push_service(endpoint) and len(endpoint) <= 1000
+                and len(_unb64u(p256dh)) == 65 and len(_unb64u(auth)) == 16)
+    except ValueError:
+        good = False
+    if not good:
+        return False, "That is not a phone's push subscription."
+    sub = {'endpoint': endpoint, 'p256dh': p256dh, 'auth': auth}
+    try:
+        push_key()
+        with _PUSH_LOCK:
+            state = _push_load()
+            if sub in state['subs']:
+                return True, 'Notifications are on.'
+            state['subs'] = ([s for s in state['subs'] if s['endpoint'] != endpoint] + [sub])[-PUSH_PHONES_MAX:]
+            _push_save(state)
+    except (ImportError, OSError, ValueError) as e:
+        log(f'push: could not sign a phone up: {e!r}')
+        return False, 'Notifications could not be turned on.'
+    log('push: a phone signed up')
+    _push_to(state, sub, 'Sessions', 'Notifications are on.', '/')
+    return True, 'Notifications are on.'
+
+
+def _push_seal(plain, phone_key, auth, own=None, salt=None):
+    """RFC 8291's aes128gcm encryption. own and salt are fresh each time; a test
+    passes the RFC example's."""
+    from cryptography.hazmat.primitives import hashes, serialization as ser
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+
+    def derive(secret, salt, info, length):
+        return HKDF(hashes.SHA256(), length, salt, info).derive(secret)
+
+    own = own or ec.generate_private_key(ec.SECP256R1())
+    salt = salt or os.urandom(16)
+    own_key = own.public_key().public_bytes(ser.Encoding.X962, ser.PublicFormat.UncompressedPoint)
+    shared = own.exchange(ec.ECDH(), ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), phone_key))
+    secret = derive(shared, auth, b'WebPush: info\0' + phone_key + own_key, 32)
+    key = derive(secret, salt, b'Content-Encoding: aes128gcm\0', 16)
+    nonce = derive(secret, salt, b'Content-Encoding: nonce\0', 12)
+    # One record, so the padding mark is 2 (last record).
+    return (salt + (4096).to_bytes(4, 'big') + bytes([len(own_key)]) + own_key
+            + AESGCM(key).encrypt(nonce, plain + b'\2', None))
+
+
+def _push_token(state, host):
+    """The signed token that tells the push service who sends: an ES256 JWT, good for 12 hours."""
+    from cryptography.hazmat.primitives import hashes, serialization as ser
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
+    claims = {'aud': 'https://' + host, 'exp': int(time.time()) + 12 * 3600,
+              'sub': 'https://session.' + BASE_DOMAIN}
+    signing = _b64u(b'{"typ":"JWT","alg":"ES256"}') + '.' + _b64u(json.dumps(claims).encode())
+    key = ser.load_der_private_key(_unb64u(state['private']), None)
+    r, s = decode_dss_signature(key.sign(signing.encode(), ec.ECDSA(hashes.SHA256())))
+    return signing + '.' + _b64u(r.to_bytes(32, 'big') + s.to_bytes(32, 'big'))
+
+
+def _push_post(host, path, body, headers):
+    """The push service's status code. http.client, so a redirect is never followed."""
+    c = http.client.HTTPSConnection(host, timeout=10)
+    try:
+        c.request('POST', path, body, headers)
+        return c.getresponse().status
+    finally:
+        c.close()
+
+
+def _push_to(state, sub, title, body, link):
+    """Send one notification to one phone: whether its push service took it.
+    A phone the service no longer knows is dropped."""
+    if not is_push_service(sub['endpoint']):
+        return False
+    u = urlparse(sub['endpoint'])
+    try:
+        sealed = _push_seal(json.dumps({'title': title, 'body': body, 'url': link}).encode(),
+                            _unb64u(sub['p256dh']), _unb64u(sub['auth']))
+        status = _push_post(u.hostname, u.path + ('?' + u.query if u.query else ''), sealed, {
+            'Authorization': f'vapid t={_push_token(state, u.hostname)}, k={state["public"]}',
+            'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream',
+            'TTL': '86400', 'Urgency': 'normal'})
+    except Exception as e:      # an alert must never take its sender down
+        log(f'push: sending through {u.hostname} failed: {e!r}')
+        return False
+    if status in (404, 410):
+        with _PUSH_LOCK:
+            now = _push_load()
+            now['subs'] = [s for s in now['subs'] if s['endpoint'] != sub['endpoint']]
+            _push_save(now)
+        log(f'push: {u.hostname} no longer knows a phone; dropped it')
+        return False
+    if status // 100 != 2:
+        log(f'push: {u.hostname} answered {status}')
+        return False
+    return True
+
+
+def push_send(title, body, link='/'):
+    """Send to every signed-up phone: whether any push service took it."""
+    try:
+        with _PUSH_LOCK:
+            state = _push_load()
+    except (OSError, ValueError) as e:
+        log(f'push: could not read {PUSH_FILE}: {e!r}')
+        return False
+    return any([_push_to(state, sub, title, body, link) for sub in state['subs']])
+
+
+# Health's local inbox on this server, for while no phone takes this app's own notifications.
+HEALTH_NOTIFY_URL = os.environ.get('HEALTH_NOTIFY_URL', 'http://127.0.0.1:8201/notify')
+
+
+def _notify(title, body):
+    """Send an alert from this app, or through Health when no phone took it."""
+    if push_send(title, body):
+        return True
+    req = urllib.request.Request(HEALTH_NOTIFY_URL, method='POST', headers={'Content-Type': 'application/json'},
+                                 data=json.dumps({'title': title, 'message': body,
+                                                  'url': f'https://session.{BASE_DOMAIN}/'}).encode())
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return r.status == 200
+    except Exception as e:
+        log(f'notify: Health did not take it either: {e!r}')
+        return False
+
+
+# Which sign-in alerts went out, so a restart does not repeat them.
+SIGNIN_ALERT_FILE = os.environ.get('SIGNIN_ALERT_FILE', '/opt/session-controller/signin-alert.json')
+
+
+def _until_text(seconds):
+    h = int(seconds // 3600)
+    if h >= 48:
+        return f'in {h // 24} days'
+    if h >= 24:
+        return 'in 1 day'
+    if h >= 2:
+        return f'in {h} hours'
+    return 'within the hour'
+
+
+def _signin_alert(value, sure, sent, now):
+    """(alert, sent after it): alert is (title, body), or None with nothing to say.
+    One warning per sign-in, one alert when it has ended. Nothing new on 'out'
+    while Claude itself could not be asked."""
+    if value['state'] == 'out':
+        if not sure or sent.get('down'):
+            return None, sent
+        return (('Claude is signed out', "Sessions and scheduled Claude jobs can't run. Tap to sign in again."),
+                {**sent, 'down': True})
+    sent = {**sent, 'down': False}
+    if value['state'] == 'soon' and sent.get('warned_for') != value['ends']:
+        return (('Claude sign-in runs out soon',
+                 f"It ends {_until_text(value['ends'] - now)}. Tap to sign in again."),
+                {**sent, 'warned_for': value['ends']})
+    return None, sent
+
+
+def _signin_watch():
+    """One look at the sign-in. An alert nobody took is tried again at the next look."""
+    value = signin_status(fresh=True)
+    if value is None:           # a container that is down says nothing about the sign-in
+        return
+    with _SIGNIN_LOCK:
+        sure = _signin_cache['sure']
+    try:
+        with open(SIGNIN_ALERT_FILE) as f:
+            sent = json.load(f)
+    except (OSError, ValueError):
+        sent = {}
+    alert, after = _signin_alert(value, sure, sent, time.time())
+    if alert:
+        ok = _notify(*alert)
+        log(f'sign-in alert: {alert[0]} ({"sent" if ok else "nobody took it"})')
+        if not ok:
+            return
+    if after != sent:
+        tmp = SIGNIN_ALERT_FILE + '.tmp'
+        with open(tmp, 'w') as f:
+            json.dump(after, f)
+        os.replace(tmp, SIGNIN_ALERT_FILE)
+
+
+def _signin_watch_loop():
+    while True:
+        try:
+            _signin_watch()
+        except Exception as e:
+            log(f'sign-in watch failed: {e!r}')
+        time.sleep(600)
+
+
+# Draws each notification. iOS ends the sign-up of an app that takes a push without showing one, so every
+# push shows. No fetch handler: page loads must not wait for this worker to start.
+PUSH_WORKER = r"""self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
+self.addEventListener('push', e => {
+  let m = {};
+  try { m = e.data ? e.data.json() : {}; } catch (_) {}
+  e.waitUntil(self.registration.showNotification(m.title || 'Sessions', {
+    body: m.body || '', icon: '/icon-192.png', silent: true, data: {url: m.url || '/'}}));
+});
+// An app already open is only brought forward, never reloaded: its list and sign-in card keep themselves current.
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const url = new URL((e.notification.data && e.notification.data.url) || '/', self.location.origin).href;
+  e.waitUntil(self.clients.matchAll({type: 'window', includeUncontrolled: true}).then(open =>
+    open.length ? open[0].focus() : self.clients.openWindow(url)));
+});
+"""
 
 
 # ------------------------------------------------------- context windows --
@@ -12026,11 +12320,13 @@ dialog .actions button.danger:hover{background:color-mix(in srgb,var(--ember) 88
 /* Beside the tile the lowest card is its twin: the same height, and the same
    outer curve mirrored, so the pair run along the bottom of the screen. */
 @media (max-width:940px){
+#pushask:has(+ #signin:empty + #alerts:empty) .alert,
 #signin:has(+ #alerts:empty) .alert,#alerts .alert:last-child{min-height:76px;border-bottom-left-radius:48px}}
 /* With Stop all in the other corner the stack sits between the two tiles, and
    its lowest card is no longer on the screen's curve. */
 @media (max-width:940px){
 body:has(#stopall:not(.off)) #floats{padding-left:calc(14px + 76px + 10px + env(safe-area-inset-left))}
+body:has(#stopall:not(.off)) #pushask:has(+ #signin:empty + #alerts:empty) .alert,
 body:has(#stopall:not(.off)) #signin:has(+ #alerts:empty) .alert,
 body:has(#stopall:not(.off)) #alerts .alert:last-child{border-bottom-left-radius:var(--r-card)}}
 
@@ -12078,6 +12374,14 @@ body:has(#stopall:not(.off)) #alerts .alert:last-child{border-bottom-left-radius
    paste back the code it shows. */
 #signin{width:100%;display:flex;flex-direction:column}
 #signin:empty{display:none}
+/* The offer to turn notifications on: the words, Turn on, and a × that puts it away for a week.
+   Beside the corner tiles Turn on goes under the words, the × stays up beside them. */
+#pushask{width:100%}
+#pushask:empty{display:none}
+@media (max-width:559px){
+#pushask .alert>.body{flex:1 1 80px}
+#pushask .alert>.x{align-self:flex-start}
+#pushask .alert>.go{order:1;flex-basis:100%}}
 .alert.soon{--a:color-mix(in srgb,var(--ember) 40%,var(--soft));--tinted:0%}
 .alert.memlow{--a:var(--amber);--tinted:12%}
 .alert>.key{flex:none;width:18px;height:18px;align-self:center;
@@ -12158,6 +12462,7 @@ i.g::after { content: ""; position: absolute; top: 0; bottom: 0; left: -200%; wi
   #stopall.off{transform:none}
   #page{padding-bottom:max(calc(48px + env(safe-area-inset-bottom)),calc(var(--pinned-room,0px) + 16px))}
   #floats,body:has(#stopall:not(.off)) #floats{padding:0 14px;min-height:0}
+  #pushask:has(+ #signin:empty + #alerts:empty) .alert,
   #signin:has(+ #alerts:empty) .alert,#alerts .alert:last-child{min-height:0;border-bottom-left-radius:var(--r-card)}
 }
 
@@ -12199,6 +12504,7 @@ i.g::after { content: ""; position: absolute; top: 0; bottom: 0; left: -200%; wi
     left:calc(max(14px,env(safe-area-inset-left)) + 280px + 14px);
     right:calc(max(14px,env(safe-area-inset-right)) + 60px + 14px);
     bottom:calc(10px + env(safe-area-inset-bottom))}
+  #pushask:has(+ #signin:empty + #alerts:empty) .alert,
   #signin:has(+ #alerts:empty) .alert,#alerts .alert:last-child{min-height:0;border-bottom-left-radius:var(--r-card)}
   /* A question by the thumb; the one with a field at the top, over the keyboard. */
   dialog{margin:auto max(14px,env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) auto;
@@ -12277,7 +12583,7 @@ html{--z:1}
 <a id="app" href="claude://code" title="Open the Claude app"
    aria-label="Open the Claude app"><svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="m4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z"/></svg></a>
 <button id="stopall" class="off" type="button" title="Stop every running session"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4" fill="currentColor"/></svg><span>Stop all</span></button>
-<div id="floats"><div id="msg"></div><div id="signin"></div><div id="alerts"></div></div>
+<div id="floats"><div id="msg"></div><div id="pushask"></div><div id="signin"></div><div id="alerts"></div></div>
 <div id="osmosis-ver" data-src="/version.json">__OSMOSIS_VERSION__</div>
 <script>document.write('<script src="' + osmosisRoot + '/osmosis-badge.js"><\/script>');</script>
 <script>(function () { var s = document.createElement('script'); s.src = osmosisRoot + '/osmosis-fit.js'; s.defer = true; document.head.appendChild(s); })();</script>
@@ -12593,7 +12899,7 @@ window.addEventListener('hashchange', () => { signinPick = null; renderSignin();
 // Room below the list for the pinned cards, kept in step with their size. A
 // passing toast is left out, so the list doesn't jump each time one shows.
 {
-  const pinned = ['signin', 'alerts'].map(id => document.getElementById(id));
+  const pinned = ['pushask', 'signin', 'alerts'].map(id => document.getElementById(id));
   const fit = () => {
     const tops = pinned.filter(e => e.childElementCount > 0)
       .map(e => e.getBoundingClientRect().top);
@@ -12618,6 +12924,75 @@ window.addEventListener('hashchange', () => { signinPick = null; renderSignin();
     renderSignin();
   };
   mark.addEventListener('touchstart', () => {}, {passive: true});
+}
+
+// ----------------------------------------------------------- notifications --
+//
+// Alerts on the phone, as this app's own notifications. Only a home-screen app can get them on iOS, so a
+// browser tab never asks, and neither does the page inside the launcher's frame. With notifications on, each
+// open makes sure this phone is still signed up; not decided yet, a card offers Turn on (iOS shows its own
+// question only straight after a tap).
+{
+  const box = document.getElementById('pushask');
+  const LATER = 'sessions-push-later', WEEK = 7 * 24 * 3600 * 1000;
+  const home = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+  const can = home && window.top === window.self &&
+    'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const bytes = b64 => Uint8Array.from(atob(b64.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+  const putAway = () => { try { return Date.now() - Number(localStorage.getItem(LATER) || 0) < WEEK; } catch (_) { return false; } };
+
+  async function subscribe(ready) {
+    const reg = await ready;
+    const r = await fetch('/api/push/key', {cache: 'no-store'});
+    if (!r.ok) throw new Error('no key');
+    const key = bytes((await r.json()).key);
+    let sub = await reg.pushManager.getSubscription();
+    // Signed up with an older key of the server's: nothing would arrive, so sign up again.
+    const old = sub && sub.options.applicationServerKey && new Uint8Array(sub.options.applicationServerKey);
+    if (old && old.join() !== key.join()) { await sub.unsubscribe(); sub = null; }
+    if (!sub) sub = await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: key});
+    const s = sub.toJSON();
+    const saved = await fetch('/api/push/subscribe', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({endpoint: s.endpoint, p256dh: s.keys.p256dh, auth: s.keys.auth})});
+    if (!saved.ok) throw new Error('not saved');
+  }
+
+  function ask(ready, failed) {
+    const off = Notification.permission === 'denied';
+    box.innerHTML = '<div class="alert soon ask"><svg class="key" viewBox="0 0 18 18" aria-hidden="true">' +
+      '<path d="M4.5 12.5V8a4.5 4.5 0 0 1 9 0v4.5l1.3 1.5H3.2zM7.4 16.2h3.2"/></svg>' +
+      '<div class="body"><span class="who"></span> <span class="what"></span></div>' +
+      (off ? '' : '<button class="go" type="button"></button>') +
+      '<button class="x" type="button" title="Not now" aria-label="Not now">\u00d7</button></div>';
+    box.querySelector('.who').textContent = off ? 'Notifications are off'
+      : failed ? 'Notifications did not turn on' : 'Get alerts from Sessions';
+    box.querySelector('.what').textContent = off ? 'Settings \u203a Notifications \u203a Sessions' : '';
+    box.querySelector('.x').onclick = () => {
+      box.innerHTML = '';
+      try { localStorage.setItem(LATER, String(Date.now())); } catch (_) {}
+    };
+    const go = box.querySelector('.go');
+    if (!go) return;
+    go.textContent = failed ? 'Try again' : 'Turn on';
+    go.onclick = async () => {
+      go.disabled = true;
+      go.textContent = 'Turning on\u2026';
+      try {
+        const p = await Notification.requestPermission();
+        if (p !== 'granted') return ask(ready, false);
+        await subscribe(ready);
+        box.innerHTML = '';
+      } catch (_) { ask(ready, true); }
+    };
+  }
+
+  if (can) {
+    const ready = navigator.serviceWorker.register('/sw.js');
+    ready.catch(() => {});
+    // Not part of the first screen, so it never holds up the list.
+    if (Notification.permission === 'granted') Promise.resolve(window.osmosisStartDone).then(() => subscribe(ready)).catch(() => {});
+    else if (!putAway()) ask(ready, false);
+  }
 }
 
 // Every row the user has pressed Resume on and the server has not yet
@@ -14368,6 +14743,7 @@ ROUTES = {
     ('GET', '/favicon.svg'): PUBLIC,
     ('GET', '/brand.css'): PUBLIC,
     ('GET', '/manifest.json'): PUBLIC,
+    ('GET', '/sw.js'): PUBLIC,
     **{('GET', p): PUBLIC for p in ICON_PNGS},
     **{('GET', p): PUBLIC for p in FONTS},
     # Everything else is the control surface itself.
@@ -14382,6 +14758,8 @@ ROUTES = {
     ('POST', '/api/stop-all'): SESSION_CONTROL,
     ('POST', '/api/signin/start'): SESSION_CONTROL,
     ('POST', '/api/signin/code'): SESSION_CONTROL,
+    ('GET', '/api/push/key'): SESSION_CONTROL,
+    ('POST', '/api/push/subscribe'): SESSION_CONTROL,
 }
 # (method, path prefix, privilege) for a family of paths. None so far.
 ROUTE_PREFIXES = ()
@@ -14697,6 +15075,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, FONTS[path], 'font/woff2', cache=FONT_CACHE)
         if path == '/manifest.json':
             return self._send(200, MANIFEST, 'application/manifest+json')
+        # The phone fetches the notification worker by itself, now and then, without a page open.
+        if path == '/sw.js':
+            return self._send(200, PUSH_WORKER, 'application/javascript; charset=utf-8')
         # Everything below was let through by the route table (Handler._allowed).
         if path == '/':
             page, etag, changed = page_now()
@@ -14740,6 +15121,12 @@ class Handler(BaseHTTPRequestHandler):
             cookie = self._cookie() if self._authed() else None
             js = _usage_js['value']
             return self._json(200, {'ok': True, 'limits': plan_limits(cookie), 'ring': _tag(js) if js else None})
+        if path == '/api/push/key':
+            try:
+                return self._json(200, {'ok': True, 'key': push_key()})
+            except (ImportError, OSError, ValueError) as e:
+                log(f'push: no key: {e!r}')
+                return self._json(500, {'ok': False, 'error': 'no key'})
         if path == '/usage.js':
             js = usage_bar_js()
             if not js:
@@ -14780,6 +15167,8 @@ class Handler(BaseHTTPRequestHandler):
             ok, message = signin_start()
         elif path == '/api/signin/code':
             ok, message = signin_finish(body.get('code') or '')
+        elif path == '/api/push/subscribe':
+            ok, message = push_subscribe(body.get('endpoint') or '', body.get('p256dh') or '', body.get('auth') or '')
         else:
             return self._send(404, 'not found', 'text/plain')
         return self._json(200 if ok else 409, {'ok': ok, 'message': message})
@@ -14822,6 +15211,7 @@ def main():
     threading.Thread(target=_context_loop, daemon=True).start()
     threading.Thread(target=_list_loop, daemon=True).start()
     threading.Thread(target=_usage_js_loop, daemon=True).start()
+    threading.Thread(target=_signin_watch_loop, daemon=True).start()
     Server(('127.0.0.1', PORT), Handler).serve_forever()
 
 

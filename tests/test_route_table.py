@@ -22,7 +22,7 @@ spec.loader.exec_module(server)
 # What may be reached without signing in. Adding to this list makes a page public: do it on purpose.
 EXPECTED_PUBLIC = {
     ('GET', '/healthz'), ('GET', '/api/version'), ('GET', '/version.json'), ('GET', '/favicon.svg'),
-    ('GET', '/brand.css'), ('GET', '/manifest.json'), ('GET', '/favicon.png'),
+    ('GET', '/brand.css'), ('GET', '/manifest.json'), ('GET', '/sw.js'), ('GET', '/favicon.png'),
     ('GET', '/apple-touch-icon.png'), ('GET', '/icon-192.png'), ('GET', '/icon-512.png'),
     ('GET', '/icon-maskable-512.png'), ('GET', '/startup-dark.png'), ('GET', '/fonts/manrope-v23-latin.woff2'),
 }

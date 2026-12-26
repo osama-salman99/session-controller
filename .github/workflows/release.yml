@@ -122,6 +122,10 @@ jobs:
       - name: Test the sign-in flow
         run: python3 tests/test_signin.py
 
+      # The sign-in alert is this app's own notification: sealed for the phone, sent once, never lost.
+      - name: Test the notifications
+        run: python3 tests/test_push.py
+
       # The search box's x puts the phone's keyboard away.
       - name: Test the search x hides the keyboard
         run: python3 tests/test_clear_hides_keyboard.py
