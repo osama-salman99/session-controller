@@ -58,11 +58,11 @@ check('the state and the time are no longer held to the narrow card\'s columns',
       re.search(r'\.facts>\.state,\.row:not\(\.compact\) \.facts>\.when\{min-width:0\}', wide) is not None)
 
 # A just-compacted session has no reading yet: it keeps its track, empty.
-g = re.search(r'function ctxGauge\(n, max, running\) \{(.*?)\n\}', SRC, re.S)
+g = re.search(r'function ctxGauge\(n, max, running, after\) \{(.*?)\n\}', SRC, re.S)
 body = g.group(1) if g else ''
 check('a running card that was just compacted keeps an empty bar',
       'running && n === -1' in body and "(track ? '' : ' none')" in body, body[:200])
-check('the running card asks for it', 'ctxGauge(s.ctx, ctxMax(s), true)' in SRC)
+check('the running card asks for it', 'ctxGauge(s.ctx, ctxMax(s), true, s.ctx_after)' in SRC)
 
 print('PASS' if not bad else f'{bad} FAILED')
 sys.exit(1 if bad else 0)

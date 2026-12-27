@@ -1998,6 +1998,7 @@ def jsonl_mtimes():
 
 
 _CTX_CACHE = {}          # transcript path -> (mtime, tokens)
+_AFTER_CACHE = {}        # transcript path -> about what it carries since a compaction, or None
 _MODEL_CACHE = {}        # transcript path -> (model, effort) of its last real turn
 _LAST_CACHE = {}         # transcript path -> epoch seconds of its last real reply
 _LINK_CACHE = {}         # transcript path -> 'session_…', its page in the Claude app
@@ -2009,6 +2010,14 @@ CTX_KEYS = ('input_tokens', 'cache_read_input_tokens',
 # Matching the prose misreads any session that merely *discusses* compaction.
 COMPACT_RECORD = '"isCompactSummary":true'
 CTX_COMPACTED = -1       # compacted since its last measurable turn
+# A compaction records the size of what it kept (postTokens), but not the part
+# every request carries besides: Claude Code's own instructions, the tools and
+# the rules and files attached again. That part was 47k to 75k over 222
+# compactions in December 2026; adding 55k lands within 5k of the next turn's
+# real size half the time and within 14k nine times in ten. Shown as "~80k" and
+# used for nothing else: what decides on a restart or a compaction still sees
+# CTX_COMPACTED.
+CTX_FIXED_PART = 55_000
 CTX_WARN = 200_000       # the point past which compacting pays for itself
 
 
@@ -2016,7 +2025,7 @@ CTX_WARN = 200_000       # the point past which compacting pays for itself
 # line still reports the pre-compaction size. Reporting that shows a
 # freshly-compacted session as untouched — exactly when someone is looking at
 # it. If the summary is newer than the last usage, say COMPACTED and let the
-# next real turn supply a number.
+# next real turn supply a number; until then POST gives the size it recorded.
 # ...and an all-zero usage block is not a measurement either. claude writes a
 # placeholder assistant record for an interrupted turn or an API error — model
 # "<synthetic>", every counter 0. It matches /"usage"/ like a real turn, so
@@ -2043,6 +2052,8 @@ _CTX_KEYS_RE = '|'.join(CTX_KEYS)
 CTX_AWK = (f'/"type":"assistant"/ && /"usage"/ && /"({_CTX_KEYS_RE})":[1-9]/ '
            '{ u=$0; un=NR } '
            f'/{COMPACT_RECORD}/ {{ sn=NR }} '
+           '/"subtype":"compact_boundary"/ { pt=""; '
+           'if (match($0, /"postTokens":[0-9]+/)) pt=substr($0, RSTART+13, RLENGTH-13) } '
            '/"type":"bridge-session"/ { b=$0 } '
            'END { if (match(b, /"bridgeSessionId":"cse_[A-Za-z0-9]+"/)) print "BRIDGE " substr(b, RSTART+23, RLENGTH-24); '
            'if (match(u, /"model":"[^"]+"/)) print "MODEL " substr(u, RSTART+9, RLENGTH-10); '
@@ -2052,7 +2063,7 @@ CTX_AWK = (f'/"type":"assistant"/ && /"usage"/ && /"({_CTX_KEYS_RE})":[1-9]/ '
            'v=u; t=""; while (match(v, /"timestamp":"[^"]+"/)) '
            '{ t=substr(v, RSTART+13, RLENGTH-14); v=substr(v, RSTART+RLENGTH) } '
            'if (t != "") print "LAST " t; '
-           'if (sn > un) { print "COMPACTED"; exit } '
+           'if (sn > un) { if (pt != "") print "POST " pt; print "COMPACTED"; exit } '
            f'while (match(u, /"({_CTX_KEYS_RE})":[0-9]+/)) '
            '{ print substr(u, RSTART, RLENGTH); u = substr(u, RSTART+RLENGTH) } }')
 
@@ -2073,6 +2084,7 @@ def store_context(states, lines):
     found = {}       # path -> {token key: count}, or None once compacted
     models = {}      # path -> [model, effort]
     lasts = {}       # path -> epoch seconds of the last real reply
+    posts = {}       # path -> tokens the last compaction says it kept
     cur = None
     for line in lines:
         if line.startswith('@@'):
@@ -2081,6 +2093,8 @@ def store_context(states, lines):
             models.setdefault(cur, [None, None])
         elif cur is not None and line.startswith('LAST '):
             lasts[cur] = iso_epoch(line[5:])
+        elif cur is not None and line.startswith('POST '):
+            posts[cur] = int(line[5:])
         elif cur is not None and line.startswith('BRIDGE ') and cur in states:
             _LINK_CACHE[cur] = 'session_' + line[7:]
         elif cur is not None and line.startswith(('MODEL ', 'EFFORT ')):
@@ -2105,6 +2119,8 @@ def store_context(states, lines):
         if p in states:
             _CTX_CACHE[p] = (states[p],
                              CTX_COMPACTED if got is None else sum(got.values()))
+            _AFTER_CACHE[p] = (posts[p] + CTX_FIXED_PART
+                               if got is None and posts.get(p) else None)
             _MODEL_CACHE[p] = tuple(models[p])
             _LAST_CACHE[p] = lasts.get(p)
 
@@ -2295,7 +2311,7 @@ def scan():
         if _TITLE_CACHE.get(p, (None,))[0] != st:
             _TITLE_CACHE[p] = (st, rows.get(p, []))
     store_context(states, parts['CTX'])
-    for cache in (_TITLE_CACHE, _CTX_CACHE, _MODEL_CACHE, _LAST_CACHE):
+    for cache in (_TITLE_CACHE, _CTX_CACHE, _AFTER_CACHE, _MODEL_CACHE, _LAST_CACHE):
         for p in [p for p in cache if p not in states]:   # transcript went away
             del cache[p]
     return stats, parse_live(parts['LIVE'])
@@ -2463,6 +2479,7 @@ def list_sessions(limit=LIST_LIMIT):
         context_tokens(new_rows)
     for s in out:
         s['ctx'] = _CTX_CACHE.get(paths[s['session_id']], (None, 0))[1]
+        s['ctx_after'] = _AFTER_CACHE.get(paths[s['session_id']])
         s['model'], s['effort'] = _MODEL_CACHE.get(paths[s['session_id']], (None, None))
         s['mtime'] = _LAST_CACHE.get(paths[s['session_id']]) or s['mtime']
         s['link_id'] = s['bridge_id'] or _LINK_CACHE.get(paths[s['session_id']], '')
@@ -12080,7 +12097,8 @@ html.unsure .row.on .state{--s:var(--soft)}
    lives on the gauge alone — one signal per fact. */
 .ctxbig.over{color:color-mix(in srgb,var(--ember) 80%,var(--text))}
 .ctxbig.none{color:var(--soft);font-weight:500}
-/* Compacted is not a size: a quiet mark and word, never green (green is running). */
+/* Compacted: a quiet mark with about what it carries now (or the word, when that
+   was not recorded), never green (green is running). */
 .ctxbig.compacted{display:inline-flex;align-items:center;gap:4px;
   color:var(--soft);font-size:var(--f-fact);font-weight:500;letter-spacing:0}
 .ctxbig.compacted svg{width:10px;height:10px;flex:none;opacity:.8}
@@ -12132,6 +12150,7 @@ html.unsure .row.on .state{--s:var(--soft)}
   transition:width .45s var(--ease)}   /* the same 450 ms as the figure counting up beside it */
 .gauge i.fill{background:var(--amber)}
 .gauge i.over{background:var(--ember)}
+.gauge i.about{opacity:.5}
 @media (prefers-reduced-motion:reduce){.gauge i{transition:none}}
 
 
@@ -12791,16 +12810,22 @@ function ctxTone(n, max) {
 }
 
 // The card's hero: how much of the window this session has already spent. -1 is
-// a session that has been compacted and 0 is one that has not said yet, and
-// neither is a quantity, so neither gets a gauge reading.
-function ctxHero(n, max) {
+// a session that has been compacted and 0 is one that has not said yet: neither
+// is a quantity. A compacted one shows about what it will carry (`after`), from
+// the size the compaction recorded, until its next reply gives the real figure.
+function ctxHero(n, max, after) {
+  if (n === -1 && after) return '<div class="ctxbig compacted" title="Compacted: about ' + Math.round(after / 1000) +
+    'k when it carries on. Its next reply gives the exact size.">' + SQUEEZE + '<span>~' + Math.round(after / 1000) + 'k' +
+    '<span class="unit">of ' + Math.round(max / 1000) + 'k</span></span></div>';
   if (n === -1) return '<div class="ctxbig compacted" title="Compacted: it starts small">' + SQUEEZE + 'compacted</div>';
   // No reading yet: the slot stays, blank, at the height a figure takes, so the card keeps its size.
   if (!n) return '<div class="ctxbig none" aria-hidden="true">\u00a0</div>';
   return '<div class="ctxbig ' + ctxTone(n, max) + '">' + Math.round(n / 1000) + 'k' +
          '<span class="unit">of ' + Math.round(max / 1000) + 'k</span></div>';
 }
-function ctxGauge(n, max, running) {
+function ctxGauge(n, max, running, after) {
+  const about = n === -1 && after > 0;   // an estimate: the bar is drawn paler
+  if (about) n = after;
   const pct = n > 0 ? Math.min(100, n / (max / 100)) : 0;
   // A running card that was just compacted keeps its track, empty: "compacted"
   // alone at the end of a blank line read as a stray word.
@@ -12809,7 +12834,7 @@ function ctxGauge(n, max, running) {
   // drawing one would claim a scale that does not apply to it. The space it
   // would have taken stays, so its card still lines up with its neighbours.
   return '<div class="gauge' + (track ? '' : ' none') + '"><i class="' +
-         (n > 0 ? ctxTone(n, max) : 'ok') +
+         (n > 0 ? ctxTone(n, max) : 'ok') + (about ? ' about' : '') +
          '" style="width:' + pct.toFixed(1) + '%"></i></div>';
 }
 
@@ -13725,13 +13750,13 @@ function render(sessions) {
       ? '<span class="dot' + dot + '"></span>' +
         '<div class="meta"><div class="title"></div><div class="badges">' + modelChip(s) +
         compactChip(s) + '</div>' +
-        ctxHero(s.ctx, ctxMax(s)) + mem + ctxGauge(s.ctx, ctxMax(s)) +
+        ctxHero(s.ctx, ctxMax(s), s.ctx_after) + mem + ctxGauge(s.ctx, ctxMax(s), false, s.ctx_after) +
         '<div class="facts">' + facts + '</div></div>'
       : '<span class="dot' + dot + '"></span>' +
         '<div class="meta"><div class="title"></div>' +
         '<div class="facts">' + facts + modelChip(s) + compactChip(s) + mem + '</div>' +
-        '<div class="fuel">' + modelChip(s) + compactChip(s) + ctxGauge(s.ctx, ctxMax(s), true) + '</div>' +
-        ctxHero(s.ctx, ctxMax(s)) + '</div>';
+        '<div class="fuel">' + modelChip(s) + compactChip(s) + ctxGauge(s.ctx, ctxMax(s), true, s.ctx_after) + '</div>' +
+        ctxHero(s.ctx, ctxMax(s), s.ctx_after) + '</div>';
     paintTitle(row.querySelector('.title'), s.title, hits.get(s.session_id));
     const was = drawnCtx.get(s.session_id);
     const counted = before.has(s.session_id) && was > 0 && s.ctx > 0 && was !== s.ctx;

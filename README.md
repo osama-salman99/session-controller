@@ -55,8 +55,9 @@ name→id mapping there is now that nothing drives the TUI's session picker.
 
 **Context size.** Read off the last assistant turn's usage in each transcript,
 tailing only the last 1MB of files whose mtime moved. A session that compacted
-since its last measurable turn reports `compacted` rather than its stale
-pre-compaction size.
+since its last measurable turn shows an estimate (`~80k`) rather than its stale
+pre-compaction size: what the compaction recorded as kept, plus a fixed 55k for
+what every request carries besides. Without that record it says `compacted`.
 
 **Launching.** `claude --resume … --remote-control` refuses to run without a
 terminal, so the embedded `LAUNCHER_SRC` runs inside the container under
