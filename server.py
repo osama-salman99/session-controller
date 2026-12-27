@@ -12120,7 +12120,10 @@ html.unsure .row.on .state{--s:var(--soft)}
 .row:not(.compact) .facts>.when,.fuel>.squeeze{min-width:var(--c2)}
 /* Every bar starts and ends at the same place down the list, so how full each
    session is compares at a glance, with or without a compactions pill. */
-.fuel>.gauge{flex:0 1 calc(100% - var(--c1) - var(--c2) - 24px);min-width:48px;margin:0 0 0 auto}
+.fuel>.gauge{flex:0 1 calc(100% - var(--c1) - var(--c2) - 24px);min-width:24px;margin:0 0 0 auto}
+/* On the narrowest phones there is no room for the bar beside the two columns: it
+   ran on under the figure. The figure says the same, so the bar goes. */
+@container (max-width:179.98px){.fuel>.gauge{display:none}}
 /* A wide card (three across on a desktop, two on a wide tablet) had the same two
    columns with the memory set beside them and the bar squeezed in after the
    compactions: five things at five places, "very scattered and hard to point out
