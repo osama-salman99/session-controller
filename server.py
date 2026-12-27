@@ -14790,8 +14790,25 @@ def static_cache(path, query):
     return IMMUTABLE if tag and parse_qs(query).get('v') == [tag] else 'no-store'
 
 
+def page_policy(html):
+    """What the browser may load and run for this page (its Content-Security-Policy).
+
+    This page starts sessions that can do anything on the server, so text that somehow got into it (a session's
+    title, a reply) must never run. Only the scripts written in the page itself, each named by its fingerprint,
+    this host's files and the shared ones on the bare domain run; anything put in later does not."""
+    prints = ' '.join("'sha256-" + base64.b64encode(hashlib.sha256(s.encode()).digest()).decode() + "'"
+                      for s in re.findall(r'<script>(.*?)</script>', html, re.S))
+    root = f'https://{BASE_DOMAIN}'
+    return ("default-src 'none'; "
+            f"script-src 'self' {root} {prints}; "
+            "style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; "
+            f"connect-src 'self' {root}; manifest-src 'self'; worker-src 'self'; "
+            f"form-action 'self'; base-uri 'none'; frame-ancestors 'self' {root}")
+
+
 PAGE = tag_files(PAGE)
-PAGE_ETAG = 'W/"' + hashlib.sha256(PAGE.encode()).hexdigest()[:20] + '"'
+PAGE_POLICY = page_policy(PAGE)
+PAGE_ETAG = 'W/"' + hashlib.sha256((PAGE_POLICY + PAGE).encode()).hexdigest()[:20] + '"'
 PAGE_CACHE = 'private, no-cache'
 PAGE_STARTED = int(time.time())
 PAGE_MODIFIED = email.utils.formatdate(PAGE_STARTED, usegmt=True)
@@ -14994,6 +15011,7 @@ html{--z:1}
 
 
 NO_ACCESS_PAGE = tag_files(NO_ACCESS_PAGE).replace('__LOGO__', FAVICON.replace('<svg ', '<svg aria-hidden="true" ', 1))
+NO_ACCESS_POLICY = page_policy(NO_ACCESS_PAGE)
 
 
 def no_access_page(user, here):
@@ -15127,7 +15145,8 @@ class Handler(BaseHTTPRequestHandler):
         if has_privilege(held, SERVICE_PREFIX + ':*'):
             self._json(403, {'ok': False, 'error': 'not allowed'})
         elif 'text/html' in self.headers.get('Accept', ''):
-            self._send(403, no_access_page(user, self._here()), 'text/html; charset=utf-8')
+            self._send(403, no_access_page(user, self._here()), 'text/html; charset=utf-8',
+                       extra=[('Content-Security-Policy', NO_ACCESS_POLICY)])
         else:
             self._json(403, {'error': 'no access'})
         return False
@@ -15212,7 +15231,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.end_headers()
                 return None
             return self._send(200, page, 'text/html; charset=utf-8', cache=PAGE_CACHE,
-                              extra=[('ETag', etag), ('Last-Modified', modified)])
+                              extra=[('ETag', etag), ('Last-Modified', modified),
+                                     ('Content-Security-Policy', PAGE_POLICY)])
         if path == '/api/sessions':
             try:
                 sessions = list_sessions_cached()
