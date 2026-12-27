@@ -1,8 +1,8 @@
-"""A running card's pills stand in two columns that line up on both lines and on every card.
+"""A running card's model and compaction count keep one width each, so every bar starts together;
+the time stands right beside the state.
 
-The state, time, model and compaction pills were each sized to their own words, so the two
-lines staggered. The state and the model now share one width, the time and the
-compactions another, and the bar fills what is left from the same start on every card.
+The time used to be held to the compaction count's column, which left it hanging alone, far
+from "Idle", most of all on a card that had never compacted.
 Run: python3 tests/test_pill_columns.py
 """
 import os
@@ -22,12 +22,13 @@ def rules_for(sel):
     return ' '.join(out)
 
 
-pairs = [('.row:not(.compact) .facts>.state', '.fuel>.model', '--c1'),
-         ('.row:not(.compact) .facts>.when', '.fuel>.squeeze', '--c2')]
-for top, bottom, var in pairs:
-    for sel in (top, bottom):
-        if not re.search(r'min-width:\s*var\(' + var + r'\)', rules_for(sel)):
-            fails.append(f'{sel} is not held to the column width {var}')
+for sel, var in (('.fuel>.model', '--c1'), ('.fuel>.squeeze', '--c2')):
+    if not re.search(r'min-width:\s*var\(' + var + r'\)', rules_for(sel)):
+        fails.append(f'{sel} is not held to the column width {var}')
+
+for part in ('.state', '.when'):
+    if 'min-width' in rules_for('.row:not(.compact) .facts>' + part):
+        fails.append(f'{part} is held to a column, so the time hangs away from the state')
 
 if not re.search(r'--c1:\s*\d+px', SRC) or not re.search(r'--c2:\s*\d+px', SRC):
     fails.append('the two column widths are not set')
@@ -40,4 +41,4 @@ if fails:
     for f in fails:
         print('FAIL', f)
     sys.exit(1)
-print('ok: pills in two columns, bars start together')
+print('ok: the time stands beside the state, bars start together')

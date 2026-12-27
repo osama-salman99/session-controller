@@ -54,8 +54,8 @@ check('and the memory after them',
 check('and they leave the line of the bar', '.fuel>.model,.fuel>.squeeze{display:none}' in wide)
 check('so the bar runs the whole line, the same on every card',
       re.search(r'\.fuel>\.gauge\{flex:1 1 auto;margin:0\}', wide) is not None)
-check('the state and the time are no longer held to the narrow card\'s columns',
-      re.search(r'\.facts>\.state,\.row:not\(\.compact\) \.facts>\.when\{min-width:0\}', wide) is not None)
+check('the state and the time are held to no column at any width',
+      not re.search(r'\.facts>\.(state|when)[^{}\n]*\{[^}]*min-width', SRC))
 
 # A just-compacted session has no reading yet: it keeps its track, empty.
 g = re.search(r'function ctxGauge\(n, max, running, after\) \{(.*?)\n\}', SRC, re.S)

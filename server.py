@@ -12110,14 +12110,14 @@ html.unsure .row.on .state{--s:var(--soft)}
 .fuel{grid-area:gauge;align-self:center;margin-top:8px;min-width:0;min-height:20px;
   display:flex;align-items:center;gap:12px;container-type:inline-size}
 .fuel>.model,.fuel>.squeeze{flex:none}
-/* A running card's facts stand in two columns, the same on every card: the state
-   over the model, the time over the compactions, each column one width and each
-   fact starting on the column's left edge, and the
-   bar filling the third. The widths fit the widest of each pair (Fable 5.2,
-   a "47h"); a longer state simply runs on. */
+/* The model and the compactions each keep one width, the same on every card, so the
+   bar after them starts at one place. The time stands right beside the state: held
+   to the compactions' column it hung alone ("3hrs is so lonely far out there",
+   user 2026-12-27). */
 .row:not(.compact){--c1:86px;--c2:46px}
-.row:not(.compact) .facts>.state,.fuel>.model{min-width:var(--c1)}
-.row:not(.compact) .facts>.when,.fuel>.squeeze{min-width:var(--c2)}
+.fuel>.model{min-width:var(--c1)}
+.fuel>.squeeze{min-width:var(--c2)}
+.row:not(.compact) .facts>.when{margin-left:-4px}
 /* Every bar starts and ends at the same place down the list, so how full each
    session is compares at a glance, with or without a compactions pill. */
 .fuel>.gauge{flex:0 1 calc(100% - var(--c1) - var(--c2) - 24px);min-width:24px;margin:0 0 0 auto}
@@ -12136,8 +12136,6 @@ html.unsure .row.on .state{--s:var(--soft)}
    line and the bar's line are both containers of one width, so the two switch
    together. */
 @container (min-width:250px){
-  .row:not(.compact) .facts>.state,.row:not(.compact) .facts>.when{min-width:0}
-  .row:not(.compact) .facts>.when{margin-left:-4px}
   .row:not(.compact) .facts>.model,.row:not(.compact) .facts>.squeeze{display:inline-flex}
   .row:not(.compact) .facts>.mem{display:block;line-height:20px}
   .facts>.squeeze .word{display:none}
