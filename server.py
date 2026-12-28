@@ -2991,7 +2991,7 @@ def resume(session_id, title, prompt=None):
     threading.Thread(target=_watch_launch,
                      args=(session_id, title or session_id[:8]),
                      daemon=True).start()
-    return True, 'Starting… it will appear in the Claude app when it is ready.'
+    return True, 'Starting…'
 
 
 TITLE_RE = re.compile(r'^[\w .+#/&()-]{1,60}$')
@@ -3071,7 +3071,9 @@ def new_session(title):
     # about this session yet; drop the cache so the next poll goes and looks.
     with _LIST_LOCK:
         _LIST_CACHE['value'] = None
-    return True, f'Starting “{title}”… it will appear in the Claude app shortly.'
+    # Short enough for the message between the corner tiles; the card at the top of
+    # the list has the whole name and says when it is ready.
+    return True, f'Starting “{title if len(title) <= 32 else title[:31].rstrip() + "…"}”'
 
 
 # ------------------------------------------------------- limit auto-resume --
@@ -12512,6 +12514,14 @@ html:root:has(#signin:not(:empty) + #alerts:empty) #app:hover{background:rgba(va
   box-shadow:var(--float-shadow);display:none}
 #msg.bad{color:color-mix(in srgb,var(--ember) 50%,var(--text));
   background:color-mix(in srgb,var(--ember) 16%,var(--float))}
+/* Alone beside the corner tiles it is one of the row: their height, the whole room
+   between them, and its words in the middle. Three lines fit (at 402px wide about
+   75 letters), so keep a message shorter than that. Over a pinned card it stays small. */
+@media (max-width:940px){
+#msg:has(+ #pushask:empty + #signin:empty + #alerts:empty){width:100%;min-height:76px;
+  padding:8px 14px;align-content:center;text-align:center;text-wrap:balance;overflow-wrap:anywhere;
+  border-bottom-left-radius:48px}
+body:has(#stopall:not(.off)) #msg:has(+ #pushask:empty + #signin:empty + #alerts:empty){border-bottom-left-radius:var(--r-card)}}
 
 
 /* ── Faint shapes where the content will appear, until the first answer, with a soft shine sweeping across ──
@@ -12553,6 +12563,8 @@ i.g::after { content: ""; position: absolute; top: 0; bottom: 0; left: -200%; wi
   #floats,body:has(#stopall:not(.off)) #floats{padding:0 14px;min-height:0}
   #pushask:has(+ #signin:empty + #alerts:empty) .alert,
   #signin:has(+ #alerts:empty) .alert,#alerts .alert:last-child{min-height:0;border-bottom-left-radius:var(--r-card)}
+  #msg:has(+ #pushask:empty + #signin:empty + #alerts:empty){width:auto;min-height:0;padding:13px 18px;
+    border-bottom-left-radius:var(--r-card)}
 }
 
 /* ── a phone held sideways ────────────────────────────────────────────────
@@ -12595,6 +12607,8 @@ i.g::after { content: ""; position: absolute; top: 0; bottom: 0; left: -200%; wi
     bottom:calc(10px + env(safe-area-inset-bottom))}
   #pushask:has(+ #signin:empty + #alerts:empty) .alert,
   #signin:has(+ #alerts:empty) .alert,#alerts .alert:last-child{min-height:0;border-bottom-left-radius:var(--r-card)}
+  #msg:has(+ #pushask:empty + #signin:empty + #alerts:empty){width:auto;min-height:0;padding:13px 18px;
+    border-bottom-left-radius:var(--r-card)}
   /* The sign-in card takes in the Claude button here too (the rule by #signin). */
   #signin:has(+ #alerts:empty) .alert{width:calc(100% + 74px);margin-right:-74px;padding-right:66px;
     border-bottom-right-radius:var(--r-card)}
