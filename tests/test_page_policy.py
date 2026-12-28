@@ -39,6 +39,8 @@ def look(what, status, cookie):
     script = (re.search(r'script-src ([^;]*)', csp) or [0, ''])[1]
     check(f'{what}: says which scripts may run', bool(script), csp)
     check(f'{what}: nothing written into the page later may run', "'unsafe-" not in script and '*' not in script, script)
+    root = f'https://{server.BASE_DOMAIN}'
+    check(f'{what}: may send its opening time to one of the site\'s apps', f"; connect-src 'self' {root} https://*.{server.BASE_DOMAIN};" in csp, csp)
     # The parser ends a script at the first </script>, wherever it stands; so does this.
     tags = re.findall(r'<script\b([^>]*)>(.*?)</script>', page, re.S)
     inline = [s for attrs, s in tags if not attrs.strip()]

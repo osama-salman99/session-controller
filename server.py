@@ -14802,7 +14802,8 @@ def page_policy(html):
     return ("default-src 'none'; "
             f"script-src 'self' {root} {prints}; "
             "style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; "
-            f"connect-src 'self' {root}; manifest-src 'self'; worker-src 'self'; "
+            # The shared opening script tells one of the site's apps how long each opening took.
+            f"connect-src 'self' {root} https://*.{BASE_DOMAIN}; manifest-src 'self'; worker-src 'self'; "
             f"form-action 'self'; base-uri 'none'; frame-ancestors 'self' {root}")
 
 
