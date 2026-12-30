@@ -11513,6 +11513,21 @@ document.write('<script src="' + osmosisRoot + '/osmosis-start.js?2"><\/script>'
      ember   something failed — and the button that stops a running session,
              which is the one action that takes something away.
      grey    not running: a plain card, no tint, no lit dot. */
+/* What moves or fades does it by one of these numbers, never by transform or opacity itself. For as long as one of those
+   runs, the browser lifts the part out of the page, with whatever lies over it, and puts it all back at the end; on a tablet
+   each new drawing is missing for a frame or more, and whole cards blinked. A registered number only paints. What floats over
+   the page (the corner tiles, the pinned cards, a dialog) keeps a drawing of its own for good instead, but not on an iPhone,
+   which never blinked and draws live text on such a one badly. test_nothing_flashes.py checks. */
+@property --dip{syntax:'<number>';inherits:false;initial-value:1}
+@property --show{syntax:'<number>';inherits:false;initial-value:1}
+@property --turn{syntax:'<angle>';inherits:false;initial-value:0deg}
+@property --slide-x{syntax:'<length>';inherits:false;initial-value:0px}
+@property --slide-y{syntax:'<length>';inherits:false;initial-value:0px}
+@property --lit{syntax:'<number>';inherits:true;initial-value:0}
+@supports not (-webkit-touch-callout:none){
+  #app,#stopall,#signin,#pushask,dialog{will-change:transform,opacity}
+  #page,#floats{will-change:transform}
+  dialog::backdrop{will-change:opacity}}
 :root{
   --night:#190D07; --text:#F7EDE7; --soft:#BB9D8D;
   --rose:var(--brand);    /* this service's colour, from /brand.css (its icon's burnt orange) — interaction */
@@ -11688,19 +11703,19 @@ header{flex:none;display:flex;align-items:flex-start;justify-content:space-betwe
 html.ios-app header{padding-top:calc(clamp(20px,4vw,44px) + max(env(safe-area-inset-top), var(--safe-top-last, 0px)) + 1.75rem)}
 /* The title also shows and hides the sign-in card; a press dips it slightly. */
 #mark{cursor:pointer;user-select:none;-webkit-user-select:none;
-  -webkit-tap-highlight-color:transparent;transition:opacity var(--press) var(--ease)}
-#mark:active{opacity:.6}
+  -webkit-tap-highlight-color:transparent;opacity:var(--show);transition:--show var(--press) var(--ease)}
+#mark:active{--show:.6}
 .mark{font-size:var(--f-page);font-weight:800;letter-spacing:-.03em;
   margin:0}
 .head{min-width:0}
 
 /* + New: the page's one filled button. */
-button{font-family:inherit}
+button{font-family:inherit;scale:var(--dip)}
 .outline{flex:none;
   display:inline-flex;align-items:center;height:44px;padding:0 18px;
   border-radius:var(--r-pill);cursor:pointer;touch-action:manipulation;
   font-size:var(--f-text);font-weight:600;letter-spacing:-.01em;border:0;
-  transition:background var(--quick) var(--ease),transform var(--press) var(--ease)}
+  transition:background var(--quick) var(--ease),--dip var(--press) var(--ease)}
 
 .tools{flex:none;display:flex;gap:8px}
 /* The brand colour itself, not darkened: mixed toward the deep brown the dark
@@ -11732,7 +11747,8 @@ button{font-family:inherit}
   touch-action:manipulation;
   background:var(--float);border:0;
   box-shadow:var(--float-shadow);
-  transition:background var(--quick) var(--ease),
+  scale:var(--dip);
+  transition:background var(--quick) var(--ease),--dip var(--press) var(--ease),
     transform var(--move) var(--ease),opacity var(--quick) var(--ease),visibility 0s}
 #app{right:calc(14px + env(safe-area-inset-right));
   border-radius:24px 24px 48px 24px;color:color-mix(in srgb,var(--rose) 84%,var(--text))}
@@ -11756,7 +11772,7 @@ button{font-family:inherit}
 /* The logo fills just over half the tile, the share an app mark takes in its
    icon, and its frame is the drawing's own 24 units so no ray tip is cut off. */
 #app svg{width:40px;height:40px}
-#app:active,#stopall:active{transform:scale(.97);transition:transform var(--press) var(--ease)}
+#app:active,#stopall:active{--dip:.97}
 @media (hover:hover) and (pointer:fine){
 #app:hover,#stopall:hover{background:color-mix(in srgb,var(--float) 90%,var(--text))}}
 @media (prefers-reduced-motion:reduce){#app,#app.away,#stopall,#stopall.away,#stopall.off{transition:none}}
@@ -11773,9 +11789,9 @@ main{padding-bottom:72px}
    part that scrolls. */
 .quota{flex:none;margin:12px 0 0;border-radius:var(--r-card);
   background:var(--card);box-shadow:var(--card-shadow);color:var(--soft);
-  transition:background var(--quick) var(--ease),transform var(--press) var(--ease)}
-.quota:active{transform:scale(.985)}
-.quota .qh:active{transform:none}   /* folded, the card under it is what presses */
+  scale:var(--dip);transition:background var(--quick) var(--ease),--dip var(--press) var(--ease)}
+.quota:active{--dip:.985}
+.quota .qh:active{--dip:1}   /* folded, the card under it is what presses */
 .quota[hidden]{display:none}
 .ghost .quota{display:flex;align-items:center;justify-content:center;gap:10px;min-height:182px;padding:0 14px}
 @media (min-width:620px){.ghost .quota{min-height:108px}}
@@ -11797,8 +11813,8 @@ main{padding-bottom:72px}
 /* Folded, each limit is a small copy of its ring: the arc in the ring's colour
    and what is left, in the rings' order, so the glance needs no opening. They
    fade while open, where the big rings say it. */
-.quota .qc{display:flex;align-items:center;gap:16px;min-width:0;transition:opacity var(--quick) var(--ease)}
-.quota.open .qc{opacity:0}
+.quota .qc{display:flex;align-items:center;gap:16px;min-width:0;opacity:var(--show);transition:--show var(--quick) var(--ease)}
+.quota.open .qc{--show:0}
 .quota .qc span{display:inline-flex;align-items:center;gap:6px;font-size:var(--f-fact);font-weight:600;
   white-space:nowrap;color:var(--text);font-variant-numeric:tabular-nums}
 .quota .qc svg{width:18px;height:18px;flex:none;transform:rotate(-90deg);overflow:visible}
@@ -11886,10 +11902,10 @@ main{padding-bottom:72px}
   font:inherit;letter-spacing:inherit;color:inherit;text-align:left;
   -webkit-tap-highlight-color:transparent}
 #list>.group-head.fold button:disabled{cursor:default}
-#list>.group-head.fold button:active:not(:disabled){opacity:.6;transform:none}
+#list>.group-head.fold button:active:not(:disabled){opacity:.6;--dip:1;transition:none}
 #list>.group-head.fold .n{margin-left:0}
-#list>.group-head.fold svg{width:12px;height:12px;margin-left:auto;color:var(--soft);transition:transform var(--quick) var(--ease)}
-#list>.group-head.fold.open svg{transform:rotate(180deg)}
+#list>.group-head.fold svg{width:12px;height:12px;margin-left:auto;color:var(--soft);rotate:var(--turn);transition:--turn var(--quick) var(--ease)}
+#list>.group-head.fold.open svg{--turn:180deg}
 #list>.group-head.fold button:disabled svg{display:none}
 @media (prefers-reduced-motion:reduce){#list>.group-head.fold svg{transition:none}}
 .row.compact{grid-column:1/-1;padding-top:10px;padding-bottom:10px;
@@ -11964,7 +11980,7 @@ main{padding-bottom:72px}
    reads down the list without a word; a stopped one is plain. */
 .row::before{content:'';position:absolute;z-index:-1;inset:-40%;
   background:radial-gradient(50% 50% at 30% 110%,var(--c) 0%,transparent 68%);
-  opacity:var(--lit);transition:opacity var(--quick) var(--ease)}
+  opacity:var(--lit);transition:--lit var(--quick) var(--ease)}
 .row.on{--c:var(--live);--lit:.26}
 .row.starting{--c:var(--rose);--lit:.34}
 /* A launch that died is a failure, which is the one thing ember is for. */
@@ -12162,7 +12178,7 @@ html.unsure .row.on .state{--s:var(--soft)}
   position:relative;z-index:1;
   border-radius:var(--r-pill);cursor:pointer;touch-action:manipulation;
   font-family:inherit;font-size:var(--f-text);font-weight:600;letter-spacing:-.01em;border:0;
-  transition:background var(--quick) var(--ease),color var(--quick) var(--ease),transform var(--press) var(--ease)}
+  transition:background var(--quick) var(--ease),color var(--quick) var(--ease),--dip var(--press) var(--ease)}
 /* 36 tall to the eye, a finger's 44 to the touch. */
 .row>button::before{content:'';position:absolute;inset:-4px 0}
 button.go{color:var(--on-rose);background:var(--rose)}
@@ -12179,12 +12195,12 @@ button.stop{color:color-mix(in srgb,var(--ember) 66%,var(--text));
 button.stop:hover:not(:disabled){
   background:color-mix(in srgb,var(--ember) 24%,transparent)}}
 /* Touch: a finger has no hover, so the press carries the feedback. */
-button:active:not(:disabled){transform:scale(.97);transition-duration:var(--press)}
+button:active:not(:disabled){--dip:.97;transition-duration:var(--press)}
 /* Waiting is the resting state of a press that landed, not an error — so it
    goes quiet rather than looking broken. Last, so it wins over both fills. */
 button:disabled{cursor:default;color:var(--soft);
   background:rgba(var(--lift),.07);
-  transform:none}
+  --dip:1}
 /* A full card's button while it waits holds a sign, not a word ("Stopping…"
    ran 13px out of the button). The two waits must not look alike:
    starting is Resume's own play triangle in the brand colour, the
@@ -12210,8 +12226,8 @@ button:disabled{cursor:default;color:var(--soft);
    but its Stop button. The link itself is invisible and only there for the
    keyboard; the card's press is the feedback. */
 .row.on{cursor:pointer;-webkit-tap-highlight-color:transparent;
-  transition:background var(--quick) var(--ease),transform var(--press) var(--ease)}
-.row.on:active:not(:has(button:active)){transform:scale(.985);background:var(--card-hi)}
+  scale:var(--dip);transition:background var(--quick) var(--ease),--dip var(--press) var(--ease)}
+.row.on:active:not(:has(button:active)){--dip:.985;background:var(--card-hi)}
 @media (hover:hover) and (pointer:fine){
 .row.on:hover{background:var(--card-hi)}}
 .row.on:has(a.open:focus-visible){outline:2px solid var(--rose);outline-offset:2px}
@@ -12221,8 +12237,8 @@ a.open,.row .open{position:absolute;inset:0;z-index:0;border-radius:inherit;
    (a resume); a brand-new one takes the tap as "open it once it is up": the same
    press as a running card, and a small arrow in its Starting pill marks the one
    card that will open. */
-.row.starting:has(.open){cursor:pointer;-webkit-tap-highlight-color:transparent;transition:transform var(--press) var(--ease)}
-.row.starting:has(.open):active{transform:scale(.985)}
+.row.starting:has(.open){cursor:pointer;-webkit-tap-highlight-color:transparent;scale:var(--dip);transition:--dip var(--press) var(--ease)}
+.row.starting:has(.open):active{--dip:.985}
 .row.starting:has(.open:focus-visible){outline:2px solid var(--rose);outline-offset:2px}
 /* On a phone only a finger on a link hands a session to the Claude app: a page
    that opens it by itself lands in iOS's in-app browser instead.
@@ -12284,7 +12300,7 @@ dialog .actions button{flex:1;height:50px;padding:0 18px;border-radius:var(--r-p
   cursor:pointer;touch-action:manipulation;
   font-size:var(--f-text);font-weight:600;letter-spacing:-.01em;
   color:var(--text);background:rgba(var(--lift),.1);border:0;
-  transition:background var(--quick) var(--ease),transform var(--press) var(--ease)}
+  transition:background var(--quick) var(--ease),--dip var(--press) var(--ease)}
 @media (hover:hover) and (pointer:fine){
 dialog .actions button:hover{background:rgba(var(--lift),.16)}}
 dialog .actions button.go{color:var(--on-rose);background:var(--rose)}
@@ -12345,7 +12361,7 @@ dialog .actions button.danger:hover{background:color-mix(in srgb,var(--ember) 88
 
 @media (prefers-reduced-motion:reduce){
   .field{animation:none}
-  button:active:not(:disabled),.row:active,.quota:active,#app:active,#stopall:active{transform:none!important}
+  button:active:not(:disabled),.row:active,.quota:active,#app:active,#stopall:active{--dip:1!important}
 }
 
 /* ── what floats over the list ────────────────────────────────────────────
@@ -12417,7 +12433,7 @@ body:has(#stopall:not(.off)) #alerts .alert:last-child{border-bottom-left-radius
 .alert button{flex:none;width:28px;height:28px;display:grid;place-items:center;
   position:relative;background:none;border:0;color:color-mix(in srgb,var(--soft) 80%,var(--text));font-size:var(--f-name);line-height:1;
   cursor:pointer;border-radius:50%;
-  transition:background var(--quick) var(--ease),transform var(--press) var(--ease)}
+  transition:background var(--quick) var(--ease),--dip var(--press) var(--ease)}
 /* The × keeps its size and takes a finger's 44. */
 .alert button:not(.go)::before{content:'';position:absolute;inset:-8px}
 @media (hover:hover) and (pointer:fine){
@@ -12491,7 +12507,8 @@ html:root:has(#signin:not(:empty) + #alerts:empty) #app:hover{background:rgba(va
 .alert button.go:disabled{opacity:.55;cursor:default}
 @media (hover:hover) and (pointer:fine){
 .alert a.go.out:hover{background:rgba(var(--lift),.16)}}
-.alert button.go:active:not(:disabled),.alert a.go:active{transform:scale(.97)}
+.alert a.go{scale:var(--dip)}
+.alert button.go:active:not(:disabled),.alert a.go:active{--dip:.97}
 .alert .steps{display:flex;flex-direction:column;gap:9px;margin-top:9px}
 .alert .step{display:flex;align-items:center;gap:9px;min-width:0}
 .alert .step>b{flex:none;width:20px;height:20px;display:grid;place-items:center;
@@ -12706,6 +12723,39 @@ let busy = false, timer = null;
 let lastSessions = [];
 
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Moves, fades or grows one element by the registered numbers at the top of the styles (which say why): x and y in px,
+// show from 0 to 1, size. The styles it needs are on the element only while it runs. An iPhone moves by the real
+// transform: it never blinks there, and runs smoothly beside a busy page, which a number does not.
+const SMOOTH = CSS.supports('-webkit-touch-callout', 'none');
+const PAINT = {x: ['--slide-x', 'px'], y: ['--slide-y', 'px'], show: ['--show', ''], size: ['--dip', '']};
+function paintMove(el, frames, opts) {
+  if (el._paint) { el._paint.cancel(); for (const k in el._paint.use) el.style[k] = ''; }
+  const has = k => frames.some(f => k in f), use = {};
+  if (has('x') || has('y')) use.translate = 'var(--slide-x) var(--slide-y)';
+  if (has('show')) use.opacity = 'var(--show)';
+  if (has('size')) use.scale = 'var(--dip)';
+  if (!SMOOTH) Object.assign(el.style, use);
+  const a = el._paint = el.animate(frames.map(f => {
+    const out = {};
+    if (SMOOTH) {
+      if (use.translate) out.translate = (f.x || 0) + 'px ' + (f.y || 0) + 'px';
+      if (use.opacity) out.opacity = f.show;
+      if (use.scale) out.scale = f.size;
+      return out;
+    }
+    for (const k in PAINT) if (k in f) out[PAINT[k][0]] = f[k] + PAINT[k][1];
+    return out;
+  }), opts);
+  a.use = SMOOTH ? {} : use;
+  const clear = () => {
+    if (el._paint !== a) return;
+    el._paint = null;
+    for (const k in a.use) el.style[k] = '';
+  };
+  a.addEventListener('cancel', clear);
+  if (opts.fill !== 'forwards') a.addEventListener('finish', clear);
+  return a;
+}
 function toast(text, bad) {
   msgEl.textContent = text;
   msgEl.classList.toggle('bad', !!bad);
@@ -12715,13 +12765,12 @@ function toast(text, bad) {
   if (msgEl._out) { msgEl._out.cancel(); msgEl._out = null; }
   if (msgEl.style.display !== 'block') {
     msgEl.style.display = 'block';
-    msgEl.animate(calm() ? [{opacity: 0}, {opacity: 1}]
-                         : [{opacity: 0, transform: 'translateY(10px)'}, {opacity: 1, transform: 'none'}],
-                  {duration: 280, easing: 'cubic-bezier(.2,.8,.2,1)'});
+    paintMove(msgEl, calm() ? [{show: 0}, {show: 1}] : [{show: 0, y: 10}, {show: 1, y: 0}],
+              {duration: 280, easing: 'cubic-bezier(.2,.8,.2,1)'});
   }
   msgEl._t = setTimeout(() => {
-    const out = msgEl._out = msgEl.animate([{opacity: 1}, {opacity: 0}],
-                                           {duration: 180, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards'});
+    const out = msgEl._out = paintMove(msgEl, [{show: 1}, {show: 0}],
+                                         {duration: 180, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards'});
     out.onfinish = () => { msgEl.style.display = 'none'; out.cancel(); msgEl._out = null; };
   }, 6000);
 }
@@ -13956,9 +14005,8 @@ function enterLeave(before, olds, box) {
   const still = calm();
   for (const el of list.children) {
     if (before.has(el.dataset.id) && !swapped.has(el.dataset.id)) continue;
-    el.animate(still ? [{opacity: 0}, {opacity: 1}]
-                     : [{opacity: 0, transform: 'scale(.97)'}, {opacity: 1, transform: 'none'}],
-               {duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)'});
+    paintMove(el, still ? [{show: 0}, {show: 1}] : [{show: 0, size: .97}, {show: 1, size: 1}],
+              {duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)'});
   }
   for (const [id, el] of olds) {
     if (el.parentNode === list) continue;
@@ -13968,7 +14016,7 @@ function enterLeave(before, olds, box) {
       left: (r.left - box.left) + 'px', top: (r.top - box.top) + 'px',
       width: r.width + 'px', height: r.height + 'px'});
     list.appendChild(el);
-    el.animate([{opacity: 1}, {opacity: 0}], {duration: 200, easing: 'ease-in', fill: 'forwards'})
+    paintMove(el, [{show: 1}, {show: 0}], {duration: 200, easing: 'ease-in', fill: 'forwards'})
       .onfinish = () => el.remove();
   }
 }
@@ -14140,8 +14188,8 @@ function slideFrom(before, were) {
     movedAt.set(el.dataset.id, at);
     moved = true;
     if (still) continue;
-    el.animate([{transform: `translate(${dx}px,${dy}px)`}, {transform: 'none'}],
-               {duration: 320, easing: 'cubic-bezier(.2,.8,.2,1)'});
+    paintMove(el, [{x: dx, y: dy}, {x: 0, y: 0}],
+              {duration: 320, easing: 'cubic-bezier(.2,.8,.2,1)'});
   }
   if (!moved) return;
   keepSpots(were);
@@ -14160,9 +14208,11 @@ function slideFrom(before, were) {
 // Opens a dialog with the list behind it held in place. A modal <dialog>
 // still lets a swipe scroll the list underneath; the window itself never
 // scrolls, so stopping the list is enough, and closing lets it move again.
+// Only an iPhone needs it: elsewhere a dialog keeps swipes and the wheel to
+// itself, and stopping the list redrew it all as the dialog came and went.
 function openModal(dlg) {
   const page = document.getElementById('page');
-  page.style.overflowY = 'hidden';
+  if (SMOOTH) page.style.overflowY = 'hidden';
   const unfit = fitAboveKeyboard(dlg);
   // On a phone, closing hands focus back to the button that opened the dialog,
   // which then shows as lit until the next tap somewhere else.
@@ -14954,6 +15004,7 @@ document.write('<script src="' + osmosisRoot + '/osmosis-start.js?2"><\/script>'
 <style>@font-face { font-family: 'Manrope'; src: url('/fonts/manrope-v23-latin.woff2') format('woff2'); font-weight: 200 800; font-display: optional; }</style>
 <title>Sessions</title>
 <style>
+@property --dip{syntax:'<number>';inherits:false;initial-value:1}
 :root{--night:#190D07;--text:#F7EDE7;--soft:#BB9D8D;--rose:var(--brand,#CB6620);
   --violet:#7C5CFF;--orchid:#C9593D;--on-rose:#190D07;
   --lift:255,255,255;--card:rgb(56,37,27);--card-shadow:none;--field-opacity:.42;color-scheme:light dark}
@@ -14991,9 +15042,9 @@ p{margin:4px 0 24px;color:var(--soft)}
 .out{display:flex;align-items:center;justify-content:center;gap:8px;height:50px;
   border-radius:999px;text-decoration:none;font-size:16px;font-weight:600;color:var(--on-rose);
   background:var(--rose);touch-action:manipulation;
-  transition:background .18s cubic-bezier(.2,.8,.2,1),transform .11s cubic-bezier(.2,.8,.2,1)}
+  scale:var(--dip);transition:background .18s cubic-bezier(.2,.8,.2,1),--dip .11s cubic-bezier(.2,.8,.2,1)}
 .out svg{width:18px;height:18px}
-.out:active{transform:scale(.97)}
+.out:active{--dip:.97}
 @media (hover:hover) and (pointer:fine){
 .out:hover{background:color-mix(in srgb,var(--rose) 88%,var(--text))}}
 @media (prefers-reduced-motion:reduce){.out{transition:none}}

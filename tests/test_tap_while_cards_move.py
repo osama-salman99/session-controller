@@ -58,6 +58,7 @@ function card(id, linked = true) {
   el.querySelectorAll = () => [el.button];
   return el;
 }
+const paintMove = () => {};   // the slide's looks; where the cards are is what counts here
 GUARD
 OPEN_TAP
 SLIDE

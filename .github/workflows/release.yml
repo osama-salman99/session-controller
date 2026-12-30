@@ -78,6 +78,10 @@ jobs:
       - name: Test the resumed card's place and look
         run: python3 tests/test_resume_card.py
 
+      # A part that moves by transform or opacity is lifted out of the page, and blinks on a tablet.
+      - name: Test nothing flashes as it moves
+        run: python3 tests/test_nothing_flashes.py
+
       # The font comes from this server with a preload and font-display: optional, never Google.
       - name: Test the page's font is served from here
         run: python3 tests/test_fonts.py
