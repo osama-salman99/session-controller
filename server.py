@@ -14053,6 +14053,8 @@ function enterLeave(before, olds, box) {
   if (!before.size) return;
   const still = calm();
   for (const el of list.children) {
+    // Still fading out from the draw before: fading it in as new would keep it on the page for good.
+    if (el.classList.contains('leaving')) continue;
     if (before.has(el.dataset.id) && !swapped.has(el.dataset.id)) continue;
     paintMove(el, still ? [{show: 0}, {show: 1}] : [{show: 0, size: .97}, {show: 1, size: 1}],
               {duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)'});
