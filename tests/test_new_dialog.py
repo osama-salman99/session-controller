@@ -31,7 +31,7 @@ const els = {newdlg: el('newdlg'), newtitle: el('newtitle'), newok: el('newok'),
 els.newerr = el('newerr'); els.newerr.hidden = true;
 globalThis.window = {}; globalThis.Event = class { constructor(t) { this.type = t; } };
 globalThis.document = {getElementById: id => els[id] || (els[id] = el(id))};
-let busy = false;
+let busy = false; const checkStill = () => {};
 let lastSessions = [{title: 'Cart polish'}];
 const toast = (t, bad) => out.toasts.push([t, !!bad]);
 const render = () => {}, refresh = () => {};

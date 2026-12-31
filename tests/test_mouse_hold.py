@@ -28,11 +28,8 @@ def take(start):
 
 
 js = take('function touched(') + """
-const HOLD_MS = 1000, TOUCH_MS = 1320;
-let t = 0, lastTouch = 0, settleT = null, soonT = 0, lastSessions = [];
-globalThis.performance = {now: () => t};
-globalThis.requestAnimationFrame = () => 1;
-const render = () => {}, tickSoon = () => {};
+let held = 0;
+const wait = {still: false}, still = () => false, holdOn = () => held++;
 const out = {};
 for (const [name, e] of Object.entries({
     mouseDown: {type: 'pointerdown', pointerType: 'mouse'},
@@ -42,8 +39,8 @@ for (const [name, e] of Object.entries({
     fingerStart: {type: 'touchstart'},
     key: {type: 'keydown'},
     wheel: {type: 'wheel'}})) {
-  lastTouch = 0; t = 1000; touched(e);
-  out[name] = lastTouch === 1000;
+  held = 0; touched(e);
+  out[name] = held === 1;
 }
 console.log(JSON.stringify(out));
 """

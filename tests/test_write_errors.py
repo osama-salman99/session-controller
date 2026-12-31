@@ -34,6 +34,7 @@ globalThis.navigator = {onLine: true};
 globalThis.location = {reload() { out.reloaded = true; }};
 const realTimeout = setTimeout;
 globalThis.setTimeout = (f, ms) => (ms > 5000 ? 0 : realTimeout(f, 0));
+const checkStill = () => {};
 const promoted = new Set(), stopping = new Set(), pending = new Set();
 let toTop = false, lastSessions = [];
 let toasts = [], draws = [];

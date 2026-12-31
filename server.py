@@ -11969,7 +11969,9 @@ main{padding-bottom:72px}
 /* The countdown on a card the held list is about to move: the card's own outline,
    lit in its state colour, starts and ends at the very tip of the top-left corner;
    it runs out back towards that tip and is gone the moment the card moves. */
-.row>.soon{position:absolute;inset:0;z-index:1;pointer-events:none}
+.row>.soon{position:absolute;inset:0;z-index:1;pointer-events:none;
+  opacity:var(--show);transition:--show .2s linear}
+.row>.soon.out{--show:0}   /* the card stays after all */
 /* Run out by the time a card moves: never lit again while it slides or folds away. */
 .row.leaving>.soon{display:none}
 .row>.soon svg{position:absolute;inset:1px;width:calc(100% - 2px);height:calc(100% - 2px);overflow:visible}
@@ -13375,28 +13377,54 @@ function withPromoted(sessions) {
 // again, and the cards then move once, straight to the latest one.
 // One second.
 const HOLD_MS = 1000;
-// After a touch the countdown bar first grows back to full over REFILL_MS,
-// then runs out over HOLD_MS, so a touch holds the order a little longer.
+// When the wait starts again while outlines are part-way, they first grow back
+// to full over REFILL_MS, then run out over HOLD_MS.
 const REFILL_MS = 320;
-const TOUCH_MS = REFILL_MS + HOLD_MS;
-let lastTouch = 0;
 let drawnOrder = [];      // session ids, in the order last put on screen
-let settleT = null;
-let serverOrder = '';     // the server's order of the cards already on screen
-let orderSince = 0;       // ...and when it last changed
-let orderT = null;
+// The one wait all held cards share. Whatever starts it again (a touch, a newer
+// order, a dialog closing) goes through holdOn(), which sets the moment the cards
+// move and the outlines together, so an outline can never say anything else.
+let wait = {at: 0, from: 1, refill: 0, end: 0, still: false};
+let moveT = null;
+let fingers = 0;          // how many are on the glass right now
+let ringed = new Set();   // the cards whose outline is lit
+// Not counting down at all: a request on its way, a finger resting on the page, a dialog open.
+const still = () => busy || pending.size > 0 || fingers > 0 || !!document.querySelector('dialog[open]');
+function ringLevel(now) {   // how much of the outlines is lit, 0 to 1
+  const x = wait.refill ? (now - wait.at) / wait.refill : 1;
+  if (x < 1) return wait.from + (1 - wait.from) * (2 * x - x * x);   // REFILL_EASE
+  return wait.still ? 1 : Math.max(0, Math.min(1, (wait.end - now) / HOLD_MS));
+}
+function holdOn() {
+  const now = performance.now(), s = still();
+  const from = ringed.size ? ringLevel(now) : 1, refill = from < 1 ? REFILL_MS : 0;
+  wait = {at: now, from, refill, end: s ? Infinity : now + refill + HOLD_MS, still: s};
+  clearTimeout(moveT);
+  if (!s) moveT = setTimeout(letGo, refill + HOLD_MS);
+  if (!soonT) soonT = requestAnimationFrame(() => { soonT = 0; tickSoon(); });
+}
+function letGo() {
+  if (still()) { holdOn(); return; }
+  wait.end = 0;
+  render(lastSessions);
+}
+// Called wherever one of the reasons in still() begins or ends: the count stops, or starts afresh.
+function checkStill() { if (still() !== wait.still) holdOn(); }
+new MutationObserver(checkStill).observe(document.documentElement,
+  {subtree: true, attributes: true, attributeFilter: ['open']});
+
+// Where the server's list puts each card: its part of the page and its place there.
+// The lowest running session that stops keeps its place in the list and only
+// changes part, which counts too. A card that is starting goes to its place at once,
+// so it holds nobody up.
+let serverOrder = null;
 function newOrder(sessions) {
-  if (!drawnOrder.length) {   // the first list: nothing on screen to hold
-    serverOrder = sessions.map(s => s.session_id).join();
-    return;
-  }
-  const shown = new Set(drawnOrder);
-  const order = sessions.map(s => s.session_id).filter(id => shown.has(id)).join();
-  if (order === serverOrder) return;
-  serverOrder = order;
-  orderSince = performance.now();
-  clearTimeout(orderT);
-  orderT = setTimeout(() => render(lastSessions), HOLD_MS + 50);
+  const g = groups(sessions, false), free = new Set(sessions.filter(booting).map(s => s.session_id));
+  const was = serverOrder;
+  serverOrder = new Map(byGroup(sessions, g).map(s => [s.session_id, g.get(s.session_id)]));
+  if (!was || !drawnOrder.length) return;   // the first list: nothing on screen to hold
+  const places = (a, b) => [...a].filter(([id]) => b.has(id) && !free.has(id)).join();
+  if (places(was, serverOrder) !== places(serverOrder, was)) holdOn();
 }
 // A mouse is left out: its pointer moving or clicking somewhere else on the
 // page kept restarting the wait on a desktop, so a card never got to move.
@@ -13404,19 +13432,29 @@ function newOrder(sessions) {
 // moved goes to the card it was aimed at (aimedAt).
 function touched(e) {
   if (e && e.pointerType === 'mouse') return;
-  lastTouch = performance.now();
-  clearTimeout(settleT);
-  settleT = setTimeout(() => render(lastSessions), TOUCH_MS + 50);
-  if (!soonT) soonT = requestAnimationFrame(() => { soonT = 0; tickSoon(); });
+  if (!(wait.still && still())) holdOn();
 }
 for (const ev of ['pointerdown', 'pointermove', 'wheel', 'touchstart',
                   'keydown', 'scroll'])
   addEventListener(ev, touched, {passive: true, capture: true});
+// A finger that rests on the glass sends nothing, so it is counted from down to up. Its end is
+// heard on the element it landed on: that one gets it even when it has left the page meanwhile.
+addEventListener('touchstart', e => {
+  const up = u => {
+    e.target.removeEventListener('touchend', up);
+    e.target.removeEventListener('touchcancel', up);
+    fingers = u.touches.length;
+    checkStill();
+  };
+  fingers = e.touches.length;
+  e.target.addEventListener('touchend', up);
+  e.target.addEventListener('touchcancel', up);
+  checkStill();
+}, {passive: true, capture: true});
+document.addEventListener('visibilitychange', () => { fingers = 0; checkStill(); });
 
 function holding() {
-  return busy || pending.size > 0 || performance.now() - lastTouch < TOUCH_MS ||
-    performance.now() - orderSince < HOLD_MS ||
-    !!document.querySelector('dialog[open]');
+  return still() || performance.now() < wait.end;
 }
 
 // Keep every card that was already on screen where it was. A card that is new
@@ -13444,27 +13482,39 @@ function heldOrder(sessions) {
 // Which cards on screen the hold is keeping out of their place: the ones that
 // will slide, change part or fold away when it ends. A card that changes part
 // always counts; within the list, only the fewest cards that have to move
-// count (the ones outside the longest run already in the right order), so one
-// card leaving the top marks that card, not every card closing the gap.
-function movers(raw, shown, shownGroup) {
+// count (the ones outside the heaviest run already in the right order), so one
+// card leaving the top marks that card, not every card closing the gap. When two
+// cards trade places, the one marked is the one that did something: a card whose
+// own rank is as it was when the list last settled weighs far more in that run.
+// Both sides are what the page shows, through the same search and fold.
+let settled = new Map();
+const rank = s => s.live ? 'l' + s.started : 'd' + s.mtime;
+function movers(raw, shown, shownGroup, words = []) {
   const out = new Set();
   if (!holding() || !drawnOrder.length) return out;
-  const g = groups(raw, false);
-  const truth = byGroup(raw, g).map(s => s.session_id);
-  const pos = new Map(truth.map((id, i) => [id, i]));
+  const g = groups(raw, false), folded = !showOld && !words.length;
+  const pos = new Map(matched(byGroup(raw, g), g, words).map((s, i) => [s.session_id, i]));
+  const now = new Map(raw.map(s => [s.session_id, rank(s)]));
   const was = new Set(drawnOrder);
-  const ids = shown.map(s => s.session_id).filter(id => was.has(id) && pos.has(id));
+  const ids = shown.map(s => s.session_id).filter(id =>
+    was.has(id) && pos.has(id) && !(folded && shownGroup.get(id) === 'old'));
   for (const id of ids) if (g.get(id) !== shownGroup.get(id)) out.add(id);
-  const rest = ids.filter(id => !out.has(id)), p = rest.map(id => pos.get(id));
-  const tails = [], prev = new Array(p.length);
-  for (let i = 0; i < p.length; i++) {
-    let lo = 0, hi = tails.length;
-    while (lo < hi) { const m = (lo + hi) >> 1; if (p[tails[m]] < p[i]) lo = m + 1; else hi = m; }
-    prev[i] = lo ? tails[lo - 1] : -1;
-    tails[lo] = i;
-  }
+  let rest = ids.filter(id => !out.has(id));
+  const to = [...rest].sort((a, b) => pos.get(a) - pos.get(b));
+  let a = 0, z = rest.length;   // the ends that are right already take no part
+  while (a < z && rest[a] === to[a]) a++;
+  while (z > a && rest[z - 1] === to[z - 1]) z--;
+  rest = rest.slice(a, z);
+  const p = rest.map(id => pos.get(id)), sum = [], prev = [];
+  let best = -1;
+  rest.forEach((id, i) => {
+    sum[i] = 0; prev[i] = -1;
+    for (let j = 0; j < i; j++) if (p[j] < p[i] && sum[j] > sum[i]) { sum[i] = sum[j]; prev[i] = j; }
+    sum[i] += settled.has(id) && settled.get(id) !== now.get(id) ? .001 : 1;
+    if (best < 0 || sum[i] > sum[best]) best = i;
+  });
   const stay = new Set();
-  for (let i = tails.length ? tails[tails.length - 1] : -1; i >= 0; i = prev[i]) stay.add(i);
+  for (let i = best; i >= 0; i = prev[i]) stay.add(i);
   rest.forEach((id, i) => { if (!stay.has(i)) out.add(id); });
   return out;
 }
@@ -13476,10 +13526,22 @@ function movers(raw, shown, shownGroup) {
 // With reduced motion it fades instead of shrinking.
 let soonT = 0;
 function paintSoon(ids) {
+  // A card marked while others are part-way gets its full second too, and they all go together.
+  const now = performance.now();
+  if ([...ids].some(id => !ringed.has(id)) && !wait.still && ringLevel(now) < .98 && now - wait.at > 50) holdOn();
+  const out = ringLevel(now) < .02;
+  ringed = ids;
   for (const el of list.children) {
     if (!el.classList.contains('row') || el.classList.contains('leaving')) continue;
     let bar = el.querySelector(':scope>.soon');
-    if (!ids.has(el.dataset.id)) { bar?.remove(); continue; }
+    if (!ids.has(el.dataset.id)) {
+      if (!bar || bar.classList.contains('out')) continue;
+      // Run out as the card goes, or no longer true (the card stays after all): then it fades.
+      if (out) { bar.remove(); continue; }
+      bar.classList.add('out');
+      setTimeout(() => { if (bar.classList.contains('out')) bar.remove(); }, 200);
+      continue;
+    }
     if (!bar) {
       bar = document.createElement('i');
       bar.className = 'soon';
@@ -13488,6 +13550,7 @@ function paintSoon(ids) {
       el.appendChild(bar);
       new ResizeObserver(() => shapeSoon(el, bar)).observe(bar);
     }
+    bar.classList.remove('out');
     shapeSoon(el, bar);
   }
   tickSoon();
@@ -13506,46 +13569,26 @@ function shapeSoon(el, bar) {   // follows the card's size and its corners (smal
   const path = bar.querySelector('path');
   if (path.getAttribute('d') !== d) path.setAttribute('d', d);
 }
-// When the wait starts again (a finger back on the page) the bar grows back
-// to full over REFILL_MS instead of jumping there, then runs out over HOLD_MS;
-// the card moves exactly when it runs out.
-const REFILL_EASE = 'cubic-bezier(.2,.7,.3,1)';
-function soonShown(el) {   // how much of the outline is lit right now, 0 to 1
-  const cs = getComputedStyle(el);
-  if (calm()) return (parseFloat(cs.opacity) - .2) / .8;
-  const off = parseFloat(cs.strokeDashoffset);
-  return isNaN(off) ? 1 : 1 - off;
-}
+// Every outline plays the same wait from the same moment, so they are always in step and
+// each is gone exactly when its card moves.
+const REFILL_EASE = 'cubic-bezier(.3333,.6667,.6667,1)';
 function tickSoon() {
-  const bars = list.querySelectorAll('.row>.soon');
-  if (!bars.length) return;
-  const still = busy || pending.size > 0 || !!document.querySelector('dialog[open]');
-  // Time until the card moves; over HOLD_MS while a touch's refill is still under way.
-  const left = still ? HOLD_MS
-    : Math.max(0, Math.min(TOUCH_MS, Math.max(lastTouch + TOUCH_MS, orderSince + HOLD_MS) - performance.now()));
+  const w = wait;
   const draw = v => calm() ? {opacity: .2 + .8 * v} : {strokeDashoffset: String(+(1 - v).toFixed(4))};
-  for (const bar of bars) {
+  for (const bar of list.querySelectorAll('.row>.soon:not(.out)')) {
     const b = bar.querySelector('path');   // the outline is what runs out
-    if (!b) continue;
-    const live = b._run && bar.isConnected && b._run.playState !== 'idle';
-    const shown = live ? soonShown(b) : 1;
-    if (still || left > HOLD_MS) {   // filling back up to full
-      b._run?.cancel();
-      b._run = still
-        ? b.animate([draw(shown), draw(1)], {duration: REFILL_MS, easing: REFILL_EASE, fill: 'forwards'})
-        : b.animate([{...draw(shown), easing: REFILL_EASE},
-                     {...draw(1), offset: (left - HOLD_MS) / left, easing: 'linear'},
-                     draw(0)],
-                    {duration: left, fill: 'both'});
-      b._run.refill = true;
-      continue;
-    }
-    if (!live || b._run.refill) {
-      b._run?.cancel();
-      b._run = b.animate([draw(1), draw(0)], {duration: HOLD_MS, easing: 'linear', fill: 'both'});
-    }
-    b._run.currentTime = HOLD_MS - left;
-    b._run.play();
+    if (b._wait === w) continue;
+    b._wait = w;
+    b._run?.cancel();
+    const ms = w.still ? REFILL_MS : w.refill + HOLD_MS;
+    b._run = b.animate(
+      w.still ? [{...draw(w.from), easing: REFILL_EASE}, draw(1)]
+        : w.refill ? [{...draw(w.from), easing: REFILL_EASE},
+                      {...draw(1), offset: w.refill / ms, easing: 'linear'}, draw(0)]
+        : [draw(1), draw(0)],
+      {duration: ms, fill: 'both'});
+    // The page's clock, not "from the next frame on": a frame that comes late does not make it late too.
+    b._run.startTime = w.at;
   }
 }
 
@@ -13644,18 +13687,37 @@ const CHEVRON = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3
 const current = s => lastSessions.find(x => x.session_id === s.session_id) || s;
 const swapped = new Set();   // rows drawn this time as a new element in a new shape
 
+// The sessions a search shows, best match first within each part; all of them without one.
+function matched(sessions, group, words, hits) {
+  if (!words.length) return sessions;
+  const scored = [];
+  sessions.forEach((s, i) => {
+    const m = matchSession(words, s);
+    // Position in the unfiltered list is the tie-break, so equally good
+    // matches stay in the order the page would otherwise have shown them.
+    if (m) scored.push({s, m, i});
+  });
+  scored.sort((a, b) => b.m.score - a.m.score || a.i - b.i);
+  return byGroup(scored.map(x => { hits?.set(x.s.session_id, x.m.ranges); return x.s; }), group);
+}
+
 function render(sessions) {
   sessions = withPromoted(sessions);
   openIfUp(sessions);
+  checkStill();
   newOrder(sessions);
   const raw = sessions;
   sessions = heldOrder(sessions);
   const group = groups(sessions);
   sessions = byGroup(sessions, group);
-  const soon = movers(raw, sessions, group);
+  const words = query();
+  const hits = new Map();
+  const total = sessions.length;
+  const found = matched(sessions, group, words, hits);
+  const soon = movers(raw, found, group, words);
+  if (!holding()) settled = new Map(raw.map(s => [s.session_id, rank(s)]));
   drawnGroup = group;
-  const order = sessions.map(s => s.session_id);
-  drawnOrder = order;
+  drawnOrder = sessions.map(s => s.session_id);
   // Once the row is dead — or gone from the list entirely — the stop it was
   // waiting on has happened, and the button goes back to being a Resume.
   for (const id of stopping) {
@@ -13663,25 +13725,11 @@ function render(sessions) {
     if (!s || !s.live) stopping.delete(id);
   }
 
-  // Searching happens after the two bookkeeping steps above and before
-  // anything is drawn. After, because both of them ask questions about the
-  // whole list — a promoted or stopping row filtered off screen has not
+  // Only the matches are drawn from here on. The bookkeeping above asks about the
+  // whole list: a promoted or stopping row filtered off screen has not
   // stopped starting or stopping, and reading a filtered list would have this
   // page decide it had.
-  const words = query();
-  const total = sessions.length;
-  const hits = new Map();
-  if (words.length) {
-    const scored = [];
-    sessions.forEach((s, i) => {
-      const m = matchSession(words, s);
-      // Position in the unfiltered list is the tie-break, so equally good
-      // matches stay in the order the page would otherwise have shown them.
-      if (m) scored.push({s, m, i});
-    });
-    scored.sort((a, b) => b.m.score - a.m.score || a.i - b.i);
-    sessions = byGroup(scored.map(x => { hits.set(x.s.session_id, x.m.ranges); return x.s; }), group);
-  }
+  sessions = found;
   const count = document.getElementById('count');
   count.textContent = words.length ? sessions.length + ' of ' + total : '';
   // The × appears the moment there is something to clear. Keyed off the raw
@@ -13964,7 +14012,8 @@ function morph(old, fresh) {
       at = at.nextSibling;
     } else old.insertBefore(f, at);
   }
-  while (at) { const n = at.nextSibling; old.removeChild(at); at = n; }
+  // The outline of a card about to move is not part of what the row says: it runs on.
+  while (at) { const n = at.nextSibling; if (!at.classList?.contains('soon')) old.removeChild(at); at = n; }
 }
 
 // A context reading that changed counts up (or down) to its new figure, and
@@ -14289,10 +14338,10 @@ function confirmDialog(title, bodyHtml, okLabel, danger) {
 const TITLE_OK = /^[\p{L}\p{N}_ .+#\/&()-]{1,60}$/u;
 
 async function startNew(name) {
-  busy = true;
+  busy = true; checkStill();
   const j = await post('/api/new', {title: name});
   toast(j.message || 'Starting…', !j.ok);
-  busy = false;
+  busy = false; checkStill();
   refresh();
   return j;
 }
@@ -14380,13 +14429,13 @@ async function stopAll() {
   clearTimeout(window._stopAllT);
   window._stopAllT = setTimeout(() => { stopping.clear(); refresh(); }, 120000);
   render(lastSessions);
-  busy = true;
+  busy = true; checkStill();
   const j = await post('/api/stop-all');
   // Refused: every card goes back to what it was straight away, not at the next poll that
   // gets through (with no connection, none does).
   if (!j.ok) { stopping.clear(); render(lastSessions); }
   toast(j.message || 'Stopping…', !j.ok);
-  busy = false;
+  busy = false; checkStill();
   refresh();
 }
 
@@ -14476,9 +14525,9 @@ async function act(what, s) {
     setTimeout(() => { stopping.delete(id); refresh(); }, 120000);
     render(lastSessions);
   }
-  pending.add(id);
+  pending.add(id); checkStill();
   const j = await post('/api/' + what, {session_id: s.session_id, title: s.title});
-  pending.delete(id);
+  pending.delete(id); checkStill();
   // Neither success needs announcing: the card the press landed on says it
   // itself, reading "Starting…" at the top of the list or going grey with a
   // Resume button. A toast on top of that is a second thing to read for news

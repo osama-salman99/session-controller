@@ -67,6 +67,7 @@ const changing = () => false, renderSignin = () => {};
 const render = l => out.renders.push(l.map(s => s.session_id + ':' + s.status).join() + (drawnOrder.length ? ' held' : ''));
 let opening = null; const afterOpening = fn => opening ? opening.push(fn) : fn();
 const current = s => lastSessions.find(x => x.session_id === s.session_id) || s;
+const checkStill = () => {};
 const pending = new Set(), promoted = new Set(), stopping = new Set();
 const holdHeight = () => {}, toast = () => {}, esc = t => t;
 const confirmDialog = async (t) => { out.asked.push(t); return false; };

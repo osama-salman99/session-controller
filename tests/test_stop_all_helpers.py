@@ -52,7 +52,7 @@ def block(start):
 
 js = block('async function stopAll(') + r"""
 const out = {};
-let busy = false;
+let busy = false; const checkStill = () => {};
 const stopping = new Set();
 const lastSessions = [
   {session_id: 'a', title: 'Health fixes', live: true},
